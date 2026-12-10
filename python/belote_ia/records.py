@@ -1,0 +1,159 @@
+"""Enregistrement des parties dans une base de données SQLite (fichier `data/belota.db`).
+
+SQLite est une base de données contenue dans un seul fichier, sans serveur à installer.
+Chaque donne est enregistrée avec son paquet et la liste des actions : c'est suffisant pour la
+rejouer exactement (fonction `replay`). Ces données serviront :
+- à l'onglet Laboratoire (statistiques) ;
+- à rendre les faux humains plus réalistes (parties jouées par de vrais humains) ;
+- plus tard, à l'entraînement des IA.
+
+Tables :
+- `matches` : une ligne par partie (qui jouait, règles, résultat) ;
+- `deals`   : une ligne par donne (paquet, actions, résultat).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ._moteur import Deal, Rules
+
+DEFAULT_PATH = Path("data") / "belota.db"
+
+RULE_FIELDS = [
+    "must_trump_when_partner_winning",
+    "must_overtrump",
+    "must_undertrump",
+    "declarations_enabled",
+    "declarations_count_for_contract",
+    "belote_counts_for_contract",
+    "capot_points",
+    "capot_takes_all_declarations",
+    "tie_nobody_scores",
+    "target_score",
+]
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS matches (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    source       TEXT NOT NULL,          -- 'web', 'evaluation', ...
+    seats_json   TEXT NOT NULL,          -- [{kind, bot, name}, ...] pour les places 0 à 3
+    rules_json   TEXT NOT NULL,
+    has_humans   INTEGER NOT NULL,
+    winner       INTEGER,                -- 0 = équipe A, 1 = équipe B
+    score_a      INTEGER,
+    score_b      INTEGER
+);
+CREATE TABLE IF NOT EXISTS deals (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id      INTEGER REFERENCES matches(id),
+    number        INTEGER NOT NULL,      -- numéro de la donne dans la partie
+    played_at     TEXT NOT NULL,
+    dealer        INTEGER NOT NULL,
+    deck_json     TEXT NOT NULL,         -- les 32 cartes dans l'ordre de distribution
+    history_json  TEXT NOT NULL,         -- [[place, action], ...]
+    outcome_json  TEXT NOT NULL,
+    kind          TEXT NOT NULL,         -- reussi, dedans, litige, capot, redistribution
+    taker         INTEGER,
+    trump         INTEGER,
+    points_a      INTEGER NOT NULL,
+    points_b      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS deals_match ON deals(match_id);
+"""
+
+
+def rules_to_dict(rules: Rules) -> dict:
+    return {f: getattr(rules, f) for f in RULE_FIELDS}
+
+
+def rules_from_dict(d: dict) -> Rules:
+    return Rules(**{k: v for k, v in d.items() if k in RULE_FIELDS})
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class GameRecorder:
+    def __init__(self, path: str | Path = DEFAULT_PATH) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+
+    def start_match(self, source: str, seats: list[dict], rules: Rules) -> int:
+        has_humans = any(s.get("kind") == "humain" for s in seats)
+        cur = self.db.execute(
+            "INSERT INTO matches (started_at, source, seats_json, rules_json, has_humans) VALUES (?, ?, ?, ?, ?)",
+            (_now(), source, json.dumps(seats, ensure_ascii=False), json.dumps(rules_to_dict(rules)), int(has_humans)),
+        )
+        self.db.commit()
+        return cur.lastrowid
+
+    def record_deal(self, match_id: int | None, number: int, deal: Deal) -> int:
+        o = deal.outcome()
+        if o is None:
+            raise ValueError("la donne n'est pas terminée")
+        cur = self.db.execute(
+            """INSERT INTO deals (match_id, number, played_at, dealer, deck_json, history_json, outcome_json,
+                                  kind, taker, trump, points_a, points_b)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                match_id,
+                number,
+                _now(),
+                deal.dealer,
+                json.dumps(deal.deck),
+                json.dumps(deal.history()),
+                json.dumps(o),
+                o["kind"],
+                deal.taker,
+                deal.trump,
+                o["points"][0],
+                o["points"][1],
+            ),
+        )
+        self.db.commit()
+        return cur.lastrowid
+
+    def finish_match(self, match_id: int, winner: int | None, scores: list[int]) -> None:
+        self.db.execute(
+            "UPDATE matches SET finished_at = ?, winner = ?, score_a = ?, score_b = ? WHERE id = ?",
+            (_now(), winner, scores[0], scores[1], match_id),
+        )
+        self.db.commit()
+
+    def close(self) -> None:
+        self.db.close()
+
+
+def replay(deck: list[int], dealer: int, history: list[list[int]], rules: Rules | None = None) -> Deal:
+    """Rejoue une donne enregistrée et renvoie la donne terminée (identique à l'originale)."""
+    d = Deal.from_deck(deck, dealer, rules)
+    for seat, action in history:
+        if d.current_player() != seat:
+            raise ValueError("historique incohérent")
+        d.apply(action)
+    return d
+
+
+def load_deal(db_path: str | Path, deal_id: int) -> Deal:
+    """Charge et rejoue une donne enregistrée."""
+    db = sqlite3.connect(db_path)
+    row = db.execute(
+        """SELECT d.deck_json, d.dealer, d.history_json, m.rules_json
+           FROM deals d LEFT JOIN matches m ON m.id = d.match_id WHERE d.id = ?""",
+        (deal_id,),
+    ).fetchone()
+    db.close()
+    if row is None:
+        raise ValueError(f"donne {deal_id} introuvable")
+    deck, dealer, history, rules = row
+    return replay(json.loads(deck), dealer, json.loads(history), rules_from_dict(json.loads(rules)) if rules else None)

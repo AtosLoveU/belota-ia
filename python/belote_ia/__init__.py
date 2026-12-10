@@ -29,10 +29,14 @@ from ._moteur import (
     suit_symbol,
 )
 from .agents import BOTS, Agent, RandomAgent, make_bot
+from .heuristic import PROFILES, HeuristicAgent, Profile
 from .table import play_deal, play_match
 
 __all__ = [
     "BOTS",
+    "HeuristicAgent",
+    "PROFILES",
+    "Profile",
     "make_bot",
     "Agent",
     "DECLARE_NO",

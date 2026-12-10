@@ -19,6 +19,7 @@ from .._moteur import (
     card_name,
 )
 from ..agents import BOTS, Agent, make_bot
+from ..records import GameRecorder
 
 HUMAN = "humain"
 BOT = "bot"
@@ -34,7 +35,13 @@ class SeatConfig:
 
 
 class TableSession:
-    def __init__(self, seats: list[SeatConfig], target_score: int = 501, seed: int | None = None):
+    def __init__(
+        self,
+        seats: list[SeatConfig],
+        target_score: int = 501,
+        seed: int | None = None,
+        recorder: GameRecorder | None = None,
+    ):
         if len(seats) != 4:
             raise ValueError("il faut 4 places")
         for i, s in enumerate(seats):
@@ -54,6 +61,8 @@ class TableSession:
             i: make_bot(s.bot, self.rng.getrandbits(32)) for i, s in enumerate(seats) if s.kind == BOT
         }
         self.match = Match(self.rules)
+        self.recorder = recorder
+        self.match_id = recorder.start_match("web", [asdict(s) for s in seats], self.rules) if recorder else None
         self.deal: Deal | None = None
         self.last_trick: dict | None = None
         self.results: list[dict] = []
@@ -150,6 +159,10 @@ class TableSession:
     def _finish_deal(self) -> None:
         outcome = self.deal.outcome()
         self.match.record(self.deal)
+        if self.recorder is not None:
+            self.recorder.record_deal(self.match_id, self.match.deals_played, self.deal)
+            if self.match.is_over():
+                self.recorder.finish_match(self.match_id, self.match.winner, self.match.scores)
         taker = self.deal.taker
         self.results.append(
             {

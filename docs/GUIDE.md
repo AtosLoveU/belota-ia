@@ -13,7 +13,7 @@ Le projet est découpé en couches. Chaque couche ne dépend que de celles du de
 ```
   Interface web (jouer, Laboratoire)          ← phase 2a ✅ (jouer) · 2b (Laboratoire)
   Arène d'évaluation (matchs, Elo)            ← phase 3
-  Bots : règles, faux humains, PIMC, IA       ← phases 1, 4, 5, 6
+  Bots : règles ✅, faux humains ✅, PIMC, IA ← phases 1, 4, 5, 6
   Pont Python ↔ Rust                          ← phase 0b ✅
   Moteur de règles (Rust)                     ← phase 0 ✅
 ```
@@ -252,7 +252,114 @@ aiguilles d'une montre : le joueur suivant est à droite.
 - Les bots disponibles ne jouent qu'au hasard : le bot à règles arrive à la phase 1.
 - Les parties ne sont pas encore enregistrées (phase 1).
 
+---
+
+## Phase 1 : bot à règles, faux humains, enregistrement des parties
+
+### Le comptage des cartes (`knowledge.py`)
+
+À chaque décision, le bot reconstruit ce qu'un bon joueur sait, **uniquement à partir de son
+observation** :
+
+- les cartes déjà jouées ;
+- les **couleurs coupées** : un joueur qui ne fournit pas n'a plus la couleur ;
+- les joueurs **sans atout** : un joueur qui ne coupe pas alors que l'adversaire est maître
+  n'en a plus (il serait obligé de couper) ;
+- un **plafond d'atout** : un joueur qui met un atout plus petit alors qu'il devait monter n'a
+  aucun atout plus fort ;
+- les cartes dont on sait qui les a : annonces dévoilées, carte retournée (chez le preneur),
+  dame ou roi d'atout après « belote » ;
+- les **cartes maîtresses** : la plus forte restante de chaque couleur.
+
+Il en tire des probabilités, par exemple « quelle chance que l'adversaire à ma gauche ait encore
+un atout plus fort que mon 9 ? ». Le calcul compte combien de cartes inconnues ce joueur peut
+encore avoir et combien sont dangereuses (loi hypergéométrique, voir le glossaire).
+
+### Le bot à règles (`heuristic.py`)
+
+Pour **chaque action autorisée**, le bot calcule une **note** en points espérés, puis choisit.
+
+- **Prise** : une valeur de main pour chaque couleur possible (carte retournée comprise). Par
+  exemple V d'atout 22, 9 d'atout 16, As d'atout 11, bonus de belote, bonus par atout au-delà de
+  3, +10 par As à côté, +4 par couleur coupée. Le bot prend si la valeur dépasse le seuil
+  (44, un peu plus au 2e tour).
+- **Annonces** : le bot annonce (ça rapporte des points), sauf certains profils qui cachent
+  parfois leur jeu.
+- **Jeu de la carte** : pour chaque carte,
+  `note = (2 × probabilité de gagner le pli − 1) × points en jeu − coût de la carte`.
+  - La **probabilité de gagner** tient compte des joueurs qui restent à jouer, de ce qu'ils
+    peuvent avoir et de la possibilité qu'ils coupent.
+  - Les **points en jeu** comptent les cartes sur la table, la carte jouée, une estimation des
+    cartes à venir et le 10 de der au dernier pli.
+  - Le **coût** représente ce qu'on perd pour la suite : jouer un atout ou une carte maîtresse
+    qui aurait pu gagner un pli plus tard.
+  - À l'entame, quelques habitudes : faire tomber les atouts quand on a pris, ne pas entamer atout
+    en défense, jouer la couleur que le partenaire coupe.
+
+Cette formule reproduit naturellement des réflexes de joueur : **charger** (mettre des points)
+quand le partenaire est sûr de gagner, prendre le pli avec la plus petite carte suffisante,
+défausser ses plus petites cartes quand le pli est perdu.
+
+### Les faux humains (profils)
+
+Le même bot, avec des réglages différents :
+
+| Profil | Température | Distraction | Seuil de prise | Résultat contre « Règles »* |
+|---|---|---|---|---|
+| Règles (`regles`) | 0 | 0 % | normal | (référence) |
+| Bon joueur (`bon`) | 1,5 | 5 % | normal | +2 ± 3 |
+| Distrait (`distrait`) | 2 | 60 % | normal | 0 ± 3 |
+| Joueur moyen (`moyen`) | 4 | 25 % | normal | −3 ± 3,5 |
+| Audacieux (`audacieux`) | 2,5 | 10 % | −10 | −7 ± 4 |
+| Prudent (`prudent`) | 2,5 | 10 % | +10 | −8 ± 4 |
+| Débutant (`debutant`) | 10 | 70 % | −4 | −25 ± 4,5 |
+| Aléatoire (`aleatoire`) | — | — | — | −72 ± 5 |
+
+\* Points par donne en donnes dupliquées, sur 1 000 donnes (± = marge d'erreur à 95 %).
+
+- **Température** : à chaque décision, le bot choisit au hasard en favorisant les actions bien
+  notées (formule « softmax »). À 0, il prend toujours la meilleure ; plus elle est haute, plus il
+  fait d'erreurs, et des erreurs « naturelles » (une action presque aussi bonne plutôt qu'une
+  absurde).
+- **Distraction** : probabilité, à chaque coup, de ne pas compter les cartes. Le bot ne se
+  souvient alors que du pli en cours.
+- **Seuil de prise** : un profil prudent prend moins souvent, un audacieux plus souvent.
+
+**Constat honnête.** Les écarts entre « Règles », « Bon », « Distrait » et « Moyen » sont faibles.
+Deux raisons : le bot exploite encore peu le comptage des cartes (oublier coûte donc peu), et
+un peu de hasard ne fait pas beaucoup de mal à un bot de ce niveau. Le bot plus fort (PIMC,
+phase 4) creusera l'écart. Il faudra aussi **ajuster ces profils sur de vraies parties
+humaines**, d'où l'enregistrement.
+
+### Le réglage par duels (`evaluation.py`)
+
+`python -m belote_ia.evaluation A B 1000` fait jouer le bot A contre le bot B en **donnes
+dupliquées** et donne la différence moyenne de points par donne, avec sa marge d'erreur.
+
+C'est ainsi qu'ont été choisis le seuil de prise (44 : plus bas ou plus haut, le bot perd des
+points contre lui-même) et le poids du coût des cartes (×3 : nettement meilleur que ×1, à
+égalité avec ×2,5 à ×5).
+
+### L'enregistrement des parties (`records.py`)
+
+Toutes les parties de l'interface web sont enregistrées dans `data/belota.db`, une base
+**SQLite** : un seul fichier, sans serveur à installer. Ce fichier n'est pas envoyé sur GitHub
+(il est dans `.gitignore`). On y trouve deux tables :
+
+- `matches` : une ligne par partie (places, bots, règles, gagnant, score) ;
+- `deals` : une ligne par donne (paquet, liste des actions, résultat).
+
+Le paquet et la liste des actions suffisent pour **rejouer exactement** n'importe quelle donne
+(`replay`, `load_deal`). Les tests le vérifient. C'est la base de l'onglet Laboratoire et des
+futurs réglages des faux humains.
+
+### Limites actuelles
+
+- Le bot ne fait pas de **signalisation** entre partenaires et n'en tient pas compte.
+- Il ne prévoit pas plusieurs plis à l'avance : il évalue le pli en cours et le « coût » des cartes.
+- Les bots Python jouent environ 500 donnes par seconde, assez pour jouer et évaluer. Si
+  l'entraînement des phases 4 et 5 en demande plus, le bot à règles sera porté en Rust.
+
 ### Prochaine étape
 
-Le **bot à règles** et les **profils de faux humains** (phase 1), et l'enregistrement des
-parties.
+L'**onglet Laboratoire** (phase 2b) : statistiques des parties enregistrées et duels entre bots.

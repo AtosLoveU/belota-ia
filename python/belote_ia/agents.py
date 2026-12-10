@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import random
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 
 class Agent(ABC):
@@ -40,17 +41,26 @@ class RandomAgent(Agent):
 
 
 # ---------------------------------------------------------------------------
-# Catalogue des bots disponibles (utilisé par l'interface web).
-# Clé = identifiant technique ; valeur = (nom affiché, fonction qui crée le bot).
-# Les prochains bots (à règles, faux humains, IA) seront ajoutés ici.
-BOTS: dict[str, tuple[str, type[Agent]]] = {
-    "aleatoire": ("Aléatoire", RandomAgent),
-}
+# Catalogue des bots disponibles (utilisé par l'interface web et les évaluations).
+# Clé = identifiant technique ; valeur = (nom affiché, fonction qui crée le bot à partir d'une graine).
+
+
+def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
+    from .heuristic import PROFILES, HeuristicAgent
+
+    bots: dict[str, tuple[str, Callable[[int | None], Agent]]] = {
+        "aleatoire": ("Aléatoire", lambda seed: RandomAgent(seed)),
+    }
+    for key, profile in PROFILES.items():
+        bots[key] = (profile.name, lambda seed, p=profile: HeuristicAgent(p, seed))
+    return bots
+
+
+BOTS = _catalog()
 
 
 def make_bot(kind: str, seed: int | None = None) -> Agent:
     """Crée un bot du catalogue à partir de son identifiant."""
     if kind not in BOTS:
         raise ValueError(f"bot inconnu : {kind}")
-    _, cls = BOTS[kind]
-    return cls(seed) if seed is not None else cls()
+    return BOTS[kind][1](seed)

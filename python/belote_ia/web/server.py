@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..agents import BOTS
+from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
 
 STATIC = Path(__file__).parent / "static"
@@ -28,7 +29,8 @@ SPEEDS = {"lent": 1.2, "normal": 0.7, "rapide": 0.25, "instantane": 0.0}
 class Room:
     """La salle : une table (au plus) et les navigateurs connectés."""
 
-    def __init__(self) -> None:
+    def __init__(self, recorder: GameRecorder | None = None) -> None:
+        self.recorder = recorder
         self.session: TableSession | None = None
         self.clients: dict[WebSocket, int | None] = {}
         self.speed = "normal"
@@ -112,7 +114,7 @@ class Room:
                                name=str(x.get("name", ""))[:20])
                     for x in msg.get("seats", [])
                 ]
-                self.session = TableSession(seats, int(msg.get("target_score", 501)))
+                self.session = TableSession(seats, int(msg.get("target_score", 501)), recorder=self.recorder)
                 if msg.get("speed") in SPEEDS:
                     self.speed = msg["speed"]
                 for c in self.clients:
@@ -146,7 +148,7 @@ class Room:
                 if self.session is None:
                     return "aucune table"
                 old = self.session
-                self.session = TableSession(old.seats, old.target_score)
+                self.session = TableSession(old.seats, old.target_score, recorder=self.recorder)
             elif kind == "speed":
                 if msg.get("speed") in SPEEDS:
                     self.speed = msg["speed"]
@@ -155,9 +157,10 @@ class Room:
         return None
 
 
-def create_app() -> FastAPI:
+def create_app(db_path: str | Path | None = None) -> FastAPI:
+    """Crée l'application. db_path : fichier où enregistrer les parties (None = pas d'enregistrement)."""
     app = FastAPI(title="Belota")
-    room = Room()
+    room = Room(GameRecorder(db_path) if db_path is not None else None)
     app.state.room = room
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

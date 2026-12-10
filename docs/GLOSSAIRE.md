@@ -67,6 +67,26 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Information imparfaite** : chaque joueur ne voit pas tout (les mains des autres sont cachées),
   contrairement aux échecs.
 
+## Bots et statistiques
+
+- **Compter les cartes** : retenir les cartes tombées et en déduire ce que les autres ont encore.
+- **Couleur coupée** : un joueur n'a plus de cartes de cette couleur (il ne peut plus fournir).
+- **Carte maîtresse** : la plus forte carte restante d'une couleur.
+- **Charger** : mettre une carte qui vaut des points dans un pli que son partenaire va gagner.
+- **Note (score) d'une action** : nombre calculé par le bot pour dire à quel point une action est
+  bonne (ici, en points espérés).
+- **Softmax** : façon de choisir au hasard en favorisant les meilleures notes. La probabilité de
+  chaque action est proportionnelle à e^(note / température).
+- **Loi hypergéométrique** : le calcul de probabilité d'un tirage sans remise. Ici : « si ce
+  joueur a 5 cartes parmi 12 inconnues, quelle chance qu'il ait au moins un des 2 atouts
+  dangereux ? »
+- **Marge d'erreur (intervalle de confiance à 95 %)** : un résultat « +5 ± 3 » veut dire que la
+  vraie valeur est très probablement entre +2 et +8. Si la marge contient 0, on ne peut pas
+  conclure qu'un bot est meilleur.
+- **Base de données** : fichier organisé en tables (comme des feuilles de calcul) qu'on interroge
+  avec le langage SQL.
+- **SQLite** : base de données contenue dans un seul fichier, intégrée à Python.
+
 ## Intelligence artificielle (phases suivantes)
 
 - **Heuristique** : règle pratique tirée de l'expérience (« je ne coupe pas mon partenaire maître »).

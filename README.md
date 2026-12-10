@@ -12,7 +12,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 0 | Moteur de règles en Rust + tests | ✅ terminé |
 | 0b | Pont Python ↔ Rust | ✅ terminé |
 | 2a | Page web locale pour jouer (humains et bots) | ✅ terminé |
-| 1 | Bot à règles + profils de « faux humains » | à venir |
+| 1 | Bot à règles + profils de « faux humains » + enregistrement des parties | ✅ terminé |
 | 2b | Onglet Laboratoire (statistiques) | à venir |
 | 3 | Arène d'évaluation (donnes dupliquées, Elo) | à venir |
 | 4 | Bot PIMC (recherche par échantillonnage) | à venir |
@@ -32,6 +32,10 @@ belota-ia/
 ├── bindings/           # pont Python ↔ Rust (PyO3)
 ├── python/
 │   ├── belote_ia/      # paquet Python : moteur, agents, tables de jeu
+│   │   ├── heuristic.py   # bot à règles et profils de faux humains
+│   │   ├── knowledge.py   # comptage des cartes et déductions
+│   │   ├── evaluation.py  # duels en donnes dupliquées
+│   │   ├── records.py     # enregistrement des parties (SQLite)
 │   │   └── web/        # interface web (serveur + page)
 │   └── tests/          # tests Python (pytest)
 └── docs/
@@ -77,6 +81,18 @@ python -m belote_ia.web
 Ouvrir http://localhost:8000. Les amis sur le même Wi-Fi utilisent l'adresse « réseau local »
 affichée au démarrage. Chaque place peut être un humain ou un bot ; le score visé se règle
 à la création de la partie.
+
+Les parties jouées sont enregistrées dans `data/belota.db` (option `--no-record` pour ne pas
+enregistrer).
+
+### Comparer deux bots
+
+```powershell
+python -m belote_ia.evaluation regles moyen 1000
+```
+
+Bots disponibles : `aleatoire`, `regles`, `bon`, `moyen`, `debutant`, `prudent`, `audacieux`,
+`distrait`.
 
 ### Utiliser le moteur depuis Python
 

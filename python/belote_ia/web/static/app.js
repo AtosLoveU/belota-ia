@@ -157,7 +157,7 @@ function renderSetup() {
       <select data-seat="${i}" class="seat-kind"><option value="humain">Humain</option>${botOptions}</select>
       <input data-seat="${i}" class="seat-name" maxlength="20" placeholder="Nom">`;
     rows.appendChild(row);
-    row.querySelector(".seat-kind").value = i === 0 ? "humain" : "bot:aleatoire";
+    row.querySelector(".seat-kind").value = i === 0 ? "humain" : "bot:regles";
     row.querySelector(".seat-name").value = i === 0 ? "Moi" : "";
     row.querySelector(".seat-kind").onchange = (e) => {
       const nameInput = row.querySelector(".seat-name");
