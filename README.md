@@ -14,7 +14,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 2a | Page web locale pour jouer (humains et bots) | ✅ terminé |
 | 1 | Bot à règles + profils de « faux humains » + enregistrement des parties | ✅ terminé |
 | 2b | Onglet Laboratoire : statistiques, duels, relecture des donnes | ✅ terminé |
-| 3 | Arène d'évaluation (donnes dupliquées, Elo) | à venir |
+| 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
 | 4 | Bot PIMC (recherche par échantillonnage) | à venir |
 | 5 | Apprentissage par renforcement (self-play) | à venir |
 | 6 | IA hybride (niveau 5) | à venir |
@@ -35,6 +35,8 @@ belota-ia/
 │   │   ├── heuristic.py   # bot à règles et profils de faux humains
 │   │   ├── knowledge.py   # comptage des cartes et déductions
 │   │   ├── evaluation.py  # duels en donnes dupliquées
+│   │   ├── arena.py       # tournois et classement Elo
+│   │   ├── stats.py       # statistiques du Laboratoire
 │   │   ├── records.py     # enregistrement des parties (SQLite)
 │   │   └── web/        # interface web (serveur + page)
 │   └── tests/          # tests Python (pytest)
@@ -94,6 +96,15 @@ python -m belote_ia.evaluation regles moyen 1000
 
 Bots disponibles : `aleatoire`, `regles`, `bon`, `moyen`, `debutant`, `prudent`, `audacieux`,
 `distrait`.
+
+### Classer tous les bots (arène)
+
+```powershell
+python -m belote_ia.arena --deals 200
+```
+
+Fait jouer toutes les paires de bots en parallèle (un duel par cœur du processeur) et affiche le
+classement Elo. Aussi disponible dans le Laboratoire, page « Classement des bots ».
 
 ### Utiliser le moteur depuis Python
 

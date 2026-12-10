@@ -410,7 +410,53 @@ jouaient des humains. Il comporte cinq pages :
 - **Duels** : un seul à la fois, lancé dans un fil d'exécution séparé (le jeu reste fluide).
   Le résultat est enregistré dans une troisième table de la base, `duels`.
 
+---
+
+## Phase 3 : l'arène et le classement Elo
+
+Code : `python/belote_ia/arena.py`. Lancement : `python -m belote_ia.arena --deals 200`, ou depuis
+le Laboratoire (page « Classement des bots »).
+
+### Deux classements
+
+**1. Bot contre bot (Elo).** Toutes les paires de bots jouent un duel en donnes dupliquées (chaque
+équipe = deux exemplaires du même bot). Chaque donne dupliquée est une « partie » : gagnée par le
+bot qui y marque le plus de points (égalité = demi-victoire). À partir de toutes ces victoires,
+le **modèle de Bradley-Terry** calcule la force de chaque bot, traduite en points **Elo** :
+
+- le bot « Règles » sert de repère et vaut **1500** ;
+- 200 points d'écart ≈ le plus fort gagne 76 % des donnes dupliquées ; 400 points ≈ 91 % ;
+- la marge d'erreur (± et traits du graphique) diminue quand on accumule des tournois.
+
+Pourquoi ce modèle plutôt que l'Elo « des échecs », mis à jour partie après partie ? L'Elo
+classique dépend de l'ordre des parties. Bradley-Terry utilise toutes les parties d'un coup et
+donne le même résultat quel que soit l'ordre. Une égalité fictive par paire évite des valeurs
+infinies quand un bot ne gagne jamais (le bot aléatoire, par exemple).
+
+**2. Avec un partenaire humain moyen.** Chaque bot joue avec un partenaire « Joueur moyen » contre
+deux « Joueurs moyens ». On mesure les points gagnés par donne par rapport à cette équipe de
+référence. C'est la mesure qui comptera pour le jeu en ligne : un bot très fort mais qui joue de
+façon « incompréhensible » pour son partenaire y perdra des points.
+
+### Rapidité : plusieurs cœurs en parallèle
+
+Les duels sont indépendants : l'arène en lance plusieurs à la fois, un par **processus**, sur tous
+les cœurs du processeur sauf un. Sur le PC de Loris (jusqu'à 20 cœurs), un tournoi complet
+(36 duels) de 200 donnes par paire prend de l'ordre d'une minute.
+
+### Stockage
+
+Chaque tournoi est ajouté à la base (`arena_runs`, `arena_pairs`) et le classement est recalculé
+sur **tous** les tournois. ⚠️ Quand un bot est modifié, ses anciens résultats ne le représentent
+plus : il faut **effacer les résultats de l'arène** (bouton dans le Laboratoire) et relancer.
+
+### Premier classement (100 donnes par paire)
+
+Règles 1500 · Bon joueur ≈ 1497 · Distrait ≈ 1464 · Audacieux ≈ 1462 · Joueur moyen ≈ 1453 ·
+Prudent ≈ 1444 · Débutant ≈ 1396 · Aléatoire ≈ 1185 (marges ± 27 à 34).
+
 ### Prochaine étape
 
-L'**arène** (phase 3) : un classement Elo de tous les bots, calculé à partir de nombreux duels,
-pour suivre la progression des IA des phases suivantes.
+Le **bot PIMC** (phase 4) : il imagine de nombreuses répartitions possibles des cartes cachées,
+calcule le meilleur coup dans chacune avec un solveur écrit en Rust, et joue le coup le plus
+souvent gagnant. C'est le premier bot qui « réfléchit » plusieurs plis à l'avance.

@@ -1,0 +1,250 @@
+"""L'arène : classer tous les bots avec un score Elo, et mesurer chacun avec un partenaire humain.
+
+Deux classements :
+
+1. **Elo (bot contre bot)** : chaque paire de bots joue un duel en donnes dupliquées (chaque
+   équipe = deux exemplaires du même bot). Une donne dupliquée est « gagnée » par le bot qui y
+   marque le plus de points. À partir de toutes ces victoires, on calcule la force de chaque bot
+   (modèle de Bradley-Terry), traduite en points Elo. Le bot « Règles » sert de repère et vaut
+   1500. Un écart de 200 points Elo signifie que le plus fort gagne environ 76 % des donnes
+   dupliquées.
+
+2. **Avec un partenaire humain moyen** : chaque bot joue avec un partenaire « Joueur moyen »
+   contre une équipe de deux « Joueurs moyens ». On mesure les points gagnés par donne par
+   rapport à cette équipe de référence. C'est ce qui compte pour jouer en ligne avec des humains.
+
+Les résultats s'accumulent dans la base `data/belota.db` : chaque tournoi rend le classement plus
+précis.
+
+En ligne de commande :
+    python -m belote_ia.arena --deals 200 --workers 8
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import random
+from collections.abc import Callable, Iterable
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass
+from itertools import combinations
+
+from .agents import BOTS
+from .evaluation import team_duel
+
+ANCHOR_BOT = "regles"
+ANCHOR_ELO = 1500.0
+#: Partenaire et adversaires de référence pour le classement « avec un partenaire humain ».
+REFERENCE_PARTNER = "moyen"
+REFERENCE_TEAM = ("moyen", "moyen")
+
+MODE_ELO = "elo"
+MODE_PARTNER = "partenaire"
+
+
+@dataclass
+class PairResult:
+    """Résultat d'un duel entre deux « joueurs » de l'arène."""
+
+    mode: str
+    bot_a: str
+    bot_b: str
+    deals: int
+    wins_a: int
+    ties: int
+    wins_b: int
+    sum_diff: float      # somme des écarts de points (A − B)
+    sum_sq: float        # somme des carrés des écarts (pour la marge d'erreur)
+
+
+def _run_pair(job: tuple[str, str, str, int, int]) -> PairResult:
+    """Joue un duel (fonction séparée pour pouvoir tourner dans un autre processus)."""
+    mode, a, b, n, seed = job
+    if mode == MODE_ELO:
+        st = team_duel((a, a), (b, b), n, seed)
+    else:
+        st = team_duel((a, REFERENCE_PARTNER), REFERENCE_TEAM, n, seed)
+    return PairResult(mode, a, b, st.deals, st.wins_a, st.ties, st.wins_b,
+                      sum(st.diffs), sum(x * x for x in st.diffs))
+
+
+def run_tournament(
+    bots: Iterable[str] | None = None,
+    deals_per_pair: int = 200,
+    workers: int | None = None,
+    include_partner: bool = True,
+    seed: int | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> list[PairResult]:
+    """Fait jouer toutes les paires de bots (et le classement avec partenaire).
+
+    workers : nombre de processus en parallèle (par défaut : tous les cœurs sauf un).
+    Chaque cœur du processeur joue un duel différent en même temps.
+    """
+    bots = list(bots) if bots is not None else list(BOTS)
+    for b in bots:
+        if b not in BOTS:
+            raise ValueError(f"bot inconnu : {b}")
+    rng = random.Random(seed)
+    jobs = [(MODE_ELO, a, b, deals_per_pair, rng.getrandbits(32)) for a, b in combinations(bots, 2)]
+    if include_partner:
+        jobs += [(MODE_PARTNER, a, "reference", deals_per_pair, rng.getrandbits(32)) for a in bots]
+    workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
+    results: list[PairResult] = []
+    total = len(jobs)
+
+    if workers <= 1:
+        for job in jobs:
+            results.append(_run_pair(job))
+            if progress:
+                progress(len(results), total)
+        return results
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_run_pair, j) for j in jobs]
+            for f in as_completed(futures):
+                results.append(f.result())
+                if progress:
+                    progress(len(results), total)
+    except (OSError, RuntimeError):
+        # Si les processus parallèles ne sont pas disponibles, on joue tout à la suite.
+        results = []
+        for job in jobs:
+            results.append(_run_pair(job))
+            if progress:
+                progress(len(results), total)
+    return results
+
+
+# ---------------------------------------------------------------------------- classements
+
+
+def elo_ratings(pairs: Iterable[PairResult]) -> list[dict]:
+    """Classement Elo à partir de tous les duels bot contre bot (modèle de Bradley-Terry).
+
+    Chaque donne dupliquée compte comme une partie : victoire, défaite ou égalité (demi-victoire).
+    On ajoute une égalité fictive par paire pour éviter les valeurs infinies quand un bot ne
+    gagne jamais (par exemple le bot aléatoire).
+    """
+    wins: dict[tuple[str, str], float] = {}
+    games: dict[tuple[str, str], float] = {}
+    deals_played: dict[str, int] = {}
+    for p in pairs:
+        if p.mode != MODE_ELO:
+            continue
+        a, b = p.bot_a, p.bot_b
+        wa = p.wins_a + 0.5 * p.ties
+        wb = p.wins_b + 0.5 * p.ties
+        wins[(a, b)] = wins.get((a, b), 0.0) + wa
+        wins[(b, a)] = wins.get((b, a), 0.0) + wb
+        games[(a, b)] = games.get((a, b), 0.0) + p.deals
+        games[(b, a)] = games.get((b, a), 0.0) + p.deals
+        deals_played[a] = deals_played.get(a, 0) + p.deals
+        deals_played[b] = deals_played.get(b, 0) + p.deals
+    names = sorted(deals_played)
+    if not names:
+        return []
+    for a in names:
+        for b in names:
+            if a != b and (a, b) in games:
+                wins[(a, b)] += 0.5  # égalité fictive (régularisation)
+                games[(a, b)] += 1.0
+
+    # Algorithme itératif classique (Hunter, 2004) : force_i = victoires_i / Σ_j n_ij / (force_i + force_j)
+    strength = {n: 1.0 for n in names}
+    for _ in range(2000):
+        new = {}
+        for i in names:
+            w = sum(wins.get((i, j), 0.0) for j in names if j != i)
+            denom = sum(games.get((i, j), 0.0) / (strength[i] + strength[j]) for j in names if j != i)
+            new[i] = w / denom if denom > 0 else strength[i]
+        norm = math.exp(sum(math.log(v) for v in new.values()) / len(new))
+        new = {k: v / norm for k, v in new.items()}
+        delta = max(abs(math.log(new[k] / strength[k])) for k in names)
+        strength = new
+        if delta < 1e-10:
+            break
+
+    scale = 400 / math.log(10)
+    anchor = math.log(strength[ANCHOR_BOT]) if ANCHOR_BOT in strength else sum(math.log(v) for v in strength.values()) / len(names)
+    out = []
+    for i in names:
+        # Marge d'erreur approchée (information de Fisher), à 95 %.
+        info = sum(
+            games.get((i, j), 0.0) * strength[i] * strength[j] / (strength[i] + strength[j]) ** 2
+            for j in names if j != i
+        )
+        se = 1 / math.sqrt(info) if info > 0 else float("inf")
+        out.append({
+            "bot": i,
+            "name": BOTS[i][0] if i in BOTS else i,
+            "elo": ANCHOR_ELO + scale * (math.log(strength[i]) - anchor),
+            "margin": 1.96 * scale * se,
+            "deals": deals_played[i],
+        })
+    out.sort(key=lambda r: -r["elo"])
+    return out
+
+
+def partner_ratings(pairs: Iterable[PairResult]) -> list[dict]:
+    """Points gagnés par donne avec un partenaire « Joueur moyen » contre deux « Joueurs moyens »."""
+    acc: dict[str, list[float]] = {}
+    for p in pairs:
+        if p.mode != MODE_PARTNER:
+            continue
+        a = acc.setdefault(p.bot_a, [0, 0.0, 0.0])
+        a[0] += p.deals
+        a[1] += p.sum_diff
+        a[2] += p.sum_sq
+    out = []
+    for bot, (n, s, sq) in acc.items():
+        mean = s / n
+        var = max(0.0, (sq - n * mean * mean) / max(1, n - 1))
+        out.append({
+            "bot": bot,
+            "name": BOTS[bot][0] if bot in BOTS else bot,
+            "mean_diff": mean,
+            "margin": 1.96 * math.sqrt(var / n),
+            "deals": n,
+        })
+    out.sort(key=lambda r: -r["mean_diff"])
+    return out
+
+
+def _main() -> None:
+    import argparse
+
+    from .records import DEFAULT_PATH, GameRecorder
+
+    parser = argparse.ArgumentParser(description="Tournoi entre tous les bots et classement Elo")
+    parser.add_argument("--deals", type=int, default=200, help="donnes dupliquées par paire de bots")
+    parser.add_argument("--workers", type=int, default=None, help="processus en parallèle")
+    parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : tous)")
+    parser.add_argument("--db", default=str(DEFAULT_PATH))
+    parser.add_argument("--no-save", action="store_true", help="ne pas enregistrer dans la base")
+    args = parser.parse_args()
+
+    bots = args.bots.split(",") if args.bots else None
+
+    def show(done: int, total: int) -> None:
+        print(f"\r  {done}/{total} duels", end="", flush=True)
+
+    print("Tournoi en cours…")
+    results = run_tournament(bots, args.deals, args.workers, progress=show)
+    print()
+    if not args.no_save:
+        rec = GameRecorder(args.db)
+        rec.record_arena(results, args.deals)
+        results = rec.arena_pairs()
+        print(f"Résultats ajoutés à {args.db} (classement calculé sur tous les tournois enregistrés).")
+    print("\nClassement Elo (Règles = 1500)")
+    for k, r in enumerate(elo_ratings(results), 1):
+        print(f"  {k}. {r['name']:<14} {r['elo']:7.0f} ± {r['margin']:.0f}   ({r['deals']} donnes)")
+    print(f"\nAvec un partenaire « {BOTS[REFERENCE_PARTNER][0]} », contre deux « {BOTS[REFERENCE_PARTNER][0]} »")
+    for r in partner_ratings(results):
+        print(f"  {r['name']:<14} {r['mean_diff']:+6.1f} ± {r['margin']:.1f} points par donne")
+
+
+if __name__ == "__main__":
+    _main()

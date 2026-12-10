@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import stats
+from .. import arena, stats
 from ..agents import BOTS
 from ..evaluation import duel
 from ..heuristic import PROFILES
@@ -40,7 +40,7 @@ ROADMAP = [
     ("2a", "Interface web pour jouer", "termine"),
     ("1", "Bot à règles, faux humains, enregistrement des parties", "termine"),
     ("2b", "Laboratoire : statistiques, duels, relecture des donnes", "termine"),
-    ("3", "Arène : classement Elo des bots", "a_venir"),
+    ("3", "Arène : classement Elo des bots", "termine"),
     ("4", "Bot PIMC (recherche par échantillonnage)", "a_venir"),
     ("5", "Apprentissage par renforcement (self-play)", "a_venir"),
     ("6", "IA hybride (niveau 5)", "a_venir"),
@@ -71,6 +71,34 @@ class DuelRunner:
             try:
                 result = duel(bot_a, bot_b, n, seed=random.getrandbits(32), progress=progress)
                 self.recorder.record_duel(result)
+            finally:
+                self.running = None
+
+        asyncio.get_running_loop().run_in_executor(None, work)
+
+
+class ArenaRunner:
+    """Lance un tournoi de l'arène à la fois, en arrière-plan."""
+
+    def __init__(self, recorder: GameRecorder) -> None:
+        self.recorder = recorder
+        self.running: dict | None = None
+
+    async def start(self, deals: int) -> None:
+        if self.running is not None:
+            raise ValueError("un tournoi est déjà en cours")
+        if not 10 <= deals <= 5000:
+            raise ValueError("nombre de donnes par paire entre 10 et 5 000")
+        self.running = {"done": 0, "total": 0, "deals": deals}
+
+        def progress(done: int, total: int) -> None:
+            if self.running is not None:
+                self.running.update(done=done, total=total)
+
+        def work() -> None:
+            try:
+                results = arena.run_tournament(deals_per_pair=deals, progress=progress)
+                self.recorder.record_arena(results, deals)
             finally:
                 self.running = None
 
@@ -269,6 +297,38 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             await runner.start(str(body.get("a")), str(body.get("b")), int(body.get("n", 500)))
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    arena_runner = ArenaRunner(room.recorder) if room.recorder is not None else None
+
+    @app.get("/api/labo/arena")
+    async def labo_arena() -> dict:
+        db_path()
+        pairs = room.recorder.arena_pairs()
+        return {
+            "running": arena_runner.running,
+            "elo": arena.elo_ratings(pairs),
+            "partner": arena.partner_ratings(pairs),
+            "info": room.recorder.arena_info(),
+            "anchor": BOTS[arena.ANCHOR_BOT][0],
+            "reference": BOTS[arena.REFERENCE_PARTNER][0],
+        }
+
+    @app.post("/api/labo/arena")
+    async def labo_arena_start(body: dict) -> dict:
+        db_path()
+        try:
+            await arena_runner.start(int(body.get("deals", 200)))
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/labo/arena/clear")
+    async def labo_arena_clear() -> dict:
+        db_path()
+        if arena_runner.running is not None:
+            raise HTTPException(400, "un tournoi est en cours")
+        room.recorder.clear_arena()
         return {"ok": True}
 
     @app.get("/api/labo/roadmap")

@@ -92,6 +92,15 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   avec le langage SQL.
 - **SQLite** : base de données contenue dans un seul fichier, intégrée à Python.
 
+- **Elo** : score de force ; la différence de score entre deux joueurs prédit la probabilité que
+  l'un batte l'autre (200 points ≈ 76 %).
+- **Modèle de Bradley-Terry** : méthode qui calcule la force de chaque joueur à partir de toutes
+  les victoires et défaites d'un coup (l'Elo n'en est qu'une échelle).
+- **Repère (ancre)** : le joueur dont on fixe le score (ici « Règles » = 1500) pour que les autres
+  scores aient un sens.
+- **Processus (en parallèle)** : un programme indépendant ; plusieurs processus peuvent tourner en
+  même temps sur des cœurs différents du processeur.
+
 ## Intelligence artificielle (phases suivantes)
 
 - **Heuristique** : règle pratique tirée de l'expérience (« je ne coupe pas mon partenaire maître »).

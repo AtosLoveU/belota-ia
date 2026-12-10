@@ -35,6 +35,7 @@
     try {
       if (name === "resume") await renderSummary();
       else if (name === "joueurs") await renderPlayers();
+      else if (name === "classement") await renderArena();
       else if (name === "duels") await renderDuels();
       else if (name === "donnes") await renderDeals();
       else if (name === "avancement") await renderRoadmap();
@@ -85,6 +86,75 @@
           <td>${esc(r.name)}</td><td>${r.deals}</td><td>${pct(r.take_rate)}</td><td>${pct(r.made_rate)}</td>
           <td>${r.dedans}</td><td>${r.capots}</td><td>${num(r.avg_team_points)}</td></tr>`).join("")}
       </table>` : `<p class="hint">Aucune donne enregistrée pour l'instant : jouez une partie !</p>`}`;
+  }
+
+  // ---------------------------------------------------------------- classement (arène)
+
+  /** Graphique « point + moustaches » : une ligne par bot, sa valeur et sa marge d'erreur. */
+  function whiskerChart(rows, { value, margin, fmt, ref, refLabel }) {
+    if (!rows.length) return "";
+    let lo = Math.min(ref, ...rows.map((r) => value(r) - margin(r)));
+    let hi = Math.max(ref, ...rows.map((r) => value(r) + margin(r)));
+    const pad = (hi - lo) * 0.06 || 1;
+    lo -= pad; hi += pad;
+    const x = (v) => (100 * (v - lo)) / (hi - lo);
+    return `<div class="whisker-chart">
+      ${rows.map((r) => {
+        const v = value(r), m = margin(r);
+        return `<div class="w-row" title="${esc(r.name)} : ${fmt(v)} ± ${fmt(m, true)}">
+          <span class="w-name">${esc(r.name)}</span>
+          <div class="w-track">
+            <div class="w-ref" style="left:${x(ref)}%"></div>
+            <div class="w-whisker" style="left:${x(v - m)}%;width:${x(v + m) - x(v - m)}%"></div>
+            <div class="w-dot" style="left:${x(v)}%"></div>
+          </div>
+          <span class="w-val">${fmt(v)} <small>± ${fmt(m, true)}</small></span>
+        </div>`;
+      }).join("")}
+      <div class="w-row w-axis"><span></span><div class="w-track"><span class="w-ref-label" style="left:${x(ref)}%">${esc(refLabel)}</span></div><span></span></div>
+    </div>`;
+  }
+
+  async function renderArena() {
+    const a = await api("/api/labo/arena");
+    const run = a.running;
+    const prevDeals = $("arena-deals") ? $("arena-deals").value : "200";
+    const signed = (v, abs) => (abs ? num(v, 0) : (v >= 0 ? "+" : "") + num(v, 1));
+    content().innerHTML = `
+      <h2>Classement Elo des bots</h2>
+      <p class="explain">Chaque paire de bots joue un duel en donnes dupliquées. Une donne dupliquée est gagnée par le bot qui y marque le
+        plus de points ; le score Elo résume toutes ces victoires. Repère : <b>${esc(a.anchor)} = 1500</b>. 200 points d'écart ≈ le plus fort
+        gagne 76 % des donnes. Les résultats de tous les tournois s'additionnent : plus on en lance, plus la marge d'erreur (les traits) diminue.</p>
+      <div class="duel-form">
+        Lancer un tournoi entre tous les bots, avec
+        <select id="arena-deals">${[50, 100, 200, 500, 1000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
+        donnes par paire
+        <button class="primary" id="arena-go" ${run ? "disabled" : ""}>Lancer</button>
+        <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
+        <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
+      </div>
+      ${run ? `<div class="duel-progress">Tournoi en cours : ${run.done} / ${run.total || "…"} duels
+        <div class="track"><div class="fill" style="width:${run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
+      ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
+        value: (r) => r.elo, margin: (r) => r.margin, fmt: (v) => num(v, 0), ref: 1500, refLabel: `${a.anchor} (1500)`,
+      })}` : `<p class="hint">Aucun tournoi pour l'instant : lancez-en un (200 donnes par paire prennent environ une minute).</p>`}
+      ${a.partner.length ? `<h2>Avec un partenaire humain moyen</h2>
+        <p class="explain">Chaque bot joue avec un partenaire « ${esc(a.reference)} » contre deux « ${esc(a.reference)} ». Valeur = points gagnés
+          par donne par rapport à cette équipe. C'est la mesure qui compte pour jouer avec des humains : un bot fort mais « incompris » de son
+          partenaire y perd des points.</p>
+        ${whiskerChart(a.partner, { value: (r) => r.mean_diff, margin: (r) => r.margin, fmt: signed, ref: 0, refLabel: "0" })}` : ""}`;
+    $("arena-go").onclick = async () => {
+      try {
+        await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10) }) });
+        renderArena();
+      } catch (e) { toast(e.message); }
+    };
+    $("arena-clear").onclick = async () => {
+      if (!window.confirm("Effacer tous les résultats de l'arène ? (À faire quand un bot a été modifié.)")) return;
+      try { await api("/api/labo/arena/clear", { method: "POST" }); renderArena(); } catch (e) { toast(e.message); }
+    };
+    if (run) pollTimer = setTimeout(() => { if (sub === "classement" && currentView === "labo") renderArena(); }, 1000);
   }
 
   // ---------------------------------------------------------------- duels

@@ -76,6 +76,23 @@ CREATE TABLE IF NOT EXISTS duels (
     take_a     REAL, take_b REAL,        -- taux de prise
     made_a     REAL, made_b REAL         -- taux de contrats réussis
 );
+CREATE TABLE IF NOT EXISTS arena_runs (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at     TEXT NOT NULL,
+    deals_per_pair INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS arena_pairs (
+    run_id   INTEGER REFERENCES arena_runs(id),
+    mode     TEXT NOT NULL,              -- 'elo' (bot contre bot) ou 'partenaire'
+    bot_a    TEXT NOT NULL,
+    bot_b    TEXT NOT NULL,
+    deals    INTEGER NOT NULL,
+    wins_a   INTEGER NOT NULL,
+    ties     INTEGER NOT NULL,
+    wins_b   INTEGER NOT NULL,
+    sum_diff REAL NOT NULL,
+    sum_sq   REAL NOT NULL
+);
 """
 
 
@@ -160,6 +177,37 @@ class GameRecorder:
         ).fetchall()
         keys = ["id", "created_at", "bot_a", "bot_b", "deals", "mean_diff", "margin", "take_a", "take_b", "made_a", "made_b"]
         return [dict(zip(keys, r)) for r in rows]
+
+    def record_arena(self, results: list, deals_per_pair: int) -> int:
+        """Enregistre les résultats d'un tournoi de l'arène (liste de arena.PairResult)."""
+        cur = self.db.execute("INSERT INTO arena_runs (created_at, deals_per_pair) VALUES (?, ?)", (_now(), deals_per_pair))
+        run_id = cur.lastrowid
+        self.db.executemany(
+            """INSERT INTO arena_pairs (run_id, mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [(run_id, r.mode, r.bot_a, r.bot_b, r.deals, r.wins_a, r.ties, r.wins_b, r.sum_diff, r.sum_sq) for r in results],
+        )
+        self.db.commit()
+        return run_id
+
+    def arena_pairs(self) -> list:
+        """Tous les résultats de l'arène enregistrés."""
+        from .arena import PairResult
+
+        rows = self.db.execute(
+            "SELECT mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq FROM arena_pairs"
+        ).fetchall()
+        return [PairResult(*r) for r in rows]
+
+    def arena_info(self) -> dict:
+        row = self.db.execute("SELECT COUNT(*), MAX(created_at) FROM arena_runs").fetchone()
+        return {"runs": row[0], "last": row[1]}
+
+    def clear_arena(self) -> None:
+        """Efface les résultats de l'arène (à faire quand un bot a été modifié)."""
+        self.db.execute("DELETE FROM arena_pairs")
+        self.db.execute("DELETE FROM arena_runs")
+        self.db.commit()
 
     def close(self) -> None:
         self.db.close()

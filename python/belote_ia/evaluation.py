@@ -42,20 +42,37 @@ class DuelResult:
         )
 
 
-def duel(
-    bot_a: str,
-    bot_b: str,
+@dataclass
+class TeamDuelStats:
+    """Résultat brut d'un duel entre deux équipes (chaque équipe = 2 bots, éventuellement différents)."""
+
+    deals: int
+    diffs: list[float]          # écart de points (A − B) par donne dupliquée
+    wins_a: int                 # donnes dupliquées gagnées par A (écart > 0)
+    ties: int
+    wins_b: int
+    takes: tuple[int, int]      # nombre de prises de A et de B (sur 2 × deals donnes)
+    made: tuple[int, int]       # contrats réussis de A et de B
+
+
+def team_duel(
+    team_a: tuple[str, str],
+    team_b: tuple[str, str],
     n_deals: int = 500,
     seed: int = 0,
     rules: Rules | None = None,
     progress: Callable[[int, int], None] | None = None,
-) -> DuelResult:
-    """progress(fait, total) est appelé régulièrement (pour afficher l'avancement)."""
+) -> TeamDuelStats:
+    """Duel en donnes dupliquées entre deux équipes.
+
+    team_a = (bot de la 1re place de l'équipe, bot de son partenaire). Chaque donne est jouée
+    deux fois : A aux places 0 et 2, puis A aux places 1 et 3, avec le même paquet.
+    """
     rules = rules or Rules()
     rng = random.Random(seed)
-    agents_a = [make_bot(bot_a, rng.getrandbits(32)) for _ in range(2)]
-    agents_b = [make_bot(bot_b, rng.getrandbits(32)) for _ in range(2)]
-    diffs = []
+    agents_a = [make_bot(team_a[k], rng.getrandbits(32)) for k in range(2)]
+    agents_b = [make_bot(team_b[k], rng.getrandbits(32)) for k in range(2)]
+    diffs: list[float] = []
     takes = [0, 0]
     made = [0, 0]
     for i in range(n_deals):
@@ -77,17 +94,49 @@ def duel(
         diffs.append(diff / 2)
         if progress is not None and (i + 1) % 10 == 0:
             progress(i + 1, n_deals)
+    return TeamDuelStats(
+        n_deals,
+        diffs,
+        sum(1 for x in diffs if x > 0),
+        sum(1 for x in diffs if x == 0),
+        sum(1 for x in diffs if x < 0),
+        (takes[0], takes[1]),
+        (made[0], made[1]),
+    )
+
+
+def mean_and_margin(diffs: list[float]) -> tuple[float, float]:
+    """Moyenne et marge d'erreur à 95 %."""
     n = len(diffs)
+    if n == 0:
+        return 0.0, 0.0
     mean = sum(diffs) / n
     var = sum((x - mean) ** 2 for x in diffs) / max(1, n - 1)
+    return mean, 1.96 * math.sqrt(var / n)
+
+
+def duel(
+    bot_a: str,
+    bot_b: str,
+    n_deals: int = 500,
+    seed: int = 0,
+    rules: Rules | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> DuelResult:
+    """Duel entre deux bots : chaque équipe est formée de deux exemplaires du même bot.
+
+    progress(fait, total) est appelé régulièrement (pour afficher l'avancement)."""
+    st = team_duel((bot_a, bot_a), (bot_b, bot_b), n_deals, seed, rules, progress)
+    mean, margin = mean_and_margin(st.diffs)
+    n = st.deals
     return DuelResult(
         bot_a,
         bot_b,
         n,
         mean,
-        1.96 * math.sqrt(var / n),
-        (takes[0] / (2 * n), takes[1] / (2 * n)),
-        (made[0] / max(1, takes[0]), made[1] / max(1, takes[1])),
+        margin,
+        (st.takes[0] / (2 * n), st.takes[1] / (2 * n)),
+        (st.made[0] / max(1, st.takes[0]), st.made[1] / max(1, st.takes[1])),
     )
 
 

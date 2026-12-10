@@ -1,0 +1,53 @@
+"""Tests de l'arène : calcul du classement Elo et tournois."""
+
+from belote_ia.arena import (
+    ANCHOR_ELO,
+    MODE_ELO,
+    MODE_PARTNER,
+    PairResult,
+    elo_ratings,
+    partner_ratings,
+    run_tournament,
+)
+from belote_ia.records import GameRecorder
+
+
+def pair(a, b, wa, wb, ties=0):
+    n = wa + wb + ties
+    return PairResult(MODE_ELO, a, b, n, wa, ties, wb, 0.0, 0.0)
+
+
+def test_elo_ordre_et_repere():
+    pairs = [pair("regles", "moyen", 60, 40), pair("regles", "aleatoire", 95, 5), pair("moyen", "aleatoire", 90, 10)]
+    r = {x["bot"]: x for x in elo_ratings(pairs)}
+    assert r["regles"]["elo"] == ANCHOR_ELO
+    assert r["regles"]["elo"] > r["moyen"]["elo"] > r["aleatoire"]["elo"]
+    # 60 % de victoires ≈ 70 points Elo d'écart (ordre de grandeur)
+    assert 30 < r["regles"]["elo"] - r["moyen"]["elo"] < 120
+    assert all(x["margin"] > 0 for x in r.values())
+
+
+def test_egalite_parfaite():
+    r = {x["bot"]: x for x in elo_ratings([pair("regles", "bon", 50, 50)])}
+    assert abs(r["bon"]["elo"] - 1500) < 1e-6
+
+
+def test_classement_partenaire():
+    pairs = [PairResult(MODE_PARTNER, "regles", "reference", 4, 0, 0, 0, 40.0, 500.0)]
+    r = partner_ratings(pairs)[0]
+    assert r["mean_diff"] == 10.0 and r["margin"] > 0
+
+
+def test_petit_tournoi_et_enregistrement(tmp_path):
+    results = run_tournament(["regles", "aleatoire", "moyen"], deals_per_pair=10, workers=1, seed=1)
+    assert len([p for p in results if p.mode == MODE_ELO]) == 3
+    assert len([p for p in results if p.mode == MODE_PARTNER]) == 3
+    rec = GameRecorder(tmp_path / "a.db")
+    rec.record_arena(results, 10)
+    rec.record_arena(results, 10)
+    assert len(rec.arena_pairs()) == 12
+    assert rec.arena_info()["runs"] == 2
+    ranking = elo_ratings(rec.arena_pairs())
+    assert ranking[-1]["bot"] == "aleatoire"
+    rec.clear_arena()
+    assert rec.arena_pairs() == []
