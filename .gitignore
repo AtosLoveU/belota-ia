@@ -1,0 +1,21 @@
+# Fichiers générés par la compilation Rust
+/target/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Bibliothèques compilées (pont Python ↔ Rust)
+*.so
+*.pyd
+
+# Données et modèles volumineux (parties enregistrées, réseaux entraînés)
+/data/
+/models/
+
+# Éditeurs et système
+.vscode/settings.json
+.DS_Store
+Thumbs.db

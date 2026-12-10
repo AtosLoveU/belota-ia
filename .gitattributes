@@ -1,0 +1,5 @@
+# Fins de ligne : on stocke tout en format Unix (LF) dans Git, quel que soit
+# le système (Windows utilise CRLF). Évite les faux « fichiers modifiés ».
+* text=auto eol=lf
+*.png binary
+*.jpg binary

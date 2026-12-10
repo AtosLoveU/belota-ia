@@ -1,0 +1,148 @@
+# Guide du projet : comment c'est construit, et pourquoi
+
+Ce document explique chaque partie du projet au fur et à mesure qu'elle est construite.
+Les mots techniques sont expliqués dans [GLOSSAIRE.md](GLOSSAIRE.md). Les règles exactes sont dans
+[REGLES.md](REGLES.md).
+
+---
+
+## Vue d'ensemble
+
+Le projet est découpé en couches. Chaque couche ne dépend que de celles du dessous :
+
+```
+  Interface web (jouer, Laboratoire)          ← phase 2
+  Arène d'évaluation (matchs, Elo)            ← phase 3
+  Bots : règles, faux humains, PIMC, IA       ← phases 1, 4, 5, 6
+  Pont Python ↔ Rust                          ← phase 0 (suite)
+  Moteur de règles (Rust)                     ← phase 0 ✅
+```
+
+**Pourquoi Rust pour le moteur ?** Les IA des phases 4 à 6 doivent simuler des millions de donnes.
+Rust est environ 50 à 100 fois plus rapide que Python pour ce travail. Le reste (bots simples,
+entraînement, interface) sera en Python, plus simple à écrire, qui appellera le moteur Rust.
+
+---
+
+## Phase 0 : le moteur de règles
+
+Code : `engine/src/`. Le moteur **arbitre** : il distribue, dit quelles actions sont permises, fait
+avancer la donne et compte les points. Il n'a aucune intelligence.
+
+### Les fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `cards.rs` | Cartes, couleurs, hauteurs, points, ensembles de cartes |
+| `rng.rs` | Hasard reproductible (graines) |
+| `rules.rs` | Toutes les options de règles |
+| `trick.rs` | Un pli : qui est maître, combien il vaut |
+| `legal.rs` | Les cartes qu'on a le droit de jouer |
+| `declarations.rs` | Détection, choix et comparaison des annonces |
+| `scoring.rs` | Le comptage d'une donne (contrat, dedans, litige, capot) |
+| `deal.rs` | Une donne complète, de la distribution au comptage |
+| `observation.rs` | Ce qu'un joueur voit |
+| `game.rs` | Une partie jusqu'au score visé (501 par défaut) |
+| `agent.rs` | L'interface commune des joueurs + un bot aléatoire |
+
+### Représentation des cartes
+
+Chaque carte est un nombre de 0 à 31 : `couleur × 8 + hauteur`. Les hauteurs sont rangées dans
+l'ordre des suites (7, 8, 9, 10, V, D, R, A), ce qui rend la détection des tierces/cinquantes/cents
+très simple.
+
+Une main est un **bitmask** de 32 bits : le bit n vaut 1 si la carte n est dans la main. Ajouter ou
+retirer une carte, ou extraire une couleur, coûte une seule opération du processeur. C'est ce qui
+permettra aux IA de simuler très vite.
+
+### La donne, une machine à états
+
+`Deal` (une donne) passe par les phases : **prise tour 1 → prise tour 2 → jeu → terminée**.
+À tout moment on peut lui demander :
+
+- `current_player()` : qui doit jouer ;
+- `legal_actions()` : ce qu'il a le droit de faire ;
+- `apply(action)` : appliquer l'action (refusée si elle n'est pas permise) ;
+- `observation(place)` : ce que voit un joueur ;
+- `outcome()` : le résultat une fois la donne terminée.
+
+Les actions possibles sont : `Pass`, `Take` (1er tour), `TakeSuit(couleur)` (2e tour),
+`Declare(oui/non)` (annoncer ou non, au 1er pli) et `Play(carte)`.
+
+**Les annonces sont une décision stratégique.** Pendant le premier pli, un joueur qui a des annonces
+doit d'abord choisir `Declare(true)` (annoncer) ou `Declare(false)` (les garder secrètes). Annoncer
+rapporte des points mais révèle des informations sur sa main. Une IA pourra apprendre quand cacher
+ses annonces. Un joueur qui n'a rien à annoncer n'est pas interrogé, donc les autres ne peuvent pas
+deviner qu'il n'a rien.
+
+Le choix de la meilleure combinaison d'annonces (une carte ne pouvant servir qu'une fois) se fait
+par une petite recherche qui essaie toutes les combinaisons possibles et garde celle qui rapporte
+le plus.
+
+### L'observation : empêcher la triche
+
+Un bot ne reçoit **jamais** l'objet `Deal` complet, seulement une `Observation` :
+
+- sa propre main ;
+- la carte retournée, les prises, l'atout et le preneur ;
+- les plis joués et le pli en cours ;
+- les types d'annonces faites par chacun, puis les cartes des annonces gagnantes une fois dévoilées ;
+- la belote-rebelote quand elle est dite ;
+- ses actions autorisées.
+
+Ainsi, même un bug dans un bot ne peut pas lui faire « voir » les cartes des autres.
+
+### `from_hands` : une donne à partir de mains choisies
+
+`Deal::from_hands(...)` crée une donne qui commence directement au jeu, avec des mains imposées.
+Elle sert aux tests, et servira au bot PIMC (phase 4), qui imaginera des répartitions possibles des
+cartes cachées puis jouera chacune.
+
+### Le hasard reproductible
+
+Chaque paquet est mélangé à partir d'une **graine**. Avec la même graine, on obtient exactement la
+même donne. C'est indispensable pour rejouer une partie (déboguer, analyser) et pour les **donnes
+dupliquées** de l'arène (phase 3). Le générateur (xoshiro256**) est écrit dans le projet pour que les
+résultats ne changent jamais à cause d'une mise à jour d'une bibliothèque externe.
+
+### Les tests
+
+Lancer `cargo test`. Il y a trois niveaux :
+
+1. **Tests unitaires** (dans chaque fichier `src/*.rs`) : valeurs des cartes, ordre des atouts,
+   détection et comparaison des annonces, comptage (dont les deux exemples de seuil de contrat).
+2. **Tests d'intégration** (`engine/tests/`) :
+   - `coups_legaux.rs` : chaque règle du jeu de la carte (fournir, monter, couper, pisser,
+     partenaire maître…) ;
+   - `donne.rs` : distribution, prise, 2e tour, redistribution, annonces, belote-rebelote, litige,
+     actions illégales refusées ;
+   - `parties_aleatoires.rs` : **5 000 donnes et 50 parties jouées au hasard**. À chaque coup, on
+     vérifie des invariants (32 cartes, aucune carte jouée deux fois, 162 points distribués,
+     8 plis…). Ce type de test trouve les bugs rares que les tests écrits à la main ratent.
+
+### Vitesse
+
+`cargo run --release --example bench_aleatoire` joue 200 000 donnes avec des bots aléatoires.
+Première mesure (sur une machine de développement, un seul cœur de processeur) :
+**environ 94 000 donnes par seconde**. Le PC de Loris devrait aller plus vite, et on pourra
+utiliser tous ses cœurs en parallèle. C'est largement suffisant pour les prochaines phases. On
+optimisera plus tard si les IA en ont besoin.
+
+### Simplifications actuelles (à revoir si besoin)
+
+- Un joueur qui annonce déclare toutes ses annonces (sa meilleure combinaison) : c'est la règle
+  habituelle, validée pour le projet.
+- La belote-rebelote est annoncée automatiquement (validé).
+
+### Score visé et entraînement
+
+Une partie se joue en **501 points** par défaut (option `target_score`, modifiable depuis
+l'interface plus tard). Pour l'entraînement des IA, ce réglage compte peu : elles apprendront
+surtout à maximiser les points **de chaque donne**, ce qui est indépendant du score visé. Plus tard,
+on pourra ajouter la situation de la partie (scores, distance à 501) dans ce que voit l'IA, pour
+qu'elle prenne plus ou moins de risques en fin de partie.
+
+### Prochaine étape
+
+Le **pont Python ↔ Rust** (avec PyO3 et maturin), pour que les bots Python et l'interface web
+puissent utiliser ce moteur.

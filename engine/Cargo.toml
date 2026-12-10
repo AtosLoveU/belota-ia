@@ -1,0 +1,9 @@
+[package]
+name = "belote_engine"
+version = "0.1.0"
+edition = "2021"
+description = "Moteur de règles de la belote classique avec annonces"
+license = "MIT"
+
+# Aucune dépendance externe : le moteur est autonome, rapide à compiler et facile à porter.
+[dependencies]
