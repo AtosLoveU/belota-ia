@@ -16,6 +16,10 @@
   --team-b: #e07a4f;
   --ok: #4cc38a;
   --bad: #ff7b84;
+  /* Tailles qui s'adaptent à la fenêtre (largeur et hauteur). */
+  --card-w: clamp(38px, min(4.4vw, 7.2vh), 62px);
+  --hand-w: clamp(44px, min(5.4vw, 10vh), 72px);
+  --side-w: clamp(240px, 22vw, 320px);
 }
 
 * { box-sizing: border-box; }
@@ -51,7 +55,8 @@ header {
   display: flex; align-items: center; gap: 18px;
   padding: 9px 18px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 750; font-size: 20px; letter-spacing: .4px; }
+.brand { font-weight: 750; font-size: 20px; letter-spacing: .4px; white-space: nowrap; }
+header button { white-space: nowrap; }
 .brand-suits { color: var(--gold); letter-spacing: -2px; margin-right: 4px; }
 .tabs { display: flex; gap: 4px; }
 .tab { background: transparent; border-color: transparent; }
@@ -68,7 +73,7 @@ header {
 .team-score b { font-size: 22px; min-width: 38px; text-align: right; }
 .team-score.a b { color: var(--team-a); }
 .team-score.b b { color: var(--team-b); }
-.team-score .who { font-size: 12px; color: var(--muted); line-height: 1.2; }
+.team-score .who { font-size: 12px; color: var(--muted); line-height: 1.2; display: flex; flex-direction: column; white-space: nowrap; }
 .team-score .who strong { color: var(--text); font-weight: 600; }
 .target { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.2; }
 
@@ -87,8 +92,8 @@ input[type=number] { width: 90px; }
 .bot-help b { color: var(--text); font-weight: 600; }
 
 /* ---------------------------------------------------------------- jeu */
-main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
-.table-area { display: flex; flex-direction: column; align-items: center; padding: 12px 16px; gap: 10px; min-width: 0; overflow: auto; }
+main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); min-height: 0; }
+.table-area { display: flex; flex-direction: column; align-items: center; padding: 10px 14px; gap: 8px; min-width: 0; min-height: 0; overflow: auto; }
 
 .status {
   width: 100%; max-width: 860px; text-align: center; padding: 9px 14px; border-radius: 10px;
@@ -98,7 +103,11 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 .status .step { color: var(--muted); font-size: 13px; margin-right: 10px; }
 
 .table {
-  position: relative; width: 100%; max-width: 860px; aspect-ratio: 16 / 9.4;
+  /* La table prend la place disponible sans dépasser la hauteur de la fenêtre. */
+  position: relative; width: min(100%, 860px, calc((100vh - 290px) * 1.7)); min-width: 380px; aspect-ratio: 16 / 9.4; flex: none;
+  /* Tout ce qui est sur la table (cartes, joueurs) est dimensionné d'après la largeur de la table. */
+  container-type: inline-size;
+  --card-w: clamp(28px, 6.4cqw, 62px);
   background: radial-gradient(ellipse at center, var(--felt) 0%, var(--felt-dark) 85%);
   border-radius: 180px; border: 12px solid var(--wood);
   box-shadow: inset 0 0 50px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.35);
@@ -110,18 +119,19 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 .seat-zone[data-pos=right] { right: 18px; top: 50%; transform: translateY(-50%); }
 
 .player {
-  display: flex; align-items: center; gap: 9px; padding: 6px 12px 6px 6px; border-radius: 30px;
-  background: rgba(8, 14, 20, .72); border: 2px solid rgba(255,255,255,.08); min-width: 150px;
+  display: flex; align-items: center; gap: 8px; padding: 5px 11px 5px 5px; border-radius: 30px;
+  background: rgba(8, 14, 20, .72); border: 2px solid rgba(255,255,255,.08);
+  font-size: clamp(11px, 1.75cqw, 15px);
   transition: box-shadow .2s, border-color .2s;
 }
 .player .avatar {
-  width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  width: clamp(22px, 4cqw, 34px); height: clamp(22px, 4cqw, 34px); border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-weight: 700; color: #10151b; flex: none;
 }
 .player.team-a .avatar { background: var(--team-a); }
 .player.team-b .avatar { background: var(--team-b); }
 .player .name { font-weight: 650; line-height: 1.15; }
-.player .role { font-size: 11.5px; color: #b8c3cf; }
+.player .role { font-size: .78em; color: #b8c3cf; }
 .player.turn { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft), 0 0 22px rgba(230,184,79,.45); }
 .badges { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
 .badge { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.16); }
@@ -140,7 +150,7 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 .backs .back:first-child { margin-left: 0; }
 .mini-hand { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; max-width: 240px; }
 
-.center { position: absolute; left: 50%; top: 50%; width: 270px; height: 220px; transform: translate(-50%, -50%); }
+.center { position: absolute; left: 50%; top: 50%; width: calc(var(--card-w) * 4.2); height: calc(var(--card-w) * 4.1); transform: translate(-50%, -50%); }
 .center .slot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .center .slot[data-pos=bottom] { left: 50%; bottom: 0; transform: translateX(-50%); }
 .center .slot[data-pos=top] { left: 50%; top: 0; transform: translateX(-50%); }
@@ -157,28 +167,26 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 
 /* cartes */
 .card {
-  width: 62px; height: 90px; border-radius: 8px; background: linear-gradient(160deg, #ffffff, #f1efe8);
+  width: var(--card-w); height: calc(var(--card-w) * 1.45); border-radius: 8px; background: linear-gradient(160deg, #ffffff, #f1efe8);
   color: var(--black); position: relative; box-shadow: 0 3px 6px rgba(0,0,0,.4); user-select: none; flex: none;
   border: 1px solid #d9d5c9;
 }
 .card.red { color: var(--red); }
-.card .corner { position: absolute; top: 4px; left: 6px; font-weight: 750; font-size: 16px; line-height: 1; text-align: center; }
-.card .corner span { display: block; font-size: 14px; }
-.card .pip { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); font-size: 32px; }
-.card .face { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); font-size: 30px; font-weight: 800;
+.card .corner { position: absolute; top: 4px; left: 5px; font-weight: 750; font-size: calc(var(--card-w) * .26); line-height: 1; text-align: center; }
+.card .corner span { display: block; font-size: calc(var(--card-w) * .23); }
+.card .pip { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); font-size: calc(var(--card-w) * .52); }
+.card .face { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); font-size: calc(var(--card-w) * .48); font-weight: 800;
   font-family: Georgia, serif; }
 /* Les atouts sont simplement jaunis. */
 .card.trump { background: linear-gradient(160deg, #fff3b8, #f4d76a); border-color: #d9b341; }
-.card.small { width: 32px; height: 45px; border-radius: 4px; }
+.card.small { --card-w: 30px; border-radius: 4px; }
 .card.small .corner { font-size: 11px; top: 2px; left: 3px; }
 .card.small .corner span { font-size: 10px; }
 .card.small .pip, .card.small .face { display: none; }
 
-.hand { display: flex; justify-content: center; min-height: 110px; padding-top: 12px; }
-.hand .card { width: 70px; height: 102px; margin-left: -8px; transition: transform .12s, filter .12s; }
+.hand { display: flex; justify-content: center; min-height: calc(var(--hand-w) * 1.45 + 12px); padding-top: 12px; flex: none; }
+.hand .card { --card-w: var(--hand-w); margin-left: -8px; transition: transform .12s, filter .12s; }
 .hand .card:first-child { margin-left: 0; }
-.hand .card .pip { font-size: 36px; }
-.hand .card .face { font-size: 34px; }
 .hand .card.playable { cursor: pointer; transform: translateY(-10px); }
 .hand .card.playable:hover { transform: translateY(-20px); }
 .hand.my-turn .card:not(.playable) { filter: brightness(.5) saturate(.6); }
@@ -212,8 +220,7 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 .last-trick .item { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; flex: 1; min-width: 0; }
 .last-trick .item .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px; }
 .last-trick .item.win .card { box-shadow: 0 0 0 2px #fff, 0 0 10px rgba(255,255,255,.5); }
-.last-trick .card { width: 46px; height: 66px; }
-.last-trick .card .pip, .last-trick .card .face { font-size: 22px; }
+.last-trick .card { --card-w: 44px; }
 .log-box { flex: 1; display: flex; flex-direction: column; min-height: 160px; }
 .log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; font-size: 12.5px; max-height: 260px; }
 .log li { padding: 3px 0; border-bottom: 1px solid #2a3340; }
@@ -295,7 +302,51 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height
 .chip.en_cours { background: #4a3f1e; color: var(--gold); }
 .chip.a_venir { background: #2a313c; color: var(--muted); }
 
+/* Bandeau qui met en avant une prise ou une annonce */
+.event-banner {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5;
+  background: rgba(12, 17, 23, .94); border: 2px solid var(--gold); border-radius: 14px;
+  padding: 12px 20px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  animation: pop .25s ease-out; max-width: 92%; pointer-events: none;
+}
+.event-banner .title { font-size: clamp(15px, 2.2vh, 19px); font-weight: 700; }
+.event-banner .big { font-size: 46px; line-height: 1.1; }
+.event-banner .big.red { color: #ff6b75; }
+.event-banner .cards { display: flex; gap: 4px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
+.event-banner .item { margin-top: 6px; }
+@keyframes pop { from { transform: translate(-50%, -50%) scale(.85); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+.valid-decl { margin-top: 8px; font-size: 12.5px; }
+.valid-decl .cards { display: flex; gap: 2px; margin-top: 3px; flex-wrap: wrap; }
+
+/* En-tête plus compact quand la fenêtre est moins large */
+@media (max-width: 1250px) {
+  .team-score .who .names { display: none; }
+  .header-actions button { padding: 6px 10px; }
+  #btn-sheet { font-size: 13px; }
+  header { gap: 12px; }
+}
+/* Fenêtres moins hautes : on resserre */
+@media (max-height: 760px) {
+  header { padding: 5px 14px; }
+  .team-score b { font-size: 18px; }
+  .status { padding: 5px 10px; font-size: 14px; }
+  .box { padding: 8px 10px; }
+  .seat-zone[data-pos=top] { top: 6px; }
+  .seat-zone[data-pos=bottom] { bottom: 6px; }
+  .backs .back { width: 15px; height: 22px; margin-left: -9px; }
+}
+/* Fenêtres étroites : le panneau passe sous la table */
 @media (max-width: 1000px) {
-  main#game { grid-template-columns: 1fr; }
-  .side { border-left: none; border-top: 1px solid var(--line); }
+  main#game { display: flex; flex-direction: column; overflow-y: auto; }
+  .table-area { overflow: visible; flex: none; }
+  .table { width: min(100%, 860px); }
+  .side { border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+  .team-score .who { display: none; }
+  .side { flex: none; }
+}
+@media (max-width: 700px) {
+  .tabs, .brand-suits { display: none; }
+  .table { min-width: 0; border-width: 8px; border-radius: 90px; }
+  .player { min-width: 0; }
+  .player .role { display: none; }
 }

@@ -248,8 +248,17 @@ navigateur (`python/tests/test_web.py`).
     l'**objectif du preneur** (la moitié du total en jeu + 1, qui augmente avec les annonces) ;
   - le **pli précédent**, avec qui a joué quoi et qui l'a gagné ;
   - le déroulement de la partie.
+- Voir **les prises et les annonces mises en avant** : un encadré au centre de la table affiche
+  « Bot 2 prend à ♥ cœur » ou « Bot 3 annonce : tierce », et les bots marquent une pause pour
+  laisser le temps de le lire. À la fin du premier pli, les **cartes des annonces valides** sont
+  montrées à tous, puis restent visibles dans le panneau « Manche en cours ».
 - Voir le résultat de chaque donne (cartes, annonces, belote, points marqués), la feuille de score
   et une aide (bouton « ? ») qui explique l'écran.
+
+L'affichage **s'adapte à la taille de la fenêtre** : la table et les cartes rétrécissent pour que
+tout tienne sans plein écran. Les tailles sont calculées d'après la largeur de la table
+(« container queries » en CSS). En dessous de 1000 pixels de large, le panneau de droite passe
+sous la table.
 - Une partie entre 4 bots se regarde avec toutes les mains visibles et enchaîne les donnes seule.
 
 L'affichage tourne pour que chaque joueur se voie en bas. On joue dans le sens inverse des

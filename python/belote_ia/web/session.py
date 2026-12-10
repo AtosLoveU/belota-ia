@@ -70,6 +70,9 @@ class TableSession:
         self.waiting_next = False
         self.version = 0  # augmente à chaque changement (utile pour le serveur)
         self._belote_logged = 0
+        #: Événements à mettre en avant à l'écran (prise, annonce, annonces dévoilées).
+        self.events: list[dict] = []
+        self._event_id = 0
         self.start_deal()
 
     # ------------------------------------------------------------------ état
@@ -133,9 +136,12 @@ class TableSession:
 
         if 32 <= action < DECLARE_YES:  # décisions de prise
             self._log(f"{name} {action_name(action)}")
+            if action != 32:
+                self._event({"kind": "take", "seat": seat, "trump": deal.trump})
         elif action == DECLARE_YES:
             kinds = deal.observation(seat)["announced"][seat]
             self._log(f"{name} annonce : {', '.join(kinds)}")
+            self._event({"kind": "announce", "seat": seat, "kinds": kinds})
 
         obs = deal.observation(seat)
         if len(obs["tricks"]) > tricks_before:
@@ -145,6 +151,8 @@ class TableSession:
             if len(obs["tricks"]) == 1:
                 for s, kind, cards in obs["revealed"]:
                     self._log(f"Annonce valide : {self.seats[s].name}, {kind} ({' '.join(map(card_name, cards))})")
+                if obs["revealed"]:
+                    self._event({"kind": "reveal", "items": obs["revealed"]})
         if obs["belote"] and obs["belote"][0] == seat and action < 32:
             count = obs["belote"][1]
             if count > self._belote_logged:
@@ -188,6 +196,16 @@ class TableSession:
                       f"{self.match.scores[0]} – {self.match.scores[1]}")
         self.waiting_next = True
 
+    def _event(self, ev: dict) -> None:
+        self._event_id += 1
+        ev["id"] = self._event_id
+        self.events.append(ev)
+        self.events = self.events[-20:]
+
+    @property
+    def last_event_id(self) -> int:
+        return self._event_id
+
     def _log(self, msg: str) -> None:
         self.log.append(msg)
         if len(self.log) > 200:
@@ -229,4 +247,5 @@ class TableSession:
             "outcome": deal.outcome(),
             "waiting_next": self.waiting_next,
             "log": self.log[-40:],
+            "events": self.events[-6:],
         }

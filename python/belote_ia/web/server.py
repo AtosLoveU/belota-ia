@@ -29,6 +29,8 @@ STATIC = Path(__file__).parent / "static"
 
 #: Délai entre deux coups de bots, en secondes, selon la vitesse choisie.
 SPEEDS = {"lent": 1.2, "normal": 0.7, "rapide": 0.25, "instantane": 0.0}
+#: Pause après une prise ou une annonce, pour que tout le monde la voie.
+EVENT_PAUSE = {"lent": 3.0, "normal": 2.5, "rapide": 1.8, "instantane": 0.0}
 
 
 #: Avancement du projet, affiché dans le Laboratoire.
@@ -85,6 +87,7 @@ class Room:
         self.speed = "normal"
         self.lock = asyncio.Lock()
         self.runner: asyncio.Task | None = None
+        self.seen_event = 0
 
     # ------------------------------------------------------------ envoi
 
@@ -139,6 +142,10 @@ class Room:
                 # Petite pause supplémentaire après un pli, pour avoir le temps de le voir.
                 if s.last_trick is not None and not s.deal.observation(0)["current_trick"]["cards"]:
                     delay += 1.0 if self.speed != "instantane" else 0.0
+                # Pause plus longue après une prise ou une annonce (affichées à tous).
+                if s.last_event_id > self.seen_event:
+                    delay = max(delay, EVENT_PAUSE[self.speed])
+                self.seen_event = s.last_event_id
                 await asyncio.sleep(delay)
                 async with self.lock:
                     if self.session is s and s.bot_to_play():
@@ -167,6 +174,7 @@ class Room:
                     for x in msg.get("seats", [])
                 ]
                 self.session = TableSession(seats, int(msg.get("target_score", 501)), recorder=self.recorder)
+                self.seen_event = 0
                 if msg.get("speed") in SPEEDS:
                     self.speed = msg["speed"]
                 for c in self.clients:
@@ -201,6 +209,7 @@ class Room:
                     return "aucune table"
                 old = self.session
                 self.session = TableSession(old.seats, old.target_score, recorder=self.recorder)
+                self.seen_event = 0
             elif kind == "speed":
                 if msg.get("speed") in SPEEDS:
                     self.speed = msg["speed"]

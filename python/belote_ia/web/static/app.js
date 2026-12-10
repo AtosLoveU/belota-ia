@@ -31,6 +31,9 @@ let watching = false;
 let triedRejoin = false;
 let overlayHiddenFor = null;
 let currentView = "jouer";
+let lastEventId = null;
+const eventQueue = [];
+let bannerTimer = null;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -325,6 +328,7 @@ function renderGame() {
         ${cardHtml(c, trump)}<div class="who">${esc(seats[s].name)}</div></div>`).join("");
   }
 
+  handleEvents(st);
   renderHand(st, myTurn);
   renderActions(st, myTurn);
   renderStatus(st, myTurn);
@@ -334,6 +338,53 @@ function renderGame() {
   $("speed-live").value = st.speed;
 }
 
+// ------------------------------------------------------------------ prises et annonces mises en avant
+
+function handleEvents(st) {
+  const evs = st.events || [];
+  const maxId = evs.length ? evs[evs.length - 1].id : 0;
+  // Première réception, ou nouvelle partie (les numéros repartent de zéro) : rien à rejouer.
+  if (lastEventId === null || maxId < lastEventId) {
+    lastEventId = maxId;
+    return;
+  }
+  for (const e of evs) {
+    if (e.id > lastEventId) eventQueue.push(e);
+  }
+  lastEventId = maxId;
+  if (!bannerTimer) nextBanner();
+}
+
+function nextBanner() {
+  const el = $("event-banner");
+  const e = eventQueue.shift();
+  if (!e || !state) {
+    el.classList.add("hidden");
+    bannerTimer = null;
+    return;
+  }
+  const seats = state.config.seats;
+  const trump = state.deal.trump;
+  const nameOf = (s) => `<span class="${teamOf(s) ? "team-b-text" : "team-a-text"}">${esc(seats[s].name)}</span>`;
+  let html = "";
+  let duration = 2300;
+  if (e.kind === "take") {
+    html = `<div class="big ${isRed(e.trump) ? "red" : ""}">${SUITS[e.trump]}</div>
+      <div class="title">${nameOf(e.seat)} prend à ${SUIT_NAMES[e.trump]}</div>`;
+  } else if (e.kind === "announce") {
+    html = `<div class="title">${nameOf(e.seat)} annonce : ${esc(e.kinds.join(", "))}</div>`;
+    duration = 1800;
+  } else if (e.kind === "reveal") {
+    html = `<div class="title">Annonce${e.items.length > 1 ? "s" : ""} valide${e.items.length > 1 ? "s" : ""}</div>` +
+      e.items.map(([s, kind, cards]) => `<div class="item">${nameOf(s)} : ${esc(kind)}
+        <div class="cards">${cards.map((c) => cardHtml(c, trump)).join("")}</div></div>`).join("");
+    duration = 3400;
+  }
+  el.innerHTML = html;
+  el.classList.remove("hidden");
+  bannerTimer = setTimeout(nextBanner, duration);
+}
+
 function renderScoreboard(st) {
   const seats = st.config.seats;
   const sb = $("scoreboard");
@@ -341,8 +392,8 @@ function renderScoreboard(st) {
   const names = (t) => seats.filter((_, i) => teamOf(i) === t).map((s) => `<strong>${esc(s.name)}</strong>`).join(" + ");
   const mine = (t) => has(st.you) && teamOf(st.you) === t ? " · vous" : "";
   sb.innerHTML = `
-    <div class="team-score a"><b>${st.match.scores[0]}</b><div class="who">Équipe A${mine(0)}<br>${names(0)}</div></div>
-    <div class="team-score b"><b>${st.match.scores[1]}</b><div class="who">Équipe B${mine(1)}<br>${names(1)}</div></div>
+    <div class="team-score a"><b>${st.match.scores[0]}</b><div class="who"><span class="lbl">Équipe A${mine(0)}</span><span class="names">${names(0)}</span></div></div>
+    <div class="team-score b"><b>${st.match.scores[1]}</b><div class="who"><span class="lbl">Équipe B${mine(1)}</span><span class="names">${names(1)}</span></div></div>
     <div class="target">partie en<br><b>${st.config.target_score}</b>${st.match.litige_pot ? `<br>litige : ${st.match.litige_pot}` : ""}</div>`;
   $("btn-sheet").classList.remove("hidden");
 }
@@ -431,7 +482,10 @@ function renderSide(st) {
       </table>
       <div class="objective">Objectif du preneur (équipe ${teamName(t)}) : <b>${r.objective}</b> points
         · ${r.total[t] >= r.objective ? '<span style="color:var(--ok)">atteint</span>' : `encore ${r.objective - r.total[t]}`}</div>
-      <div class="progress"><div class="a" style="width:${pct(r.total[0])}%"></div><div class="b" style="width:${pct(r.total[1])}%"></div></div>`;
+      <div class="progress"><div class="a" style="width:${pct(r.total[0])}%"></div><div class="b" style="width:${pct(r.total[1])}%"></div></div>
+      ${deal.revealed.length ? `<div class="valid-decl">Annonces valides :
+        ${deal.revealed.map(([s, kind, cards]) => `<div><b class="${teamOf(s) ? "team-b-text" : "team-a-text"}">${esc(seats[s].name)}</b> ${esc(kind)}
+          <div class="cards">${cards.map((c) => cardHtml(c, trump, "", true)).join("")}</div></div>`).join("")}</div>` : ""}`;
   } else {
     rb.innerHTML = `<h3>Manche en cours</h3><div class="muted">Le score de la manche s'affichera après la prise.</div>`;
   }
