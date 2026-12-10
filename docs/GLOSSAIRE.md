@@ -25,6 +25,17 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Push** : envoi des commits sur GitHub. **Pull** : récupération des commits depuis GitHub.
 - **PATH** : la liste des dossiers où Windows cherche les programmes quand on tape une commande.
 - **Linker** : l'outil qui assemble les morceaux de code compilé en un programme exécutable.
+- **PyO3** : bibliothèque Rust qui permet d'appeler du code Rust depuis Python.
+- **maturin** : outil qui compile un projet PyO3 et l'installe comme paquet Python.
+- **Paquet / module Python** : un ensemble de fichiers de code qu'on importe avec `import`.
+  Notre paquet s'appelle `belote_ia` ; le moteur compilé en est le module `belote_ia._moteur`.
+- **abi3** : mode de compilation qui produit un module compatible avec toutes les versions de
+  Python à partir d'une version minimale (ici 3.10).
+- **Environnement virtuel (venv)** : un dossier (`.venv`) qui contient une installation Python
+  propre au projet, pour que ses bibliothèques ne se mélangent pas avec celles des autres projets.
+- **pytest** : outil qui lance les tests écrits en Python.
+- **Dictionnaire (Python)** : une table de correspondance clé → valeur, par exemple
+  `{"trump": 1, "hand": [3, 12, 30]}`.
 
 ## Structures du moteur
 

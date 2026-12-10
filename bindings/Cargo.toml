@@ -1,0 +1,17 @@
+[package]
+name = "belote_bindings"
+version = "0.1.0"
+edition = "2021"
+description = "Pont entre le moteur de belote (Rust) et Python"
+license = "MIT"
+publish = false
+
+[lib]
+# Le module Python s'appellera belote_ia._moteur
+name = "_moteur"
+crate-type = ["cdylib"]
+
+[dependencies]
+belote_engine = { path = "../engine" }
+# abi3-py310 : un seul module compilé fonctionne pour Python 3.10 et toutes les versions suivantes.
+pyo3 = { version = "0.30", features = ["abi3-py310"] }

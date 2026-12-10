@@ -1,0 +1,24 @@
+# Configuration du paquet Python « belote-ia ».
+# maturin compile le pont Rust (dossier bindings/) et l'assemble avec le code Python (dossier python/).
+# Installation pour le développement :  maturin develop --release
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "belote-ia"
+version = "0.1.0"
+description = "Bot de belote classique avec annonces"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.maturin]
+manifest-path = "bindings/Cargo.toml"
+python-source = "python"
+module-name = "belote_ia._moteur"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

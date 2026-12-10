@@ -9,9 +9,11 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 
 | Phase | Contenu | État |
 |---|---|---|
-| 0 | Moteur de règles en Rust + tests | ✅ moteur terminé · ⏳ pont Python à venir |
+| 0 | Moteur de règles en Rust + tests | ✅ terminé |
+| 0b | Pont Python ↔ Rust | ✅ terminé |
+| 2a | Page web locale pour jouer (humains et bots) | à venir |
 | 1 | Bot à règles + profils de « faux humains » | à venir |
-| 2 | Page web locale pour jouer (humains et bots) + onglet Laboratoire | à venir |
+| 2b | Onglet Laboratoire (statistiques) | à venir |
 | 3 | Arène d'évaluation (donnes dupliquées, Elo) | à venir |
 | 4 | Bot PIMC (recherche par échantillonnage) | à venir |
 | 5 | Apprentissage par renforcement (self-play) | à venir |
@@ -22,10 +24,15 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 ```
 belota-ia/
 ├── Cargo.toml          # espace de travail Rust
+├── pyproject.toml      # paquet Python (compilé avec maturin)
 ├── engine/             # moteur de règles (Rust)
 │   ├── src/            # code du moteur
 │   ├── tests/          # tests automatiques
 │   └── examples/       # petits programmes (ex. mesure de vitesse)
+├── bindings/           # pont Python ↔ Rust (PyO3)
+├── python/
+│   ├── belote_ia/      # paquet Python : moteur, agents, tables de jeu
+│   └── tests/          # tests Python (pytest)
 └── docs/
     ├── GUIDE.md        # comment chaque partie est construite, et pourquoi
     ├── REGLES.md       # les règles exactes appliquées par le moteur
@@ -34,11 +41,38 @@ belota-ia/
 
 ## Lancer
 
-Prérequis : [Rust](https://rustup.rs) installé.
+Prérequis : [Rust](https://rustup.rs) et Python 3.10 ou plus récent.
+
+Moteur Rust seul :
 
 ```bash
-cargo test                                         # lance tous les tests
+cargo test                                         # tests du moteur
 cargo run --release --example bench_aleatoire      # vitesse du moteur + statistiques
+```
+
+Paquet Python (une seule fois : créer l'environnement et installer les outils) :
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1          # sous Linux/macOS : source .venv/bin/activate
+pip install maturin pytest
+```
+
+Puis, à chaque modification du code Rust :
+
+```powershell
+maturin develop --release            # compile le moteur et l'installe dans l'environnement
+pytest                               # tests Python
+```
+
+Exemple :
+
+```python
+from belote_ia import Deal, RandomAgent, play_deal, card_name
+
+donne = Deal.from_seed(42)
+resultat = play_deal(donne, [RandomAgent(i) for i in range(4)])
+print(resultat["kind"], resultat["points"])
 ```
 
 ## Documentation

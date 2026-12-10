@@ -43,6 +43,38 @@ pub enum Action {
     Play(Card),
 }
 
+/// Nombre total d'actions possibles (pour les réseaux de neurones : une sortie par action).
+pub const NUM_ACTIONS: usize = 40;
+
+impl Action {
+    /// Numéro unique de l'action, de 0 à 39 :
+    /// 0–31 = jouer la carte de cet identifiant, 32 = passer, 33 = prendre,
+    /// 34–37 = prendre à la couleur 0–3, 38 = annoncer, 39 = ne pas annoncer.
+    pub fn to_id(self) -> u8 {
+        match self {
+            Action::Play(c) => c.id(),
+            Action::Pass => 32,
+            Action::Take => 33,
+            Action::TakeSuit(s) => 34 + s.index(),
+            Action::Declare(true) => 38,
+            Action::Declare(false) => 39,
+        }
+    }
+
+    /// L'action correspondant à un numéro (None si le numéro est invalide).
+    pub fn from_id(id: u8) -> Option<Action> {
+        Some(match id {
+            0..=31 => Action::Play(Card::from_id(id)),
+            32 => Action::Pass,
+            33 => Action::Take,
+            34..=37 => Action::TakeSuit(Suit::from_index(id - 34)),
+            38 => Action::Declare(true),
+            39 => Action::Declare(false),
+            _ => return None,
+        })
+    }
+}
+
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -494,5 +526,18 @@ impl Deal {
         };
         self.outcome = Some(score_deal(&self.rules, &input));
         self.phase = Phase::Finished;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeros_d_actions_aller_retour() {
+        for id in 0..NUM_ACTIONS as u8 {
+            assert_eq!(Action::from_id(id).unwrap().to_id(), id);
+        }
+        assert!(Action::from_id(40).is_none());
     }
 }

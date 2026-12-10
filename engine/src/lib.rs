@@ -33,7 +33,7 @@ pub mod trick;
 
 pub use agent::{play_deal, play_match, Agent, RandomAgent};
 pub use cards::{Card, CardSet, Rank, Suit};
-pub use deal::{Action, ActionError, Deal, Phase};
+pub use deal::{Action, ActionError, Deal, Phase, NUM_ACTIONS};
 pub use declarations::{Declaration, DeclarationKind};
 pub use game::Match;
 pub use observation::Observation;

@@ -14,7 +14,7 @@ Le projet est découpé en couches. Chaque couche ne dépend que de celles du de
   Interface web (jouer, Laboratoire)          ← phase 2
   Arène d'évaluation (matchs, Elo)            ← phase 3
   Bots : règles, faux humains, PIMC, IA       ← phases 1, 4, 5, 6
-  Pont Python ↔ Rust                          ← phase 0 (suite)
+  Pont Python ↔ Rust                          ← phase 0b ✅
   Moteur de règles (Rust)                     ← phase 0 ✅
 ```
 
@@ -142,7 +142,62 @@ surtout à maximiser les points **de chaque donne**, ce qui est indépendant du 
 on pourra ajouter la situation de la partie (scores, distance à 501) dans ce que voit l'IA, pour
 qu'elle prenne plus ou moins de risques en fin de partie.
 
+---
+
+## Phase 0b : le pont Python ↔ Rust
+
+Code : `bindings/src/lib.rs` (côté Rust) et `python/belote_ia/` (côté Python).
+
+### Comment ça marche
+
+**PyO3** est une bibliothèque Rust qui sait « emballer » du code Rust pour Python. **maturin**
+compile cet emballage en un module Python (`belote_ia._moteur`) et l'installe avec le reste du
+code Python du dossier `python/`. Après `maturin develop --release`, on écrit simplement
+`from belote_ia import Deal` dans n'importe quel programme Python.
+
+Le module est compilé en mode **abi3** : un seul fichier compilé fonctionne avec toutes les versions
+de Python à partir de 3.10, inutile de recompiler en changeant de version.
+
+### Conventions côté Python
+
+Pour rester simple et efficace (et prêt pour les réseaux de neurones), tout est en nombres :
+
+| Élément | Représentation |
+|---|---|
+| Carte | entier de 0 à 31 (`card_name(id)` → « V♥ », `parse_card("V♥")` → id) |
+| Couleur | 0 pique, 1 cœur, 2 carreau, 3 trèfle |
+| Action | entier de 0 à 39 : 0–31 jouer la carte, 32 passer, 33 prendre, 34–37 prendre à la couleur 0–3, 38 annoncer, 39 ne pas annoncer |
+| Observation | dictionnaire (`hand`, `trump`, `tricks`, `legal_actions`…) |
+| Résultat d'une donne | dictionnaire (`kind` : reussi / dedans / litige / capot / redistribution, `points`…) |
+
+Avoir un numéro fixe par action (40 au total) servira directement aux réseaux de neurones des
+phases 5 et 6 : le réseau aura une sortie par action possible.
+
+### Ce qui est disponible
+
+- `Rules(...)` : les options de règles, modifiables (`Rules(target_score=1000)`).
+- `Deal.from_seed(graine, donneur)`, `Deal.from_deck(paquet, donneur)`,
+  `Deal.from_hands(mains, donneur, preneur, atout)` : créer une donne.
+- Sur une donne : `current_player()`, `legal_actions()`, `apply(action)`, `observation(place)`,
+  `outcome()`, `history()`, `copy()` (copie indépendante pour simuler).
+- `Match` : une partie (`record(donne)`, `scores`, `winner`…).
+- `Agent` (classe de base de tous les bots, méthode `choose(obs)`) et `RandomAgent`.
+- `play_deal(donne, agents)` et `play_match(agents, rules, seed)` : faire jouer une table.
+
+### Pourquoi les simulations lourdes resteront en Rust
+
+Mesure avec 4 bots aléatoires écrits en Python : **environ 6 000 donnes par seconde**, contre
+94 000 en Rust pur. La différence vient surtout de la construction des dictionnaires
+d'observation et des appels Python. C'est très bien pour jouer, tester et piloter l'entraînement,
+mais les recherches intensives (PIMC, phase 4) seront écrites en Rust.
+
+### Les tests
+
+`pytest` lance `python/tests/test_moteur.py` : conversion des cartes et actions, règles modifiables,
+prise, observation (qui ne montre que sa propre main), copie indépendante, mains imposées,
+200 donnes et des parties complètes au hasard, reproductibilité avec une graine.
+
 ### Prochaine étape
 
-Le **pont Python ↔ Rust** (avec PyO3 et maturin), pour que les bots Python et l'interface web
-puissent utiliser ce moteur.
+La **page web minimale** (phase 2a) : jouer dans le navigateur, chaque place étant un humain ou un
+bot, avec le score visé réglable.

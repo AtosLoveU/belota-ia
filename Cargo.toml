@@ -1,7 +1,10 @@
 # Espace de travail Rust (« workspace ») : regroupe toutes les bibliothèques Rust du projet.
-# Pour l'instant il n'y a que le moteur ; les liaisons Python viendront s'ajouter ici.
+# - engine   : le moteur de règles ;
+# - bindings : le pont vers Python (compilé avec maturin, voir pyproject.toml).
+# `cargo test` ne teste que le moteur (default-members) : le pont se teste côté Python.
 [workspace]
-members = ["engine"]
+members = ["engine", "bindings"]
+default-members = ["engine"]
 resolver = "2"
 
 [profile.release]
