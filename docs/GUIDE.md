@@ -455,8 +455,84 @@ plus : il faut **effacer les résultats de l'arène** (bouton dans le Laboratoir
 Règles 1500 · Bon joueur ≈ 1497 · Distrait ≈ 1464 · Audacieux ≈ 1462 · Joueur moyen ≈ 1453 ·
 Prudent ≈ 1444 · Débutant ≈ 1396 · Aléatoire ≈ 1185 (marges ± 27 à 34).
 
+---
+
+## Phase 4 : le bot PIMC
+
+Code : `engine/src/solver.rs` (solveur), `engine/src/pimc.rs` (échantillonnage et décision),
+`python/belote_ia/pimc.py` (le bot côté Python). Identifiant du bot : `pimc`.
+
+### Étape 1 : le solveur à cartes visibles
+
+Le solveur répond à la question : « si toutes les cartes étaient visibles et que tout le monde
+jouait parfaitement, combien de points mon équipe ferait-elle d'ici la fin ? ». Il explore
+l'arbre de tous les coups possibles, en supposant que chaque équipe joue au mieux pour elle
+(méthode **minimax**). Pour que ce soit rapide :
+
+- **élagage alpha-bêta** : on abandonne une branche dès qu'on sait qu'elle ne fera pas mieux
+  qu'une autre déjà trouvée ;
+- **table de transposition** : au début de chaque pli, on mémorise la valeur de la position, car
+  on y arrive souvent par des ordres de jeu différents ;
+- **cartes équivalentes** : avec 7♠ et 8♠ en main (sans autre pique encore en jeu entre les
+  deux, et même valeur en points), jouer l'un ou l'autre revient au même : on n'en essaie qu'un ;
+- **ordre des coups** : on essaie d'abord les coups qui prennent la main, pour élaguer plus tôt.
+
+Vérification : sur des positions de 3 plis, le solveur donne exactement le même résultat qu'une
+recherche « naïve » sans aucune optimisation (test automatique).
+
+Vitesse (`cargo run --release --example bench_solveur`, un seul cœur, machine de développement) :
+
+| Plis restants | Temps pour la valeur de la position | Temps pour noter chaque coup |
+|---|---|---|
+| 4 | 0,1 ms | 0,14 ms |
+| 6 | 2 ms | 3,5 ms |
+| 8 (donne entière) | 70 ms | 135 ms |
+
+Sans ces optimisations, une donne entière demanderait des milliards de positions.
+
+### Étape 2 : imaginer les mains cachées
+
+À chaque carte à jouer, le bot :
+
+1. **déduit** ce qu'il sait des autres mains, comme le bot à règles : couleurs coupées, joueurs
+   sans atout, plafond d'atout, cartes connues (annonces dévoilées, carte retournée chez le
+   preneur, dame ou roi après « belote ») ;
+2. **tire au hasard** des répartitions des cartes inconnues qui respectent tout cela (des
+   « mondes »). Les cartes les plus contraintes sont placées en premier ; si on n'y arrive pas
+   (très rare), on relâche les déductions ;
+3. dans chaque monde, demande au solveur le résultat de **chaque** carte jouable ;
+4. convertit ce résultat en **points de donne** : contrat, dedans, litige, annonces et belote
+   compris. Le bot vise donc à gagner la donne, pas seulement des points de cartes ;
+5. joue la carte dont la moyenne est la meilleure. À égalité, il suit l'avis du bot « Règles ».
+
+Les mondes sont répartis sur plusieurs **fils d'exécution** (tous les cœurs sauf un), ce qui
+rend le bot rapide sur un processeur à nombreux cœurs.
+
+La **prise** et les **annonces** sont décidées par le bot « Règles » : simuler la prise
+demanderait de jouer des donnes entières dans chaque monde, ce qui est trop lent pour l'instant.
+
+### Résultat
+
+Contre le bot « Règles », en donnes dupliquées (PIMC avec 12 mondes, 200 donnes) :
+**+24 ± 6 points par donne**. Pour comparaison, « Règles » contre « Aléatoire » donnait +72.
+
+### Limite connue : la « fusion de stratégies »
+
+Dans chaque monde, le solveur suppose que le bot connaîtra les cartes des autres pour la suite
+de la donne. En réalité, il ne les connaîtra pas. Le bot surestime donc les coups qui ne marchent
+que « si on sait où sont les cartes », et il ne fait ni bluff ni signalisation. C'est le défaut
+connu de cette méthode, que les phases suivantes (apprentissage) aideront à corriger.
+
+### Dans l'interface et l'arène
+
+- Le bot **PIMC** est disponible dans l'interface. Il réfléchit dans un fil séparé, donc le
+  serveur reste fluide.
+- Il est **exclu par défaut des tournois** de l'arène, car il est beaucoup plus lent. On peut
+  l'inclure avec la case « inclure PIMC » ou `python -m belote_ia.arena --avec-pimc`. Dans
+  l'arène, chaque bot PIMC n'utilise qu'un cœur, puisque les duels tournent déjà en parallèle.
+
 ### Prochaine étape
 
-Le **bot PIMC** (phase 4) : il imagine de nombreuses répartitions possibles des cartes cachées,
-calcule le meilleur coup dans chacune avec un solveur écrit en Rust, et joue le coup le plus
-souvent gagnant. C'est le premier bot qui « réfléchit » plusieurs plis à l'avance.
+L'**apprentissage par renforcement** (phase 5) : un réseau de neurones qui apprend en jouant des
+millions de donnes, d'abord en imitant le bot PIMC (distillation), puis en jouant contre
+lui-même et avec les faux humains.

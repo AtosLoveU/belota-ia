@@ -15,7 +15,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 1 | Bot à règles + profils de « faux humains » + enregistrement des parties | ✅ terminé |
 | 2b | Onglet Laboratoire : statistiques, duels, relecture des donnes | ✅ terminé |
 | 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
-| 4 | Bot PIMC (recherche par échantillonnage) | à venir |
+| 4 | Bot PIMC : solveur à cartes visibles en Rust + échantillonnage des mains | ✅ terminé |
 | 5 | Apprentissage par renforcement (self-play) | à venir |
 | 6 | IA hybride (niveau 5) | à venir |
 
@@ -55,6 +55,7 @@ Moteur Rust seul :
 ```bash
 cargo test                                         # tests du moteur
 cargo run --release --example bench_aleatoire      # vitesse du moteur + statistiques
+cargo run --release --example bench_solveur        # vitesse du solveur à cartes visibles
 ```
 
 Paquet Python (une seule fois : créer l'environnement et installer les outils) :
@@ -95,7 +96,7 @@ python -m belote_ia.evaluation regles moyen 1000
 ```
 
 Bots disponibles : `aleatoire`, `regles`, `bon`, `moyen`, `debutant`, `prudent`, `audacieux`,
-`distrait`.
+`distrait`, et `pimc` (le plus fort, plus lent).
 
 ### Classer tous les bots (arène)
 

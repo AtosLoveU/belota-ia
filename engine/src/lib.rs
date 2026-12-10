@@ -26,9 +26,11 @@ pub mod declarations;
 pub mod game;
 pub mod legal;
 pub mod observation;
+pub mod pimc;
 pub mod rng;
 pub mod rules;
 pub mod scoring;
+pub mod solver;
 pub mod trick;
 
 pub use agent::{play_deal, play_match, Agent, RandomAgent};

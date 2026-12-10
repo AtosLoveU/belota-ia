@@ -112,8 +112,15 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Monte-Carlo** : méthode qui estime une valeur en faisant beaucoup de tirages au hasard.
 - **PIMC** (*Perfect Information Monte Carlo*) : imaginer de nombreuses répartitions possibles des
   cartes cachées, trouver le meilleur coup dans chacune, et jouer celui qui marche le mieux en moyenne.
-- **Solveur à cartes visibles** : programme qui trouve le meilleur coup quand toutes les cartes sont
-  connues.
+- **Solveur à cartes visibles** (en anglais *double-dummy solver*) : programme qui trouve le
+  meilleur coup quand toutes les cartes sont connues.
+- **Minimax** : méthode de recherche où chaque camp choisit le coup le meilleur pour lui ; on
+  explore l'arbre des coups possibles jusqu'à la fin de la donne.
+- **Monde (déterminisation)** : une répartition imaginée des cartes cachées, cohérente avec tout
+  ce qu'on sait.
+- **Fusion de stratégies** : défaut du PIMC. En calculant chaque monde comme si on voyait toutes
+  les cartes, on suppose qu'on saura jouer différemment selon la vraie répartition, alors qu'on
+  ne la connaît pas.
 - **Alpha-bêta** : algorithme qui explore l'arbre des coups possibles en évitant les branches inutiles.
 - **Table de transposition** : mémoire des positions déjà calculées, pour ne pas refaire le calcul.
 - **Réseau de neurones** : fonction mathématique avec beaucoup de paramètres réglables, qu'on ajuste

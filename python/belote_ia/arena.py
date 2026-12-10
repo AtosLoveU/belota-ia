@@ -58,9 +58,15 @@ class PairResult:
     sum_sq: float        # somme des carrés des écarts (pour la marge d'erreur)
 
 
+#: Bots lents, exclus des tournois sauf demande explicite.
+SLOW_BOTS = {"pimc"}
+
+
 def _run_pair(job: tuple[str, str, str, int, int]) -> PairResult:
     """Joue un duel (fonction séparée pour pouvoir tourner dans un autre processus)."""
     mode, a, b, n, seed = job
+    # Les duels tournent déjà en parallèle : chaque bot PIMC n'utilise qu'un cœur.
+    os.environ["BELOTA_PIMC_THREADS"] = "1"
     if mode == MODE_ELO:
         st = team_duel((a, a), (b, b), n, seed)
     else:
@@ -82,7 +88,7 @@ def run_tournament(
     workers : nombre de processus en parallèle (par défaut : tous les cœurs sauf un).
     Chaque cœur du processeur joue un duel différent en même temps.
     """
-    bots = list(bots) if bots is not None else list(BOTS)
+    bots = list(bots) if bots is not None else [b for b in BOTS if b not in SLOW_BOTS]
     for b in bots:
         if b not in BOTS:
             raise ValueError(f"bot inconnu : {b}")
@@ -220,12 +226,15 @@ def _main() -> None:
     parser = argparse.ArgumentParser(description="Tournoi entre tous les bots et classement Elo")
     parser.add_argument("--deals", type=int, default=200, help="donnes dupliquées par paire de bots")
     parser.add_argument("--workers", type=int, default=None, help="processus en parallèle")
-    parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : tous)")
+    parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : tous sauf les lents)")
+    parser.add_argument("--avec-pimc", action="store_true", help="inclure le bot PIMC (beaucoup plus lent)")
     parser.add_argument("--db", default=str(DEFAULT_PATH))
     parser.add_argument("--no-save", action="store_true", help="ne pas enregistrer dans la base")
     args = parser.parse_args()
 
     bots = args.bots.split(",") if args.bots else None
+    if args.avec_pimc:
+        bots = (bots or [b for b in BOTS if b not in SLOW_BOTS]) + ["pimc"]
 
     def show(done: int, total: int) -> None:
         print(f"\r  {done}/{total} duels", end="", flush=True)

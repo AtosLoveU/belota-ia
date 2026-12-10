@@ -14,6 +14,7 @@
 //! - une action est un entier de 0 à 39 (voir `Action::to_id` dans le moteur) ;
 //! - les observations et résultats sont des dictionnaires Python.
 
+use belote_engine::pimc::{pimc_scores as engine_pimc_scores, PimcInput, PimcParams};
 use belote_engine::scoring::OutcomeKind;
 use belote_engine::{
     Action, Card, CardSet, Deal, DealOutcome, Match, Phase, Rules, SequenceTie, Suit, Trick,
@@ -407,6 +408,14 @@ impl PyDeal {
             .map(|(s, decl)| (*s, decl.kind.to_string(), ids(decl.cards)))
             .collect();
         d.set_item("revealed", revealed)?;
+        let revealed_points: Vec<u32> = o.revealed.iter().map(|(_, decl)| decl.points()).collect();
+        d.set_item("revealed_points", revealed_points)?;
+        let announced_points: Vec<u32> = o
+            .announced
+            .iter()
+            .map(|v| v.iter().map(|k| k.points()).sum())
+            .collect();
+        d.set_item("announced_points", announced_points)?;
         d.set_item("belote", o.belote)?;
         let mine: Vec<(String, u32, Vec<u32>)> = o
             .my_declarations
@@ -530,6 +539,136 @@ fn card_points(card: u8, trump: u8) -> PyResult<u32> {
     Ok(card_from_id(card)?.points(suit_from_index(trump)?))
 }
 
+/// Note de chaque carte jouable par le bot PIMC, à partir d'une observation (dictionnaire).
+///
+/// Renvoie une liste (carte, note) : note = écart moyen de points de donne (mon équipe −
+/// l'autre) sur `worlds` répartitions imaginées des cartes cachées.
+#[pyfunction]
+#[pyo3(signature = (obs, worlds = 24, seed = 0, threads = 1, rules = None))]
+fn pimc_scores(
+    py: Python<'_>,
+    obs: &Bound<'_, PyDict>,
+    worlds: usize,
+    seed: u64,
+    threads: usize,
+    rules: Option<PyRef<'_, PyRules>>,
+) -> PyResult<Vec<(u32, f64)>> {
+    let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
+        obs.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("observation incomplète : {k}")))
+    };
+    let seat: u8 = get("seat")?.extract()?;
+    let trump: Option<u8> = get("trump")?.extract()?;
+    let taker: Option<u8> = get("taker")?.extract()?;
+    let (Some(trump), Some(taker)) = (trump, taker) else {
+        return Err(PyValueError::new_err("le jeu de la carte n'a pas commencé"));
+    };
+    let trump = suit_from_index(trump)?;
+    let to_set = |v: Vec<u8>| -> PyResult<CardSet> {
+        let mut s = CardSet::EMPTY;
+        for id in v {
+            s.insert(card_from_id(id)?);
+        }
+        Ok(s)
+    };
+    let hand = to_set(get("hand")?.extract()?)?;
+    let parse_trick = |t: &Bound<'_, PyAny>| -> PyResult<Trick> {
+        let leader: u8 = t.get_item("leader")?.extract()?;
+        let cards: Vec<(u8, u8)> = t.get_item("cards")?.extract()?;
+        let mut tr = Trick::new(leader);
+        for (s, c) in cards {
+            tr.cards.push((s, card_from_id(c)?));
+        }
+        Ok(tr)
+    };
+    let mut tricks = Vec::new();
+    for t in get("tricks")?.try_iter()? {
+        tricks.push(parse_trick(&t?)?);
+    }
+    let current = parse_trick(&get("current_trick")?)?.cards;
+    let mut played = CardSet::EMPTY;
+    for t in &tricks {
+        for &(_, c) in &t.cards {
+            played.insert(c);
+        }
+    }
+    for &(_, c) in &current {
+        played.insert(c);
+    }
+
+    let mut known = [CardSet::EMPTY; 4];
+    let mut valid = [0u32; 2];
+    let revealed: Vec<(u8, String, Vec<u8>)> = get("revealed")?.extract()?;
+    let revealed_points: Vec<u32> = get("revealed_points")?.extract()?;
+    for ((s, _, cards), pts) in revealed.into_iter().zip(revealed_points) {
+        valid[(s % 2) as usize] += pts;
+        if s != seat {
+            known[s as usize] = known[s as usize].union(to_set(cards)?.minus(played));
+        }
+    }
+    let turned: Option<u8> = get("turned")?.extract()?;
+    if let Some(t) = turned {
+        let t = card_from_id(t)?;
+        if taker != seat && !played.contains(t) {
+            known[taker as usize].insert(t);
+        }
+    }
+    let belote_info: Option<(u8, u8)> = get("belote")?.extract()?;
+    let mut belote = [0u32; 2];
+    if let Some((s, count)) = belote_info {
+        belote[(s % 2) as usize] = 20;
+        if s != seat && count == 1 {
+            for r in [belote_engine::Rank::King, belote_engine::Rank::Queen] {
+                let c = Card::new(r, trump);
+                if !played.contains(c) {
+                    known[s as usize].insert(c);
+                }
+            }
+        }
+    } else {
+        // Si j'ai le roi et la dame d'atout, la belote est pour mon équipe.
+        let k = Card::new(belote_engine::Rank::King, trump);
+        let q = Card::new(belote_engine::Rank::Queen, trump);
+        if hand.contains(k) && hand.contains(q) {
+            belote[(seat % 2) as usize] = 20;
+        }
+    }
+    let announced_points: Vec<u32> = get("announced_points")?.extract()?;
+    let mut announced = [0u32; 2];
+    for (s, p) in announced_points.iter().enumerate() {
+        announced[s % 2] += p;
+    }
+    // Les cartes connues ne peuvent pas être aussi dans ma main.
+    for k in known.iter_mut() {
+        *k = k.minus(hand);
+    }
+
+    let input = PimcInput {
+        seat,
+        taker,
+        trump,
+        hand,
+        tricks,
+        current,
+        known,
+        valid_declarations: valid,
+        announced_declarations: announced,
+        belote,
+    };
+    let rules = rules_or_default(rules);
+    let params = PimcParams {
+        worlds,
+        seed,
+        threads,
+    };
+    // Le calcul peut être long : on libère Python pendant ce temps.
+    let scores = py.detach(|| engine_pimc_scores(&input, &rules, &params));
+    Ok(scores
+        .into_iter()
+        .map(|(c, v)| (c.id() as u32, v))
+        .collect())
+}
+
 #[pymodule]
 fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRules>()?;
@@ -541,6 +680,7 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(suit_name, m)?)?;
     m.add_function(wrap_pyfunction!(suit_symbol, m)?)?;
     m.add_function(wrap_pyfunction!(card_points, m)?)?;
+    m.add_function(wrap_pyfunction!(pimc_scores, m)?)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
     m.add("PASS", Action::Pass.to_id())?;
     m.add("TAKE", Action::Take.to_id())?;

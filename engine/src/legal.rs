@@ -11,15 +11,26 @@
 
 use crate::cards::{CardSet, Suit};
 use crate::rules::Rules;
-use crate::trick::{team_of, Trick};
+use crate::trick::{best_trump_of, team_of, winner_of, Trick};
 
 /// Les cartes que `seat` a le droit de jouer, avec la main `hand`, dans le pli `trick`.
 pub fn legal_cards(hand: CardSet, trick: &Trick, trump: Suit, seat: u8, rules: &Rules) -> CardSet {
-    let led = match trick.led_suit() {
+    legal_cards_in(hand, &trick.cards, trump, seat, rules)
+}
+
+/// Même chose, à partir de la liste des cartes déjà posées dans le pli (sans allocation).
+pub fn legal_cards_in(
+    hand: CardSet,
+    trick: &[(u8, crate::cards::Card)],
+    trump: Suit,
+    seat: u8,
+    rules: &Rules,
+) -> CardSet {
+    let led = match trick.first() {
         None => return hand, // on entame : tout est permis
-        Some(s) => s,
+        Some(&(_, c)) => c.suit(),
     };
-    let best_trump = trick.best_trump(trump);
+    let best_trump = best_trump_of(trick, trump);
 
     // 1. Fournir la couleur demandée.
     let follow = hand.of_suit(led);
@@ -41,7 +52,7 @@ pub fn legal_cards(hand: CardSet, trick: &Trick, trump: Suit, seat: u8, rules: &
     if trumps.is_empty() {
         return hand;
     }
-    let (winner_seat, _) = trick.winner(trump).expect("pli non vide");
+    let (winner_seat, _) = winner_of(trick, trump).expect("pli non vide");
     let partner_winning = team_of(winner_seat) == team_of(seat);
     if partner_winning && !rules.must_trump_when_partner_winning {
         // On peut se défausser. Si on choisit de couper alors qu'un atout est déjà

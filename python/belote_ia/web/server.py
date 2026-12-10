@@ -33,6 +33,11 @@ SPEEDS = {"lent": 1.2, "normal": 0.7, "rapide": 0.25, "instantane": 0.0}
 EVENT_PAUSE = {"lent": 3.0, "normal": 2.5, "rapide": 1.8, "instantane": 0.0}
 
 
+BOT_EXTRA_DESCRIPTIONS = {
+    "aleatoire": "Joue au hasard (pour tester).",
+    "pimc": "Imagine les mains cachées et calcule plusieurs plis à l'avance. Le plus fort, plus lent.",
+}
+
 #: Avancement du projet, affiché dans le Laboratoire.
 ROADMAP = [
     ("0", "Moteur de règles (Rust) + tests", "termine"),
@@ -41,7 +46,7 @@ ROADMAP = [
     ("1", "Bot à règles, faux humains, enregistrement des parties", "termine"),
     ("2b", "Laboratoire : statistiques, duels, relecture des donnes", "termine"),
     ("3", "Arène : classement Elo des bots", "termine"),
-    ("4", "Bot PIMC (recherche par échantillonnage)", "a_venir"),
+    ("4", "Bot PIMC (recherche par échantillonnage)", "termine"),
     ("5", "Apprentissage par renforcement (self-play)", "a_venir"),
     ("6", "IA hybride (niveau 5)", "a_venir"),
 ]
@@ -84,7 +89,7 @@ class ArenaRunner:
         self.recorder = recorder
         self.running: dict | None = None
 
-    async def start(self, deals: int) -> None:
+    async def start(self, deals: int, with_slow: bool = False) -> None:
         if self.running is not None:
             raise ValueError("un tournoi est déjà en cours")
         if not 10 <= deals <= 5000:
@@ -97,7 +102,8 @@ class ArenaRunner:
 
         def work() -> None:
             try:
-                results = arena.run_tournament(deals_per_pair=deals, progress=progress)
+                bots = [b for b in BOTS if with_slow or b not in arena.SLOW_BOTS]
+                results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress)
                 self.recorder.record_arena(results, deals)
             finally:
                 self.running = None
@@ -125,7 +131,7 @@ class Room:
             "type": "lobby",
             "bots": {k: v[0] for k, v in BOTS.items()},
             "bot_descriptions": {
-                k: PROFILES[k].description if k in PROFILES else "Joue au hasard (pour tester)." for k in BOTS
+                k: PROFILES[k].description if k in PROFILES else BOT_EXTRA_DESCRIPTIONS.get(k, "") for k in BOTS
             },
             "speeds": list(SPEEDS),
             "speed": self.speed,
@@ -177,7 +183,8 @@ class Room:
                 await asyncio.sleep(delay)
                 async with self.lock:
                     if self.session is s and s.bot_to_play():
-                        s.play_bot_move()
+                        # Calcul dans un fil séparé : un bot qui réfléchit (PIMC) ne bloque pas le serveur.
+                        await asyncio.to_thread(s.play_bot_move)
                 await self.broadcast()
             elif s.waiting_next and not s.has_humans and not s.match.is_over():
                 # Partie entre bots : on enchaîne les donnes automatiquement.
@@ -318,7 +325,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def labo_arena_start(body: dict) -> dict:
         db_path()
         try:
-            await arena_runner.start(int(body.get("deals", 200)))
+            await arena_runner.start(int(body.get("deals", 200)), bool(body.get("with_slow", False)))
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}

@@ -25,12 +25,18 @@ from ._moteur import (
     card_name,
     card_points,
     parse_card,
+    pimc_scores,
     suit_name,
     suit_symbol,
 )
 from .agents import BOTS, Agent, RandomAgent, make_bot
 from .heuristic import PROFILES, HeuristicAgent, Profile
 from .table import play_deal, play_match
+
+
+def pimc_scores_available() -> bool:
+    """Vrai si le moteur compilé contient le bot PIMC (recompiler avec maturin sinon)."""
+    return callable(pimc_scores)
 
 __all__ = [
     "BOTS",
@@ -53,6 +59,8 @@ __all__ = [
     "card_name",
     "card_points",
     "parse_card",
+    "pimc_scores",
+    "pimc_scores_available",
     "play_deal",
     "play_match",
     "suit_name",

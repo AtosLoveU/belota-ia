@@ -129,6 +129,7 @@
         Lancer un tournoi entre tous les bots, avec
         <select id="arena-deals">${[50, 100, 200, 500, 1000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
         donnes par paire
+        <label style="font-size:13px"><input type="checkbox" id="arena-slow"> inclure PIMC (beaucoup plus lent)</label>
         <button class="primary" id="arena-go" ${run ? "disabled" : ""}>Lancer</button>
         <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
@@ -146,7 +147,7 @@
     $("arena-go").onclick = async () => {
       try {
         await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10) }) });
+          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10), with_slow: $("arena-slow").checked }) });
         renderArena();
       } catch (e) { toast(e.message); }
     };

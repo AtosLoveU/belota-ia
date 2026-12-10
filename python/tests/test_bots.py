@@ -53,6 +53,8 @@ def test_valeur_de_prise():
 
 def test_tous_les_bots_jouent_des_coups_legaux():
     for key in BOTS:
+        if key == "pimc":
+            continue  # testé à part (test_pimc.py), plus lent
         agents = [make_bot(key, i) for i in range(4)]
         for seed in range(30):
             play_deal(Deal.from_seed(seed, seed % 4), agents)  # lève une erreur si coup illégal

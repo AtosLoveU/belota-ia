@@ -51,23 +51,12 @@ impl Trick {
 
     /// Le plus fort atout déjà posé dans le pli.
     pub fn best_trump(&self, trump: Suit) -> Option<Card> {
-        self.cards
-            .iter()
-            .map(|&(_, c)| c)
-            .filter(|c| c.suit() == trump)
-            .max_by_key(|c| c.rank().trump_strength())
+        best_trump_of(&self.cards, trump)
     }
 
     /// La place et la carte actuellement maîtresses du pli.
     pub fn winner(&self, trump: Suit) -> Option<(u8, Card)> {
-        let led = self.led_suit()?;
-        let mut best = self.cards[0];
-        for &(seat, card) in &self.cards[1..] {
-            if beats(card, best.1, led, trump) {
-                best = (seat, card);
-            }
-        }
-        Some(best)
+        winner_of(&self.cards, trump)
     }
 
     /// Total des points des cartes du pli (sans le 10 de der).
@@ -76,8 +65,30 @@ impl Trick {
     }
 }
 
+/// Le plus fort atout d'une liste de cartes posées (version « tranche », sans allocation,
+/// utilisée par le solveur qui doit aller très vite).
+pub fn best_trump_of(cards: &[(u8, Card)], trump: Suit) -> Option<Card> {
+    cards
+        .iter()
+        .map(|&(_, c)| c)
+        .filter(|c| c.suit() == trump)
+        .max_by_key(|c| c.rank().trump_strength())
+}
+
+/// La place et la carte maîtresses d'une liste de cartes posées dans l'ordre.
+pub fn winner_of(cards: &[(u8, Card)], trump: Suit) -> Option<(u8, Card)> {
+    let led = cards.first()?.1.suit();
+    let mut best = cards[0];
+    for &(seat, card) in &cards[1..] {
+        if beats(card, best.1, led, trump) {
+            best = (seat, card);
+        }
+    }
+    Some(best)
+}
+
 /// Est-ce que `challenger` bat `current` (la carte maîtresse) ?
-fn beats(challenger: Card, current: Card, led: Suit, trump: Suit) -> bool {
+pub fn beats(challenger: Card, current: Card, led: Suit, trump: Suit) -> bool {
     let c_trump = challenger.suit() == trump;
     let b_trump = current.suit() == trump;
     match (c_trump, b_trump) {

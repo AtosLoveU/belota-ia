@@ -53,6 +53,10 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
     }
     for key, profile in PROFILES.items():
         bots[key] = (profile.name, lambda seed, p=profile: HeuristicAgent(p, seed))
+
+    from .pimc import PimcAgent
+
+    bots["pimc"] = ("PIMC", lambda seed: PimcAgent(seed))
     return bots
 
 
