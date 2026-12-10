@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..agents import BOTS
+from ..heuristic import PROFILES
 from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
 
@@ -44,6 +45,9 @@ class Room:
         return {
             "type": "lobby",
             "bots": {k: v[0] for k, v in BOTS.items()},
+            "bot_descriptions": {
+                k: PROFILES[k].description if k in PROFILES else "Joue au hasard (pour tester)." for k in BOTS
+            },
             "speeds": list(SPEEDS),
             "speed": self.speed,
             "table": None

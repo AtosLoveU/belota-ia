@@ -9,6 +9,8 @@ const SUITS = ["♠", "♥", "♦", "♣"];
 const SUIT_NAMES = ["pique", "cœur", "carreau", "trèfle"];
 const TRUMP_STRENGTH = [0, 1, 6, 4, 7, 2, 3, 5]; // par hauteur : 7 8 9 10 V D R A
 const PLAIN_STRENGTH = [0, 1, 2, 6, 3, 4, 5, 7];
+const TRUMP_POINTS = [0, 0, 14, 10, 20, 3, 4, 11];
+const PLAIN_POINTS = [0, 0, 0, 10, 2, 3, 4, 11];
 const PASS = 32, TAKE = 33, TAKE_SUIT = 34, DECL_YES = 38, DECL_NO = 39;
 // Position à l'écran selon l'écart avec notre place. On joue dans le sens inverse des
 // aiguilles d'une montre : le joueur suivant est à notre droite.
@@ -36,6 +38,8 @@ const rankOf = (c) => c % 8;
 const isRed = (s) => s === 1 || s === 2;
 const teamOf = (seat) => seat % 2;
 const teamName = (t) => (t === 0 ? "A" : "B");
+const has = (v) => v !== null && v !== undefined;
+const cardPoints = (c, trump) => (suitOf(c) === trump ? TRUMP_POINTS : PLAIN_POINTS)[rankOf(c)];
 
 function storage(key, value) {
   try {
@@ -62,14 +66,13 @@ function send(msg) {
 function onMessage(msg) {
   if (msg.type === "lobby") {
     lobby = msg;
-    if (lobby.you !== null && lobby.you !== undefined) storage("seat", String(lobby.you));
+    if (has(lobby.you)) storage("seat", String(lobby.you));
     // Après un rechargement de la page, on reprend sa place si elle est libre.
-    if (!triedRejoin && lobby.table && (lobby.you === null || lobby.you === undefined)) {
+    if (!triedRejoin && lobby.table && !has(lobby.you)) {
       triedRejoin = true;
       const s = storage("seat");
-      if (s !== null && lobby.table.seats[+s] && lobby.table.seats[+s].kind === "humain" && !lobby.table.seats[+s].taken) {
-        send({ type: "join", seat: +s });
-      }
+      const seat = s !== null ? lobby.table.seats[+s] : null;
+      if (seat && seat.kind === "humain" && !seat.taken) send({ type: "join", seat: +s });
     }
     if (!lobby.table) state = null;
   } else if (msg.type === "state") {
@@ -90,15 +93,28 @@ function toast(text) {
 
 // ------------------------------------------------------------------ cartes
 
-function cardHtml(c, extra = "", small = false) {
+function cardHtml(c, trump, extra = "", small = false) {
   const s = suitOf(c), r = rankOf(c);
-  return `<div class="card ${isRed(s) ? "red" : ""} ${small ? "small" : ""} ${extra}" data-card="${c}">
-    <div class="corner">${RANKS[r]}<span>${SUITS[s]}</span></div><div class="pip">${SUITS[s]}</div></div>`;
+  const face = r >= 4 && r <= 6; // valet, dame, roi
+  const center = face ? `<div class="face">${RANKS[r]}</div>` : `<div class="pip">${SUITS[s]}</div>`;
+  const cls = ["card", isRed(s) ? "red" : "", small ? "small" : "", s === trump ? "trump" : "", extra].join(" ");
+  return `<div class="${cls}" data-card="${c}"><div class="corner">${RANKS[r]}<span>${SUITS[s]}</span></div>${center}</div>`;
+}
+
+/** Lettre de l'avatar : « Bot 2 » → « 2 », « Moi » → « M ». */
+function initial(name) {
+  const words = String(name || "?").trim().split(/\s+/);
+  const last = words[words.length - 1];
+  return (/^\d+$/.test(last) ? last : words[0].charAt(0)).toUpperCase();
+}
+
+function suitOrder(trump) {
+  const base = [0, 1, 3, 2]; // alterne noir / rouge
+  return has(trump) ? [trump, ...base.filter((s) => s !== trump)] : base;
 }
 
 function sortHand(cards, trump) {
-  const base = [0, 1, 3, 2]; // alterne noir / rouge
-  const order = trump === null || trump === undefined ? base : [trump, ...base.filter((s) => s !== trump)];
+  const order = suitOrder(trump);
   const strength = (c) => (suitOf(c) === trump ? TRUMP_STRENGTH : PLAIN_STRENGTH)[rankOf(c)];
   return [...cards].sort((a, b) => order.indexOf(suitOf(a)) - order.indexOf(suitOf(b)) || strength(b) - strength(a));
 }
@@ -110,6 +126,36 @@ function actionLabel(a) {
   return "";
 }
 
+function declarationPoints(kind) {
+  if (kind === "tierce") return 20;
+  if (kind === "cinquante") return 50;
+  if (kind === "cent") return 100;
+  if (kind === "carré de V") return 200;
+  if (kind === "carré de 9") return 150;
+  if (kind.startsWith("carré")) return 100;
+  return 0;
+}
+
+/** Score de la manche en cours, calculé à partir de ce qui est visible. */
+function roundScore(deal) {
+  const trump = deal.trump;
+  const r = { cards: [0, 0], decl: [0, 0], belote: [0, 0], tricks: [0, 0], total: [0, 0], objective: null, takerTeam: null };
+  if (!has(trump)) return r;
+  deal.tricks.forEach((t, i) => {
+    const team = teamOf(t.winner);
+    r.tricks[team]++;
+    r.cards[team] += t.cards.reduce((sum, [, c]) => sum + cardPoints(c, trump), 0);
+    if (i === 7) r.cards[team] += 10; // 10 de der
+  });
+  for (const [s, kind] of deal.revealed) r.decl[teamOf(s)] += declarationPoints(kind);
+  if (deal.belote) r.belote[teamOf(deal.belote[0])] = 20;
+  for (const t of [0, 1]) r.total[t] = r.cards[t] + r.decl[t] + r.belote[t];
+  r.takerTeam = teamOf(deal.taker);
+  const all = 162 + r.decl[0] + r.decl[1] + r.belote[0] + r.belote[1];
+  r.objective = Math.floor(all / 2) + 1;
+  return r;
+}
+
 // ------------------------------------------------------------------ écrans
 
 function show(id) {
@@ -119,7 +165,7 @@ function show(id) {
 function render() {
   if (!lobby) return;
   const table = lobby.table;
-  const seated = lobby.you !== null && lobby.you !== undefined;
+  const seated = has(lobby.you);
   const hasHumans = table && table.seats.some((s) => s.kind === "humain");
   const freeHuman = table && table.seats.some((s) => s.kind === "humain" && !s.taken);
 
@@ -153,9 +199,9 @@ function renderSetup() {
     const row = document.createElement("div");
     row.className = "seat-row";
     row.innerHTML = `<span>Place ${i + 1}</span>
-      <span class="team team-${team ? "b" : "a"}">Équipe ${teamName(team)}</span>
+      <span class="team ${team ? "team-b-text" : "team-a-text"}">Équipe ${teamName(team)}</span>
       <select data-seat="${i}" class="seat-kind"><option value="humain">Humain</option>${botOptions}</select>
-      <input data-seat="${i}" class="seat-name" maxlength="20" placeholder="Nom">`;
+      <input data-seat="${i}" class="seat-name" maxlength="20" placeholder="Nom (facultatif)">`;
     rows.appendChild(row);
     row.querySelector(".seat-kind").value = i === 0 ? "humain" : "bot:regles";
     row.querySelector(".seat-name").value = i === 0 ? "Moi" : "";
@@ -167,6 +213,9 @@ function renderSetup() {
   const speed = $("speed");
   speed.innerHTML = lobby.speeds.map((s) => `<option value="${s}">${s}</option>`).join("");
   speed.value = lobby.speed;
+  const desc = lobby.bot_descriptions || {};
+  $("bot-help").innerHTML = Object.entries(lobby.bots)
+    .map(([k, v]) => `<b>${esc(v)}</b><span>${esc(desc[k] || "")}</span>`).join("");
 }
 
 function createTable() {
@@ -190,7 +239,7 @@ function renderLobby() {
     const b = document.createElement("button");
     const free = s.kind === "humain" && !s.taken;
     b.disabled = !free;
-    b.innerHTML = `<b>Place ${i + 1}</b> · ${esc(s.name)}<br><small class="team-${teamOf(i) ? "b" : "a"}">Équipe ${teamName(teamOf(i))}</small>
+    b.innerHTML = `<b>Place ${i + 1}</b> · ${esc(s.name)}<br><small class="${teamOf(i) ? "team-b-text" : "team-a-text"}">Équipe ${teamName(teamOf(i))}</small>
       <small> · ${s.kind === "bot" ? "bot" : s.taken ? "occupée" : "libre"}</small>`;
     b.onclick = () => { watching = false; send({ type: "join", seat: i }); };
     box.appendChild(b);
@@ -204,102 +253,194 @@ function renderGame() {
   const deal = st.deal;
   const seats = st.config.seats;
   const me = st.you;
-  const viewer = me === null || me === undefined ? 0 : me;
+  const viewer = has(me) ? me : 0;
   const rel = (seat) => POS[(seat - viewer + 4) % 4];
-  const finished = deal.phase === "terminee";
-  const myTurn = me !== null && me !== undefined && deal.to_play === me && !st.waiting_next;
+  const myTurn = has(me) && deal.to_play === me && !st.waiting_next;
+  const trump = deal.trump;
 
-  // Tableau des scores
-  const sb = $("scoreboard");
-  sb.classList.remove("hidden");
-  const names = (t) => seats.filter((_, i) => teamOf(i) === t).map((s) => esc(s.name)).join(" + ");
-  sb.innerHTML = `
-    <div class="score a"><small>Équipe A</small><b>${st.match.scores[0]}</b><small>${names(0)}</small></div>
-    <div class="score b"><small>Équipe B</small><b>${st.match.scores[1]}</b><small>${names(1)}</small></div>
-    <small class="hint">en ${st.config.target_score}${st.match.litige_pot ? ` · litige en attente : ${st.match.litige_pot}` : ""}</small>`;
-  $("btn-sheet").classList.remove("hidden");
+  renderScoreboard(st);
 
   // Prises du tour en cours (pour les bulles)
   let roundBids = [];
   if (deal.phase === "prise1") roundBids = deal.bids;
   else if (deal.phase === "prise2") roundBids = deal.bids.slice(4);
   const lastBid = {};
-  for (const [s, a] of roundBids) lastBid[s] = actionLabel(a);
+  for (const [s, a] of roundBids) lastBid[s] = a;
 
   // Places
   for (const zone of document.querySelectorAll(".seat-zone")) zone.innerHTML = "";
   seats.forEach((s, seat) => {
     const zone = document.querySelector(`.seat-zone[data-pos="${rel(seat)}"]`);
+    const isMe = seat === me;
+    let relation = "";
+    if (has(me)) relation = isMe ? "Vous" : teamOf(seat) === teamOf(me) ? "Partenaire" : "Adversaire";
+    const kind = s.kind === "bot" ? `bot ${esc(lobby.bots[s.bot] || s.bot)}` : "humain";
     const badges = [];
     if (deal.dealer === seat) badges.push(`<span class="badge dealer">donneur</span>`);
-    if (deal.taker === seat) badges.push(`<span class="badge taker">preneur ${SUITS[deal.trump]}</span>`);
-    if (deal.announced[seat].length) badges.push(`<span class="badge decl">${esc(deal.announced[seat].join(", "))}</span>`);
+    if (deal.taker === seat) badges.push(`<span class="badge taker">a pris ${SUITS[trump]}</span>`);
+    if (deal.announced[seat].length) badges.push(`<span class="badge decl">annonce : ${esc(deal.announced[seat].join(", "))}</span>`);
     if (deal.belote && deal.belote[0] === seat) badges.push(`<span class="badge belote">${deal.belote[1] === 1 ? "belote" : "rebelote"}</span>`);
-    const isMe = seat === me;
     const turn = deal.to_play === seat && !st.waiting_next;
     let cards = "";
     if (!isMe) {
-      if (st.all_hands) {
-        cards = `<div class="mini-hand">${sortHand(st.all_hands[seat], deal.trump).map((c) => cardHtml(c, "", true)).join("")}</div>`;
-      } else {
-        cards = `<div class="backs">${"<div class=\"back\"></div>".repeat(st.hand_counts[seat])}</div>`;
-      }
+      cards = st.all_hands
+        ? `<div class="mini-hand">${sortHand(st.all_hands[seat], trump).map((c) => cardHtml(c, trump, "", true)).join("")}</div>`
+        : `<div class="backs">${'<div class="back"></div>'.repeat(st.hand_counts[seat])}</div>`;
     }
-    const kind = s.kind === "bot" ? `bot · ${esc((lobby.bots[s.bot] || s.bot))}` : isMe ? "vous" : "humain";
-    zone.innerHTML = `<div class="player ${turn ? "turn" : ""}">
-        <div class="name team-${teamOf(seat) ? "b" : "a"}">${esc(s.name)}</div>
-        <div class="meta">${kind}</div>
-        <div class="badges">${badges.join("")}</div>
+    const bid = lastBid[seat];
+    const bubble = has(bid) ? `<div class="bubble ${bid === PASS ? "" : "take"}">${actionLabel(bid)}</div>` : "";
+    const content = `<div class="player team-${teamOf(seat) ? "b" : "a"} ${turn ? "turn" : ""}">
+        <div class="avatar">${esc(initial(s.name))}</div>
+        <div><div class="name">${esc(s.name)}</div><div class="role">${relation ? relation + " · " : ""}${kind}</div></div>
       </div>
-      ${lastBid[seat] ? `<div class="bubble">${lastBid[seat]}</div>` : ""}
-      ${cards}`;
+      ${badges.length ? `<div class="badges">${badges.join("")}</div>` : ""}
+      ${bubble}`;
+    // Les cartes de dos sont placées vers le centre de la table.
+    zone.innerHTML = rel(seat) === "bottom" ? cards + content : content + cards;
   });
 
-  // Centre : carte retournée pendant la prise, sinon le pli
+  // Centre : carte retournée pendant la prise, sinon le pli en cours (ou le dernier, grisé)
   const center = $("center");
   center.classList.remove("done");
   if (deal.phase === "prise1" || deal.phase === "prise2") {
-    center.innerHTML = `<div class="turned">${cardHtml(deal.turned)}<small>carte retournée</small></div>`;
+    const label = deal.phase === "prise1"
+      ? `Carte retournée · atout proposé : ${SUITS[suitOf(deal.turned)]} ${SUIT_NAMES[suitOf(deal.turned)]}`
+      : "2e tour : chacun peut choisir une autre couleur";
+    center.innerHTML = `<div class="turned">${cardHtml(deal.turned, null)}<div class="label">${label}</div></div>`;
   } else {
     let trick = deal.current_trick;
-    if (!trick.cards.length && st.last_trick) {
-      trick = st.last_trick;
+    if (!trick.cards.length && deal.tricks.length) {
+      trick = deal.tricks[deal.tricks.length - 1];
       center.classList.add("done");
     }
-    center.innerHTML = trick.cards
-      .map(([s, c]) => `<div class="slot ${trick.winner === s ? "win" : ""}" data-pos="${rel(s)}">${cardHtml(c)}</div>`)
-      .join("");
+    center.innerHTML = (has(trump) ? `<div class="trump-mark ${isRed(trump) ? "team-b-text" : ""}">${SUITS[trump]}</div>` : "") +
+      trick.cards.map(([s, c]) => `<div class="slot ${trick.winner === s ? "win" : ""}" data-pos="${rel(s)}">
+        ${cardHtml(c, trump)}<div class="who">${esc(seats[s].name)}</div></div>`).join("");
   }
 
-  // Infos de la donne
-  const tricksWon = [0, 0];
-  for (const t of deal.tricks) tricksWon[teamOf(t.winner)]++;
-  let info = `Donne ${st.match.deals_played + (finished ? 0 : 1)} · donneur : ${esc(seats[deal.dealer].name)}`;
-  if (deal.trump !== null && deal.trump !== undefined) {
-    info += `<br>Atout : <span class="trump ${isRed(deal.trump) ? "team-b" : ""}">${SUITS[deal.trump]}</span> ${SUIT_NAMES[deal.trump]}
-      · preneur : ${esc(seats[deal.taker].name)}<br>Plis : A ${tricksWon[0]} – B ${tricksWon[1]}`;
-  }
-  $("deal-info").innerHTML = info;
-
-  // Main
-  const hand = $("hand");
-  hand.classList.toggle("my-turn", myTurn && deal.phase === "jeu" && !deal.legal_actions.includes(DECL_YES));
-  if (me === null || me === undefined) {
-    hand.innerHTML = `<p class="hint">${st.all_hands ? "Partie entre bots : toutes les mains sont visibles." : "Vous regardez la partie."}</p>`;
-  } else {
-    const legal = new Set(deal.legal_actions);
-    hand.innerHTML = sortHand(deal.hand, deal.trump)
-      .map((c) => cardHtml(c, `${myTurn && legal.has(c) ? "playable" : ""} ${suitOf(c) === deal.trump ? "trump" : ""}`))
-      .join("");
-    for (const el of hand.querySelectorAll(".card.playable")) {
-      el.onclick = () => send({ type: "action", action: +el.dataset.card });
-    }
-  }
-
+  renderHand(st, myTurn);
   renderActions(st, myTurn);
+  renderStatus(st, myTurn);
+  renderSide(st);
   renderLog(st.log);
   renderOverlay(st);
   $("speed-live").value = st.speed;
+}
+
+function renderScoreboard(st) {
+  const seats = st.config.seats;
+  const sb = $("scoreboard");
+  sb.classList.remove("hidden");
+  const names = (t) => seats.filter((_, i) => teamOf(i) === t).map((s) => `<strong>${esc(s.name)}</strong>`).join(" + ");
+  const mine = (t) => has(st.you) && teamOf(st.you) === t ? " · vous" : "";
+  sb.innerHTML = `
+    <div class="team-score a"><b>${st.match.scores[0]}</b><div class="who">Équipe A${mine(0)}<br>${names(0)}</div></div>
+    <div class="team-score b"><b>${st.match.scores[1]}</b><div class="who">Équipe B${mine(1)}<br>${names(1)}</div></div>
+    <div class="target">partie en<br><b>${st.config.target_score}</b>${st.match.litige_pot ? `<br>litige : ${st.match.litige_pot}` : ""}</div>`;
+  $("btn-sheet").classList.remove("hidden");
+}
+
+function renderHand(st, myTurn) {
+  const deal = st.deal;
+  const me = st.you;
+  const hand = $("hand");
+  const choosingCard = myTurn && deal.phase === "jeu" && !deal.legal_actions.includes(DECL_YES);
+  hand.classList.toggle("my-turn", choosingCard);
+  if (!has(me)) {
+    hand.innerHTML = `<p class="hint">${st.all_hands ? "Partie entre bots : toutes les mains sont visibles." : "Vous regardez la partie."}</p>`;
+    return;
+  }
+  const legal = new Set(deal.legal_actions);
+  const sorted = sortHand(deal.hand, deal.trump);
+  let html = "";
+  sorted.forEach((c, i) => {
+    if (i > 0 && suitOf(c) !== suitOf(sorted[i - 1])) html += `<div class="gap"></div>`;
+    html += cardHtml(c, deal.trump, choosingCard && legal.has(c) ? "playable" : "");
+  });
+  hand.innerHTML = html;
+  for (const el of hand.querySelectorAll(".card.playable")) {
+    el.onclick = () => send({ type: "action", action: +el.dataset.card });
+  }
+}
+
+function renderStatus(st, myTurn) {
+  const deal = st.deal;
+  const seats = st.config.seats;
+  const el = $("status");
+  const who = has(deal.to_play) ? esc(seats[deal.to_play].name) : "";
+  const dealNo = st.match.deals_played + (st.waiting_next ? 0 : 1);
+  let step = `Donne ${dealNo}`;
+  let text = "";
+  if (st.waiting_next) {
+    text = st.match.winner !== null && st.match.winner !== undefined ? "Partie terminée !" : "Donne terminée : voir le résultat.";
+  } else if (deal.phase === "prise1") {
+    step += " · prise, 1er tour";
+    text = myTurn ? `<b>À vous :</b> prenez-vous à ${SUITS[suitOf(deal.turned)]} ${SUIT_NAMES[suitOf(deal.turned)]} ?` : `${who} décide s'il prend…`;
+  } else if (deal.phase === "prise2") {
+    step += " · prise, 2e tour";
+    text = myTurn ? "<b>À vous :</b> choisissez une autre couleur d'atout, ou passez." : `${who} décide s'il prend dans une autre couleur…`;
+  } else if (deal.phase === "jeu") {
+    step += ` · pli ${Math.min(deal.tricks.length + 1, 8)}/8`;
+    if (myTurn && deal.legal_actions.includes(DECL_YES)) text = "<b>À vous :</b> annoncez-vous vos combinaisons ?";
+    else if (myTurn) text = "<b>À vous de jouer :</b> cliquez sur une carte mise en avant.";
+    else text = `${who} joue…`;
+  }
+  el.innerHTML = `<span class="step">${step}</span>${text}`;
+  el.classList.toggle("mine", myTurn);
+}
+
+function renderSide(st) {
+  const deal = st.deal;
+  const seats = st.config.seats;
+  const trump = deal.trump;
+
+  // Contrat
+  const cb = $("contract-box");
+  if (has(trump)) {
+    cb.innerHTML = `<h3>Contrat</h3><div class="contract">
+      <div class="big-suit ${isRed(trump) ? "red" : ""}">${SUITS[trump]}</div>
+      <div class="text">Atout <b>${SUIT_NAMES[trump]}</b><br>
+        Preneur : <b class="${teamOf(deal.taker) ? "team-b-text" : "team-a-text"}">${esc(seats[deal.taker].name)}</b>
+        (équipe ${teamName(teamOf(deal.taker))})</div></div>`;
+  } else {
+    cb.innerHTML = `<h3>Contrat</h3><div class="muted">Prise en cours · carte retournée
+      ${has(deal.turned) ? cardHtml(deal.turned, null, "", true).replace('class="card', 'style="display:inline-block;vertical-align:middle;margin-left:6px" class="card') : ""}</div>`;
+  }
+
+  // Score de la manche
+  const rb = $("round-box");
+  if (has(trump)) {
+    const r = roundScore(deal);
+    const t = r.takerTeam;
+    const pct = (x) => Math.min(100, (100 * x) / (162 + r.decl[0] + r.decl[1] + r.belote[0] + r.belote[1]));
+    rb.innerHTML = `<h3>Manche en cours</h3>
+      <table class="round-table">
+        <tr><th></th><th class="team-a-text">A</th><th class="team-b-text">B</th></tr>
+        <tr><td>Plis</td><td>${r.tricks[0]}</td><td>${r.tricks[1]}</td></tr>
+        <tr><td>Points des cartes</td><td>${r.cards[0]}</td><td>${r.cards[1]}</td></tr>
+        <tr><td>Annonces</td><td>${r.decl[0]}</td><td>${r.decl[1]}</td></tr>
+        <tr><td>Belote</td><td>${r.belote[0]}</td><td>${r.belote[1]}</td></tr>
+        <tr class="total"><td>Total</td><td>${r.total[0]}</td><td>${r.total[1]}</td></tr>
+      </table>
+      <div class="objective">Objectif du preneur (équipe ${teamName(t)}) : <b>${r.objective}</b> points
+        · ${r.total[t] >= r.objective ? '<span style="color:var(--ok)">atteint</span>' : `encore ${r.objective - r.total[t]}`}</div>
+      <div class="progress"><div class="a" style="width:${pct(r.total[0])}%"></div><div class="b" style="width:${pct(r.total[1])}%"></div></div>`;
+  } else {
+    rb.innerHTML = `<h3>Manche en cours</h3><div class="muted">Le score de la manche s'affichera après la prise.</div>`;
+  }
+
+  // Pli précédent
+  const lb = $("lasttrick-box");
+  const done = deal.tricks;
+  if (done.length) {
+    const t = done[done.length - 1];
+    const pts = t.cards.reduce((sum, [, c]) => sum + cardPoints(c, trump), 0) + (done.length === 8 ? 10 : 0);
+    lb.innerHTML = `<h3>Pli précédent (n° ${done.length}) · ${esc(seats[t.winner].name)} gagne ${pts} pts</h3>
+      <div class="last-trick">${t.cards.map(([s, c]) => `<div class="item ${t.winner === s ? "win" : ""}">
+        ${cardHtml(c, trump)}<span class="n">${esc(seats[s].name)}</span></div>`).join("")}</div>`;
+  } else {
+    lb.innerHTML = `<h3>Pli précédent</h3><div class="muted">Aucun pli joué pour l'instant.</div>`;
+  }
 }
 
 function renderActions(st, myTurn) {
@@ -308,24 +449,18 @@ function renderActions(st, myTurn) {
   const btn = (label, action, cls = "") => `<button class="${cls}" data-action="${action}">${label}</button>`;
   let html = "";
   if (st.waiting_next) {
-    const seated = st.you !== null && st.you !== undefined;
-    const over = st.match.winner !== null && st.match.winner !== undefined;
+    const over = has(st.match.winner);
     html = `<button id="act-result">Voir le résultat</button>` +
-      (seated && !over ? `<button class="primary" id="act-next">Donne suivante</button>` : "");
+      (has(st.you) && !over ? `<button class="primary" id="act-next">Donne suivante</button>` : "");
   } else if (myTurn && deal.phase === "prise1") {
-    html = `<span class="label">Prendre à ${SUITS[suitOf(deal.turned)]} ?</span>` + btn("Prendre", TAKE, "primary") + btn("Passer", PASS);
+    html = btn(`Prendre à ${SUITS[suitOf(deal.turned)]}`, TAKE, "primary") + btn("Passer", PASS);
   } else if (myTurn && deal.phase === "prise2") {
-    html = `<span class="label">Choisir l'atout :</span>` +
-      deal.legal_actions.filter((a) => a !== PASS)
-        .map((a) => btn(SUITS[a - TAKE_SUIT], a, "suit-btn " + (isRed(a - TAKE_SUIT) ? "red" : ""))).join("") +
+    html = deal.legal_actions.filter((a) => a !== PASS)
+      .map((a) => btn(`${SUITS[a - TAKE_SUIT]} ${SUIT_NAMES[a - TAKE_SUIT]}`, a, "suit-btn " + (isRed(a - TAKE_SUIT) ? "red" : ""))).join("") +
       btn("Passer", PASS);
   } else if (myTurn && deal.legal_actions.includes(DECL_YES)) {
-    const decl = deal.my_declarations.map(([k, p, cards]) => `${k} (${p}) : ${cards.map((c) => RANKS[rankOf(c)] + SUITS[suitOf(c)]).join(" ")}`).join(" · ");
-    html = `<span class="label">Vos annonces : ${esc(decl)}</span>` + btn("Annoncer", DECL_YES, "primary") + btn("Ne pas annoncer", DECL_NO);
-  } else if (myTurn) {
-    html = `<span class="label">À vous de jouer</span>`;
-  } else if (deal.to_play !== null && deal.to_play !== undefined) {
-    html = `<span class="label">${esc(st.config.seats[deal.to_play].name)} réfléchit…</span>`;
+    const decl = deal.my_declarations.map(([k, p, cards]) => `${k} (${p} pts) : ${cards.map((c) => RANKS[rankOf(c)] + SUITS[suitOf(c)]).join(" ")}`).join(" · ");
+    html = `<span class="label">Vos annonces : <b>${esc(decl)}</b></span>` + btn("Annoncer", DECL_YES, "primary") + btn("Ne pas annoncer", DECL_NO);
   }
   box.innerHTML = html;
   if ($("act-result")) $("act-result").onclick = () => { overlayHiddenFor = null; render(); };
@@ -350,30 +485,30 @@ function renderOverlay(st) {
   }
   const o = st.outcome;
   const seats = st.config.seats;
-  const me = st.you;
-  const over = st.match.winner !== null && st.match.winner !== undefined;
+  const over = has(st.match.winner);
   let html = `<h2>${KIND_LABELS[o.kind]}</h2>`;
   if (o.kind !== "redistribution") {
     const taker = st.deal.taker;
     const good = o.contract_made;
-    html += `<div class="result-kind ${good ? "good" : "bad"}">Preneur : ${esc(seats[taker].name)} (équipe ${teamName(o.taker_team)}),
-      atout ${SUITS[st.deal.trump]} · contrat ${good ? "rempli" : "non rempli"}
+    html += `<div class="result-kind ${good ? "good" : "bad"}">${esc(seats[taker].name)} (équipe ${teamName(o.taker_team)})
+      a pris à ${SUITS[st.deal.trump]} ${SUIT_NAMES[st.deal.trump]} · contrat ${good ? "rempli" : "non rempli"}
       ${o.kind !== "capot" ? `(${o.contract_totals[o.taker_team]} contre ${o.contract_totals[1 - o.taker_team]})` : ""}</div>
       <table>
-        <tr><th></th><th class="team-a">Équipe A</th><th class="team-b">Équipe B</th></tr>
+        <tr><th></th><th class="team-a-text">Équipe A</th><th class="team-b-text">Équipe B</th></tr>
         <tr><td>Points des cartes</td><td>${o.card_points[0]}</td><td>${o.card_points[1]}</td></tr>
         <tr><td>Annonces</td><td>${o.declaration_points[0]}</td><td>${o.declaration_points[1]}</td></tr>
         <tr><td>Belote</td><td>${o.belote_points[0]}</td><td>${o.belote_points[1]}</td></tr>
         <tr class="total"><td>Marqué sur la donne</td><td>${o.points[0]}</td><td>${o.points[1]}</td></tr>
         <tr><td>Score de la partie</td><td>${st.match.scores[0]}</td><td>${st.match.scores[1]}</td></tr>
       </table>`;
+    if (o.kind === "dedans") html += `<p class="hint">Le preneur n'a pas fait plus que la défense : la défense marque tout.</p>`;
     if (o.kind === "litige") html += `<p class="hint">${o.litige_points} points en attente : ils iront à l'équipe qui gagnera la prochaine donne.</p>`;
   }
   const buttons = [`<button class="ghost" id="ov-hide">Voir la table</button>`];
   if (over) {
-    html += `<h2 class="team-${st.match.winner ? "b" : "a"}">L'équipe ${teamName(st.match.winner)} gagne la partie !</h2>`;
+    html += `<h2 class="${st.match.winner ? "team-b-text" : "team-a-text"}">L'équipe ${teamName(st.match.winner)} gagne la partie !</h2>`;
     buttons.push(`<button class="ghost" id="ov-config">Changer les joueurs</button>`, `<button class="primary" id="ov-replay">Rejouer</button>`);
-  } else if (me !== null && me !== undefined) {
+  } else if (has(st.you)) {
     buttons.push(`<button class="primary" id="ov-next">Donne suivante</button>`);
   } else {
     html += `<p class="hint">Donne suivante dans un instant…</p>`;
@@ -389,13 +524,14 @@ function renderOverlay(st) {
 function renderSheet() {
   if (!state) return;
   const seats = state.config.seats;
+  const short = { reussi: "Réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution" };
   const rows = state.match.results.map((r) => `<tr>
       <td>${r.number}</td>
       <td>${r.taker === null ? "—" : esc(seats[r.taker].name) + " " + SUITS[r.trump]}</td>
-      <td>${KIND_LABELS[r.kind].replace(/ !$/, "").replace("Tout le monde a passé : on redistribue", "Redistribution")}</td>
+      <td>${short[r.kind]}</td>
       <td>${r.points[0]}</td><td>${r.points[1]}</td><td>${r.scores[0]} – ${r.scores[1]}</td></tr>`).join("");
   $("sheet-box").innerHTML = `<h2>Feuille de score</h2>
-    <table><tr><th>Donne</th><th>Preneur</th><th>Résultat</th><th class="team-a">A</th><th class="team-b">B</th><th>Total</th></tr>
+    <table><tr><th>Donne</th><th>Preneur</th><th>Résultat</th><th class="team-a-text">A</th><th class="team-b-text">B</th><th>Total</th></tr>
     ${rows || `<tr><td colspan="6">Aucune donne terminée</td></tr>`}</table>
     <div class="buttons"><button id="sheet-close">Fermer</button></div>`;
   $("sheet").classList.remove("hidden");
@@ -409,6 +545,8 @@ $("btn-cancel").onclick = () => { wantSetup = false; render(); };
 $("btn-new").onclick = () => { wantSetup = true; setupBuilt = false; render(); };
 $("btn-watch").onclick = () => { watching = true; send({ type: "join", seat: null }); render(); };
 $("btn-sheet").onclick = renderSheet;
+$("btn-help").onclick = () => $("help").classList.remove("hidden");
+$("help-close").onclick = () => $("help").classList.add("hidden");
 $("speed-live").innerHTML = ["lent", "normal", "rapide", "instantane"].map((s) => `<option value="${s}">${s}</option>`).join("");
 $("speed-live").onchange = (e) => send({ type: "speed", speed: e.target.value });
 

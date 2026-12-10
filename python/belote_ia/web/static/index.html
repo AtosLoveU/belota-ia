@@ -8,7 +8,7 @@
 </head>
 <body>
   <header>
-    <div class="brand">Belota</div>
+    <div class="brand"><span class="brand-suits">♠♥</span> Belota</div>
     <nav class="tabs">
       <button class="tab active" data-view="jouer">Jouer</button>
       <button class="tab" data-view="labo" disabled title="Bientôt : statistiques et classement">Laboratoire</button>
@@ -16,6 +16,7 @@
     <div id="scoreboard" class="scoreboard hidden"></div>
     <div class="header-actions">
       <button id="btn-sheet" class="ghost hidden">Feuille de score</button>
+      <button id="btn-help" class="ghost" title="Comment lire l'écran">?</button>
       <button id="btn-new" class="ghost">Nouvelle partie</button>
     </div>
   </header>
@@ -23,13 +24,14 @@
   <!-- Écran de configuration d'une partie -->
   <section id="setup" class="panel hidden">
     <h1>Nouvelle partie</h1>
-    <p class="hint">Places dans l'ordre de jeu. Les partenaires sont face à face :
-      <b>équipe A</b> = places 1 et 3, <b>équipe B</b> = places 2 et 4.</p>
+    <p class="hint">Les places sont dans l'ordre de jeu. Les partenaires sont face à face :
+      <b class="team-a-text">équipe A</b> = places 1 et 3, <b class="team-b-text">équipe B</b> = places 2 et 4.</p>
     <div id="seat-rows"></div>
     <div class="row">
       <label>Score à atteindre <input id="target" type="number" min="50" max="5000" step="1" value="501"></label>
       <label>Vitesse des bots <select id="speed"></select></label>
     </div>
+    <div id="bot-help" class="bot-help"></div>
     <div class="row">
       <button id="btn-create" class="primary">Lancer la partie</button>
       <button id="btn-cancel" class="ghost hidden">Annuler</button>
@@ -46,28 +48,46 @@
 
   <!-- La table -->
   <main id="game" class="hidden">
-    <div class="table-area">
+    <section class="table-area">
+      <div id="status" class="status"></div>
       <div id="table" class="table">
         <div class="seat-zone" data-pos="top"></div>
         <div class="seat-zone" data-pos="left"></div>
         <div class="seat-zone" data-pos="right"></div>
         <div class="seat-zone" data-pos="bottom"></div>
         <div id="center" class="center"></div>
-        <div id="deal-info" class="deal-info"></div>
       </div>
       <div id="actions" class="actions"></div>
       <div id="hand" class="hand"></div>
-    </div>
+    </section>
     <aside class="side">
-      <h2>Déroulement</h2>
-      <ol id="log" class="log"></ol>
-      <div class="speed-row">Vitesse des bots <select id="speed-live"></select></div>
+      <div class="box" id="contract-box"></div>
+      <div class="box" id="round-box"></div>
+      <div class="box" id="lasttrick-box"></div>
+      <div class="box log-box">
+        <h3>Déroulement</h3>
+        <ol id="log" class="log"></ol>
+        <div class="speed-row">Vitesse des bots <select id="speed-live"></select></div>
+      </div>
     </aside>
   </main>
 
-  <!-- Résultat d'une donne -->
   <div id="overlay" class="overlay hidden"><div id="overlay-box" class="overlay-box"></div></div>
   <div id="sheet" class="overlay hidden"><div id="sheet-box" class="overlay-box"></div></div>
+  <div id="help" class="overlay hidden"><div class="overlay-box help-box">
+    <h2>Comment lire l'écran</h2>
+    <ul>
+      <li><b>Vous êtes toujours en bas.</b> Votre partenaire est en face (en haut), vos adversaires à gauche et à droite.
+        On joue dans le sens inverse des aiguilles d'une montre : le joueur suivant est à votre droite.</li>
+      <li><span class="team-a-text">Bleu</span> = équipe A (places 1 et 3), <span class="team-b-text">orange</span> = équipe B (places 2 et 4).</li>
+      <li>Le joueur qui doit jouer est entouré en <span class="gold">doré</span>. Le bandeau en haut de la table dit ce qui se passe.</li>
+      <li>Les cartes d'<span class="gold">atout</span> sont jaunies.</li>
+      <li>Quand c'est à vous, seules les cartes autorisées sont mises en avant : cliquez dessus pour jouer.</li>
+      <li>À droite : le contrat, le score de la manche en cours (points des cartes, annonces, belote, objectif du preneur),
+        le pli précédent et le déroulement de la partie.</li>
+    </ul>
+    <div class="buttons"><button id="help-close" class="primary">Compris</button></div>
+  </div></div>
   <div id="toast" class="toast hidden"></div>
 
   <script src="/static/app.js"></script>

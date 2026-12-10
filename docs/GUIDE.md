@@ -239,8 +239,17 @@ navigateur (`python/tests/test_web.py`).
   regarder sans jouer.
 - Jouer : prise aux deux tours, choix d'annoncer ou non (avec le détail de ses annonces), jeu des
   cartes (seules les cartes autorisées sont cliquables), belote-rebelote affichée.
+- Suivre la partie grâce au **bandeau d'état** en haut de la table (« À vous de jouer », « Bot 2
+  décide s'il prend… ») et au joueur dont c'est le tour, entouré en doré.
+- Repérer les **atouts** : les cartes d'atout sont jaunies.
+- Panneau de droite :
+  - le **contrat** (atout, preneur) ;
+  - le **score de la manche en cours** : plis, points des cartes, annonces, belote, total, et
+    l'**objectif du preneur** (la moitié du total en jeu + 1, qui augmente avec les annonces) ;
+  - le **pli précédent**, avec qui a joué quoi et qui l'a gagné ;
+  - le déroulement de la partie.
 - Voir le résultat de chaque donne (cartes, annonces, belote, points marqués), la feuille de score
-  et le déroulement de la partie.
+  et une aide (bouton « ? ») qui explique l'écran.
 - Une partie entre 4 bots se regarde avec toutes les mains visibles et enchaîne les donnes seule.
 
 L'affichage tourne pour que chaque joueur se voie en bas. On joue dans le sens inverse des
