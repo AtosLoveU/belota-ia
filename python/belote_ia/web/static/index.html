@@ -11,7 +11,7 @@
     <div class="brand"><span class="brand-suits">♠♥</span> Belota</div>
     <nav class="tabs">
       <button class="tab active" data-view="jouer">Jouer</button>
-      <button class="tab" data-view="labo" disabled title="Bientôt : statistiques et classement">Laboratoire</button>
+      <button class="tab" data-view="labo">Laboratoire</button>
     </nav>
     <div id="scoreboard" class="scoreboard hidden"></div>
     <div class="header-actions">
@@ -72,6 +72,19 @@
     </aside>
   </main>
 
+  <!-- Laboratoire -->
+  <section id="labo" class="labo hidden">
+    <nav class="labo-nav">
+      <button class="sub active" data-sub="resume">Résumé</button>
+      <button class="sub" data-sub="joueurs">Joueurs</button>
+      <button class="sub" data-sub="duels">Duels entre bots</button>
+      <button class="sub" data-sub="donnes">Revoir une donne</button>
+      <button class="sub" data-sub="avancement">Avancement</button>
+      <label class="humans-only"><input type="checkbox" id="humans-only"> Seulement les parties avec des humains</label>
+    </nav>
+    <div id="labo-content" class="labo-content"></div>
+  </section>
+
   <div id="overlay" class="overlay hidden"><div id="overlay-box" class="overlay-box"></div></div>
   <div id="sheet" class="overlay hidden"><div id="sheet-box" class="overlay-box"></div></div>
   <div id="help" class="overlay hidden"><div class="overlay-box help-box">
@@ -91,5 +104,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/labo.js"></script>
 </body>
 </html>

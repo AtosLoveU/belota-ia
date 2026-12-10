@@ -30,6 +30,7 @@ let wantSetup = false;
 let watching = false;
 let triedRejoin = false;
 let overlayHiddenFor = null;
+let currentView = "jouer";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -159,10 +160,16 @@ function roundScore(deal) {
 // ------------------------------------------------------------------ écrans
 
 function show(id) {
-  for (const s of ["setup", "lobby", "game"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["setup", "lobby", "game", "labo"]) $(s).classList.toggle("hidden", s !== id);
 }
 
 function render() {
+  if (currentView === "labo") {
+    show("labo");
+    $("overlay").classList.add("hidden");
+    $("btn-sheet").classList.add("hidden");
+    return;
+  }
   if (!lobby) return;
   const table = lobby.table;
   const seated = has(lobby.you);
@@ -540,9 +547,21 @@ function renderSheet() {
 
 // ------------------------------------------------------------------ boutons fixes
 
+for (const tab of document.querySelectorAll(".tab")) {
+  tab.onclick = () => {
+    currentView = tab.dataset.view;
+    for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t === tab);
+    if (currentView === "labo" && window.labo) window.labo.open();
+    render();
+  };
+}
 $("btn-create").onclick = createTable;
 $("btn-cancel").onclick = () => { wantSetup = false; render(); };
-$("btn-new").onclick = () => { wantSetup = true; setupBuilt = false; render(); };
+$("btn-new").onclick = () => {
+  currentView = "jouer";
+  for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t.dataset.view === "jouer");
+  wantSetup = true; setupBuilt = false; render();
+};
 $("btn-watch").onclick = () => { watching = true; send({ type: "join", seat: null }); render(); };
 $("btn-sheet").onclick = renderSheet;
 $("btn-help").onclick = () => $("help").classList.remove("hidden");

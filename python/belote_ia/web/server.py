@@ -12,11 +12,15 @@ import asyncio
 import contextlib
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+import random
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .. import stats
 from ..agents import BOTS
+from ..evaluation import duel
 from ..heuristic import PROFILES
 from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
@@ -25,6 +29,50 @@ STATIC = Path(__file__).parent / "static"
 
 #: Délai entre deux coups de bots, en secondes, selon la vitesse choisie.
 SPEEDS = {"lent": 1.2, "normal": 0.7, "rapide": 0.25, "instantane": 0.0}
+
+
+#: Avancement du projet, affiché dans le Laboratoire.
+ROADMAP = [
+    ("0", "Moteur de règles (Rust) + tests", "termine"),
+    ("0b", "Pont Python ↔ Rust", "termine"),
+    ("2a", "Interface web pour jouer", "termine"),
+    ("1", "Bot à règles, faux humains, enregistrement des parties", "termine"),
+    ("2b", "Laboratoire : statistiques, duels, relecture des donnes", "termine"),
+    ("3", "Arène : classement Elo des bots", "a_venir"),
+    ("4", "Bot PIMC (recherche par échantillonnage)", "a_venir"),
+    ("5", "Apprentissage par renforcement (self-play)", "a_venir"),
+    ("6", "IA hybride (niveau 5)", "a_venir"),
+]
+
+
+class DuelRunner:
+    """Lance un duel à la fois, en arrière-plan, et retient son avancement."""
+
+    def __init__(self, recorder: GameRecorder) -> None:
+        self.recorder = recorder
+        self.running: dict | None = None
+
+    async def start(self, bot_a: str, bot_b: str, n: int) -> None:
+        if self.running is not None:
+            raise ValueError("un duel est déjà en cours")
+        if bot_a not in BOTS or bot_b not in BOTS:
+            raise ValueError("bot inconnu")
+        if not 10 <= n <= 20_000:
+            raise ValueError("nombre de donnes entre 10 et 20 000")
+        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n}
+
+        def progress(done: int, total: int) -> None:
+            if self.running is not None:
+                self.running["done"] = done
+
+        def work() -> None:
+            try:
+                result = duel(bot_a, bot_b, n, seed=random.getrandbits(32), progress=progress)
+                self.recorder.record_duel(result)
+            finally:
+                self.running = None
+
+        asyncio.get_running_loop().run_in_executor(None, work)
 
 
 class Room:
@@ -171,6 +219,52 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    # ---------------------------------------------------------------- Laboratoire
+
+    def db_path() -> Path:
+        if room.recorder is None:
+            raise HTTPException(404, "Les parties ne sont pas enregistrées (serveur lancé avec --no-record).")
+        return room.recorder.path
+
+    runner = DuelRunner(room.recorder) if room.recorder is not None else None
+
+    @app.get("/api/labo/summary")
+    async def labo_summary(humains: int = 0) -> dict:
+        return stats.summary(db_path(), bool(humains))
+
+    @app.get("/api/labo/players")
+    async def labo_players(humains: int = 0) -> list:
+        return stats.players(db_path(), bool(humains))
+
+    @app.get("/api/labo/deals")
+    async def labo_deals(humains: int = 0, limit: int = 50) -> list:
+        return stats.recent_deals(db_path(), min(limit, 500), bool(humains))
+
+    @app.get("/api/labo/deal/{deal_id}")
+    async def labo_deal(deal_id: int) -> dict:
+        try:
+            return stats.deal_review(db_path(), deal_id)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.get("/api/labo/duels")
+    async def labo_duels() -> dict:
+        db_path()
+        return {"running": runner.running, "history": room.recorder.duels(), "bots": {k: v[0] for k, v in BOTS.items()}}
+
+    @app.post("/api/labo/duels")
+    async def labo_duel_start(body: dict) -> dict:
+        db_path()
+        try:
+            await runner.start(str(body.get("a")), str(body.get("b")), int(body.get("n", 500)))
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.get("/api/labo/roadmap")
+    async def labo_roadmap() -> list:
+        return [{"phase": p, "title": t, "status": s} for p, t, s in ROADMAP]
 
     @app.websocket("/ws")
     async def websocket(ws: WebSocket) -> None:

@@ -89,3 +89,55 @@ def test_serveur_websocket():
                     played += 1
             assert played > 0
             assert msg["waiting_next"] and msg["outcome"] is not None
+
+
+def test_laboratoire(tmp_path):
+    import time
+
+    from belote_ia.records import GameRecorder
+
+    db = tmp_path / "labo.db"
+    rec = GameRecorder(db)
+    seats = [SeatConfig(kind=HUMAN, name="Loris"), SeatConfig(kind=BOT, bot="regles"),
+             SeatConfig(kind=BOT, bot="moyen"), SeatConfig(kind=BOT, bot="regles")]
+    t = TableSession(seats, target_score=300, seed=2, recorder=rec)
+    while not t.match.is_over():
+        if t.bot_to_play():
+            t.play_bot_move()
+        elif t.human_to_play() == 0:
+            t.human_action(0, t.deal.legal_actions()[0])
+        else:
+            t.next_deal()
+    rec.close()
+
+    app = create_app(db)
+    with TestClient(app) as client:
+        s = client.get("/api/labo/summary").json()
+        assert s["matches"] == 1 and s["deals"] == t.match.deals_played
+        assert sum(o["count"] for o in s["outcomes"]) == s["deals"]
+        players = client.get("/api/labo/players?humains=1").json()
+        names = {p["name"] for p in players}
+        assert "Loris" in names and "Bot Règles" in names
+        deals = client.get("/api/labo/deals").json()
+        assert len(deals) == s["deals"]
+        played = next(d for d in deals if d["kind"] != "redistribution")
+        review = client.get(f"/api/labo/deal/{played['id']}").json()
+        assert len(review["tricks"]) == 8
+        assert len([x for x in review["steps"] if x["action"] < 32]) == 32
+        assert client.get("/api/labo/deal/999999").status_code == 404
+        assert client.get("/api/labo/roadmap").status_code == 200
+        # Duel en arrière-plan
+        assert client.post("/api/labo/duels", json={"a": "regles", "b": "aleatoire", "n": 20}).status_code == 200
+        for _ in range(100):
+            d = client.get("/api/labo/duels").json()
+            if d["running"] is None and d["history"]:
+                break
+            time.sleep(0.1)
+        assert d["history"][0]["bot_a"] == "regles"
+        assert client.post("/api/labo/duels", json={"a": "inconnu", "b": "regles", "n": 20}).status_code == 400
+
+
+def test_laboratoire_sans_enregistrement():
+    app = create_app(None)
+    with TestClient(app) as client:
+        assert client.get("/api/labo/summary").status_code == 404

@@ -13,7 +13,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 0b | Pont Python ↔ Rust | ✅ terminé |
 | 2a | Page web locale pour jouer (humains et bots) | ✅ terminé |
 | 1 | Bot à règles + profils de « faux humains » + enregistrement des parties | ✅ terminé |
-| 2b | Onglet Laboratoire (statistiques) | à venir |
+| 2b | Onglet Laboratoire : statistiques, duels, relecture des donnes | ✅ terminé |
 | 3 | Arène d'évaluation (donnes dupliquées, Elo) | à venir |
 | 4 | Bot PIMC (recherche par échantillonnage) | à venir |
 | 5 | Apprentissage par renforcement (self-play) | à venir |
@@ -83,7 +83,8 @@ affichée au démarrage. Chaque place peut être un humain ou un bot ; le score 
 à la création de la partie.
 
 Les parties jouées sont enregistrées dans `data/belota.db` (option `--no-record` pour ne pas
-enregistrer).
+enregistrer). L'onglet **Laboratoire** affiche les statistiques, lance des duels entre bots et
+permet de revoir chaque donne avec l'avis du bot « Règles ».
 
 ### Comparer deux bots
 

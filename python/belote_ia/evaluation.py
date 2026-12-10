@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ._moteur import Deal, Rules
@@ -41,7 +42,15 @@ class DuelResult:
         )
 
 
-def duel(bot_a: str, bot_b: str, n_deals: int = 500, seed: int = 0, rules: Rules | None = None) -> DuelResult:
+def duel(
+    bot_a: str,
+    bot_b: str,
+    n_deals: int = 500,
+    seed: int = 0,
+    rules: Rules | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> DuelResult:
+    """progress(fait, total) est appelé régulièrement (pour afficher l'avancement)."""
     rules = rules or Rules()
     rng = random.Random(seed)
     agents_a = [make_bot(bot_a, rng.getrandbits(32)) for _ in range(2)]
@@ -66,6 +75,8 @@ def duel(bot_a: str, bot_b: str, n_deals: int = 500, seed: int = 0, rules: Rules
                 takes[side] += 1
                 made[side] += o["contract_made"]
         diffs.append(diff / 2)
+        if progress is not None and (i + 1) % 10 == 0:
+            progress(i + 1, n_deals)
     n = len(diffs)
     mean = sum(diffs) / n
     var = sum((x - mean) ** 2 for x in diffs) / max(1, n - 1)

@@ -11,7 +11,7 @@ Les mots techniques sont expliqués dans [GLOSSAIRE.md](GLOSSAIRE.md). Les règl
 Le projet est découpé en couches. Chaque couche ne dépend que de celles du dessous :
 
 ```
-  Interface web (jouer, Laboratoire)          ← phase 2a ✅ (jouer) · 2b (Laboratoire)
+  Interface web (jouer, Laboratoire)          ← phases 2a ✅ et 2b ✅
   Arène d'évaluation (matchs, Elo)            ← phase 3
   Bots : règles ✅, faux humains ✅, PIMC, IA ← phases 1, 4, 5, 6
   Pont Python ↔ Rust                          ← phase 0b ✅
@@ -369,6 +369,39 @@ futurs réglages des faux humains.
 - Les bots Python jouent environ 500 donnes par seconde, assez pour jouer et évaluer. Si
   l'entraînement des phases 4 et 5 en demande plus, le bot à règles sera porté en Rust.
 
+---
+
+## Phase 2b : l'onglet Laboratoire
+
+Code : `python/belote_ia/stats.py` (calculs), les adresses `/api/labo/...` de `web/server.py`, et
+`web/static/labo.js` (affichage).
+
+Le Laboratoire lit la base `data/belota.db`. Une case permet de ne regarder que les parties où
+jouaient des humains. Il comporte cinq pages :
+
+| Page | Contenu |
+|---|---|
+| Résumé | Nombre de parties et de donnes, prises au 1er et au 2e tour, victoires par équipe, répartition des résultats (réussi, dedans, litige, capot, redistribution) |
+| Joueurs | Pour chaque humain (par son nom) et chaque type de bot : donnes jouées, taux de prise, taux de réussite quand il prend, dedans, capots, points moyens de son équipe par donne |
+| Duels entre bots | Lancer un duel en donnes dupliquées (il tourne en arrière-plan avec une barre de progression), historique des duels avec la conclusion : « A est meilleur », « B est meilleur » ou « pas de différence nette » |
+| Revoir une donne | Les 100 dernières donnes ; pour chacune, les 4 mains, la prise, les annonces et les 8 plis. Pour chaque décision, si elle diffère de ce qu'aurait choisi le bot « Règles », sa préférence et l'écart de note |
+| Avancement | Les phases du projet et leur état |
+
+### Comment ça marche
+
+- La page demande les données au serveur par des adresses web classiques (une **API**) :
+  `/api/labo/summary`, `/api/labo/players`, `/api/labo/deals`, `/api/labo/deal/<n°>`,
+  `/api/labo/duels`, `/api/labo/roadmap`. Le serveur répond en JSON (du texte structuré).
+- Les statistiques sont recalculées à chaque affichage à partir de la base : rien à mettre à jour
+  à la main.
+- **Relecture d'une donne** : le serveur rejoue la donne à partir du paquet et de la liste des
+  actions. À chaque décision, il demande au bot « Règles » quelle note il donnerait à chaque
+  action possible. C'est une aide à l'analyse, pour les humains comme pour régler les faux
+  humains. Le bot n'étant pas parfait, un écart n'est pas forcément une erreur.
+- **Duels** : un seul à la fois, lancé dans un fil d'exécution séparé (le jeu reste fluide).
+  Le résultat est enregistré dans une troisième table de la base, `duels`.
+
 ### Prochaine étape
 
-L'**onglet Laboratoire** (phase 2b) : statistiques des parties enregistrées et duels entre bots.
+L'**arène** (phase 3) : un classement Elo de tous les bots, calculé à partir de nombreux duels,
+pour suivre la progression des IA des phases suivantes.

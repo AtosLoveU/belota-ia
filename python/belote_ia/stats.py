@@ -1,0 +1,199 @@
+"""Statistiques sur les parties enregistrées (pour l'onglet Laboratoire).
+
+Toutes les fonctions lisent la base SQLite `data/belota.db` (voir records.py) et renvoient des
+dictionnaires simples, prêts à être envoyés au navigateur.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import defaultdict
+from pathlib import Path
+
+from .agents import BOTS
+from .heuristic import HeuristicAgent
+from .records import replay, rules_from_dict
+
+OUTCOME_ORDER = ["reussi", "dedans", "litige", "capot", "redistribution"]
+
+
+def _connect(db_path: str | Path) -> sqlite3.Connection:
+    db = sqlite3.connect(db_path)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def player_label(seat: dict) -> str:
+    """Identifiant d'un joueur pour les statistiques : « bot:regles » ou « humain:Loris »."""
+    if seat.get("kind") == "humain":
+        return f"humain:{seat.get('name') or '?'}"
+    return f"bot:{seat.get('bot')}"
+
+
+def display_name(label: str) -> str:
+    kind, _, rest = label.partition(":")
+    if kind == "bot":
+        return f"Bot {BOTS[rest][0]}" if rest in BOTS else f"Bot {rest}"
+    return rest
+
+
+def summary(db_path: str | Path, humans_only: bool = False) -> dict:
+    """Vue d'ensemble : nombre de parties et de donnes, répartition des résultats."""
+    db = _connect(db_path)
+    where = "WHERE m.has_humans = 1" if humans_only else ""
+    matches = db.execute(f"SELECT COUNT(*) n, SUM(finished_at IS NOT NULL) f FROM matches m {where}").fetchone()
+    rows = db.execute(
+        f"""SELECT d.kind, d.history_json FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
+    ).fetchall()
+    outcomes = {k: 0 for k in OUTCOME_ORDER}
+    takes_round = [0, 0]
+    for r in rows:
+        outcomes[r["kind"]] = outcomes.get(r["kind"], 0) + 1
+        for _seat, action in json.loads(r["history_json"]):
+            if action == 33:
+                takes_round[0] += 1
+                break
+            if 34 <= action <= 37:
+                takes_round[1] += 1
+                break
+    wins = db.execute(
+        f"SELECT winner, COUNT(*) n FROM matches m {where} {'AND' if where else 'WHERE'} winner IS NOT NULL GROUP BY winner"
+    ).fetchall()
+    db.close()
+    return {
+        "matches": matches["n"] or 0,
+        "finished": matches["f"] or 0,
+        "deals": len(rows),
+        "outcomes": [{"kind": k, "count": outcomes[k]} for k in OUTCOME_ORDER],
+        "takes_round": takes_round,
+        "wins": {str(w["winner"]): w["n"] for w in wins},
+    }
+
+
+def players(db_path: str | Path, humans_only: bool = False) -> list[dict]:
+    """Statistiques par joueur (chaque bot et chaque humain, identifié par son nom)."""
+    db = _connect(db_path)
+    where = "WHERE m.has_humans = 1" if humans_only else ""
+    rows = db.execute(
+        f"""SELECT d.kind, d.taker, d.points_a, d.points_b, d.outcome_json, m.seats_json
+            FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
+    ).fetchall()
+    db.close()
+    acc: dict[str, dict] = defaultdict(lambda: {"deals": 0, "takes": 0, "made": 0, "dedans": 0, "capots": 0, "team_points": 0})
+    for r in rows:
+        if r["kind"] == "redistribution":
+            continue
+        seats = json.loads(r["seats_json"])
+        outcome = json.loads(r["outcome_json"])
+        points = [r["points_a"], r["points_b"]]
+        for seat, cfg in enumerate(seats):
+            a = acc[player_label(cfg)]
+            a["deals"] += 1
+            a["team_points"] += points[seat % 2]
+            if r["taker"] == seat:
+                a["takes"] += 1
+                if outcome["contract_made"]:
+                    a["made"] += 1
+                if outcome["kind"] == "dedans":
+                    a["dedans"] += 1
+            if outcome["kind"] == "capot" and outcome["capot_team"] == seat % 2:
+                a["capots"] += 1
+    out = []
+    for label, a in acc.items():
+        n = a["deals"]
+        out.append(
+            {
+                "label": label,
+                "name": display_name(label),
+                "human": label.startswith("humain:"),
+                "deals": n,
+                "take_rate": a["takes"] / n if n else 0.0,
+                "made_rate": a["made"] / a["takes"] if a["takes"] else None,
+                "dedans": a["dedans"],
+                "capots": a["capots"],
+                "avg_team_points": a["team_points"] / n if n else 0.0,
+            }
+        )
+    out.sort(key=lambda x: (-x["human"], -x["deals"]))
+    return out
+
+
+def recent_deals(db_path: str | Path, limit: int = 50, humans_only: bool = False) -> list[dict]:
+    db = _connect(db_path)
+    where = "WHERE m.has_humans = 1" if humans_only else ""
+    rows = db.execute(
+        f"""SELECT d.id, d.played_at, d.number, d.kind, d.taker, d.trump, d.points_a, d.points_b,
+                   m.id match_id, m.seats_json
+            FROM deals d JOIN matches m ON m.id = d.match_id {where}
+            ORDER BY d.id DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    db.close()
+    return [
+        {
+            "id": r["id"],
+            "played_at": r["played_at"],
+            "match_id": r["match_id"],
+            "number": r["number"],
+            "kind": r["kind"],
+            "taker": r["taker"],
+            "trump": r["trump"],
+            "points": [r["points_a"], r["points_b"]],
+            "names": [s.get("name") for s in json.loads(r["seats_json"])],
+        }
+        for r in rows
+    ]
+
+
+def deal_review(db_path: str | Path, deal_id: int) -> dict:
+    """Rejoue une donne enregistrée, décision par décision, avec l'avis du bot « Règles ».
+
+    Pour chaque décision, on indique l'action jouée et, si elle diffère, celle que le bot
+    « Règles » aurait choisie avec l'écart de note. C'est une aide à l'analyse : le bot n'est
+    pas parfait, un écart ne veut pas forcément dire une erreur.
+    """
+    db = _connect(db_path)
+    r = db.execute(
+        """SELECT d.*, m.seats_json, m.rules_json FROM deals d LEFT JOIN matches m ON m.id = d.match_id
+           WHERE d.id = ?""",
+        (deal_id,),
+    ).fetchone()
+    db.close()
+    if r is None:
+        raise ValueError(f"donne {deal_id} introuvable")
+    deck = json.loads(r["deck_json"])
+    history = json.loads(r["history_json"])
+    rules = rules_from_dict(json.loads(r["rules_json"])) if r["rules_json"] else None
+    seats = json.loads(r["seats_json"]) if r["seats_json"] else [{"name": f"Place {i + 1}"} for i in range(4)]
+
+    from ._moteur import Deal
+
+    adviser = HeuristicAgent("regles")
+    deal = Deal.from_deck(deck, r["dealer"], rules)
+    steps = []
+    for seat, action in history:
+        obs = deal.observation(seat)
+        step = {"seat": seat, "action": action, "phase": obs["phase"], "advice": None}
+        if len(obs["legal_actions"]) > 1:
+            scores = adviser.score_actions(obs)
+            best = max(scores, key=scores.get)
+            if best != action:
+                step["advice"] = {"best": best, "gap": round(scores[best] - scores[action], 1)}
+        steps.append(step)
+        deal.apply(action)
+    final = replay(deck, r["dealer"], history, rules)
+    return {
+        "id": deal_id,
+        "names": [s.get("name") for s in seats],
+        "kinds": [s.get("kind") for s in seats],
+        "dealer": r["dealer"],
+        "turned": deck[20],
+        "taker": final.taker,
+        "trump": final.trump,
+        "starting_hands": final.starting_hands(),
+        "tricks": final.observation(0)["tricks"],
+        "revealed": final.observation(0)["revealed"],
+        "steps": steps,
+        "outcome": final.outcome(),
+    }

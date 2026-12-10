@@ -47,6 +47,11 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **localhost** : « ce PC-ci ». `http://localhost:8000` = le serveur qui tourne sur votre machine.
 - **Adresse IP locale** : l'adresse de votre PC sur votre réseau Wi-Fi (ex. 192.168.1.20), que
   les autres appareils du même réseau utilisent pour le joindre.
+- **API** : un ensemble d'adresses qu'un programme (ici la page web) appelle pour obtenir des
+  données ou déclencher une action, sans passer par une page à afficher.
+- **JSON** : format de texte structuré pour échanger des données (listes, dictionnaires, nombres).
+- **Fil d'exécution (thread)** : une tâche qui tourne en parallèle du reste du programme ; ici,
+  un duel long sans bloquer le jeu.
 - **Port** : le numéro qui distingue les programmes à l'écoute sur une même machine (ici 8000).
 
 ## Structures du moteur

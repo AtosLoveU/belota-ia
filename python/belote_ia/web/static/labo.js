@@ -1,0 +1,230 @@
+// Onglet Laboratoire : statistiques des parties enregistrées, duels entre bots,
+// relecture des donnes avec l'avis du bot « Règles », avancement du projet.
+// Utilise les fonctions communes définies dans app.js (cardHtml, SUITS, esc…).
+
+"use strict";
+
+(function () {
+  const OUTCOME_LABELS = {
+    reussi: "Contrat réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution",
+  };
+  let sub = "resume";
+  let pollTimer = null;
+  let bots = {};
+
+  const pct = (x) => (x === null || x === undefined ? "—" : `${Math.round(100 * x)} %`);
+  const num = (x, d = 1) => Number(x).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const humansOnly = () => ($("humans-only").checked ? 1 : 0);
+  const content = () => $("labo-content");
+  const date = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+  async function api(path, options) {
+    const r = await fetch(path, options);
+    if (!r.ok) {
+      let msg = r.statusText;
+      try { msg = (await r.json()).detail || msg; } catch (e) { /* réponse non JSON */ }
+      throw new Error(msg);
+    }
+    return r.json();
+  }
+
+  async function show(name) {
+    sub = name;
+    for (const b of document.querySelectorAll(".labo-nav .sub")) b.classList.toggle("active", b.dataset.sub === name);
+    clearTimeout(pollTimer);
+    try {
+      if (name === "resume") await renderSummary();
+      else if (name === "joueurs") await renderPlayers();
+      else if (name === "duels") await renderDuels();
+      else if (name === "donnes") await renderDeals();
+      else if (name === "avancement") await renderRoadmap();
+    } catch (e) {
+      content().innerHTML = `<p class="hint">${esc(e.message)}</p>`;
+    }
+  }
+
+  // ---------------------------------------------------------------- résumé
+
+  async function renderSummary() {
+    const s = await api(`/api/labo/summary?humains=${humansOnly()}`);
+    const played = s.deals - (s.outcomes.find((o) => o.kind === "redistribution") || { count: 0 }).count;
+    const max = Math.max(1, ...s.outcomes.map((o) => o.count));
+    const winsA = s.wins["0"] || 0, winsB = s.wins["1"] || 0;
+    content().innerHTML = `
+      <h2>Vue d'ensemble</h2>
+      <div class="tiles">
+        <div class="tile"><div class="v">${s.matches}</div><div class="l">parties commencées (${s.finished} terminées)</div></div>
+        <div class="tile"><div class="v">${s.deals}</div><div class="l">donnes enregistrées</div></div>
+        <div class="tile"><div class="v">${s.takes_round[0]}</div><div class="l">prises au 1er tour</div></div>
+        <div class="tile"><div class="v">${s.takes_round[1]}</div><div class="l">prises au 2e tour</div></div>
+        <div class="tile"><div class="v">${winsA} – ${winsB}</div><div class="l">parties gagnées par l'équipe A – B</div></div>
+      </div>
+      <h2>Résultat des donnes</h2>
+      <p class="explain">Sur ${played} donnes jouées (hors redistributions) : part des contrats réussis, des dedans, litiges et capots.</p>
+      <div class="bars">${s.outcomes.map((o) => `
+        <div class="bar-row" title="${OUTCOME_LABELS[o.kind]} : ${o.count} donnes">
+          <span>${OUTCOME_LABELS[o.kind]}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${(100 * o.count) / max}%"></div></div>
+          <span class="val">${o.count}${o.kind !== "redistribution" && played ? ` · ${Math.round((100 * o.count) / played)} %` : ""}</span>
+        </div>`).join("")}
+      </div>`;
+  }
+
+  // ---------------------------------------------------------------- joueurs
+
+  async function renderPlayers() {
+    const rows = await api(`/api/labo/players?humains=${humansOnly()}`);
+    content().innerHTML = `
+      <h2>Statistiques par joueur</h2>
+      <p class="explain">Chaque humain (par son nom) et chaque type de bot. « Points de l'équipe » = points marqués en moyenne
+        par son équipe sur une donne. Comparer des joueurs n'a de sens qu'avec assez de donnes (quelques centaines).</p>
+      ${rows.length ? `<table class="data">
+        <tr><th>Joueur</th><th>Donnes</th><th>Prend</th><th>Contrats réussis quand il prend</th><th>Dedans</th>
+          <th>Capots (équipe)</th><th>Points de l'équipe par donne</th></tr>
+        ${rows.map((r) => `<tr class="${r.human ? "human" : ""}">
+          <td>${esc(r.name)}</td><td>${r.deals}</td><td>${pct(r.take_rate)}</td><td>${pct(r.made_rate)}</td>
+          <td>${r.dedans}</td><td>${r.capots}</td><td>${num(r.avg_team_points)}</td></tr>`).join("")}
+      </table>` : `<p class="hint">Aucune donne enregistrée pour l'instant : jouez une partie !</p>`}`;
+  }
+
+  // ---------------------------------------------------------------- duels
+
+  async function renderDuels() {
+    const d = await api("/api/labo/duels");
+    bots = d.bots;
+    const options = (sel) => Object.entries(bots).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(v)}</option>`).join("");
+    const prevA = $("duel-a") ? $("duel-a").value : "regles";
+    const prevB = $("duel-b") ? $("duel-b").value : "moyen";
+    const prevN = $("duel-n") ? $("duel-n").value : "1000";
+    const verdict = (x) => {
+      if (x.mean_diff - x.margin > 0) return `<span class="verdict-good">${esc(bots[x.bot_a] || x.bot_a)} est meilleur</span>`;
+      if (x.mean_diff + x.margin < 0) return `<span class="verdict-bad">${esc(bots[x.bot_b] || x.bot_b)} est meilleur</span>`;
+      return `<span class="muted">pas de différence nette</span>`;
+    };
+    const run = d.running;
+    content().innerHTML = `
+      <h2>Duels en donnes dupliquées</h2>
+      <p class="explain">Chaque donne est jouée deux fois avec le même paquet, en échangeant les équipes : la chance des cartes
+        s'annule. Le résultat est l'écart moyen de points par donne (A moins B), avec sa marge d'erreur à 95 %.
+        Si la marge contient 0, on ne peut pas départager les deux bots : il faut plus de donnes.</p>
+      <div class="duel-form">
+        Bot A <select id="duel-a">${options(prevA)}</select>
+        contre bot B <select id="duel-b">${options(prevB)}</select>
+        sur <input id="duel-n" type="number" min="10" max="20000" step="100" value="${esc(prevN)}"> donnes
+        <button class="primary" id="duel-go" ${run ? "disabled" : ""}>Lancer le duel</button>
+      </div>
+      ${run ? `<div class="duel-progress">Duel en cours : ${esc(bots[run.bot_a])} contre ${esc(bots[run.bot_b])} ·
+        ${run.done} / ${run.total} donnes
+        <div class="track"><div class="fill" style="width:${(100 * run.done) / run.total}%"></div></div></div>` : ""}
+      <h2>Historique</h2>
+      ${d.history.length ? `<table class="data">
+        <tr><th>Date</th><th class="l">Bot A</th><th class="l">Bot B</th><th>Donnes</th><th>A − B par donne</th>
+          <th class="l">Conclusion</th><th>Prise A / B</th><th>Réussite A / B</th></tr>
+        ${d.history.map((x) => `<tr>
+          <td>${date(x.created_at)}</td><td class="l">${esc(bots[x.bot_a] || x.bot_a)}</td><td class="l">${esc(bots[x.bot_b] || x.bot_b)}</td>
+          <td>${x.deals}</td><td>${x.mean_diff >= 0 ? "+" : ""}${num(x.mean_diff)} ± ${num(x.margin)}</td>
+          <td class="l">${verdict(x)}</td><td>${pct(x.take_a)} / ${pct(x.take_b)}</td><td>${pct(x.made_a)} / ${pct(x.made_b)}</td></tr>`).join("")}
+      </table>` : `<p class="hint">Aucun duel pour l'instant.</p>`}`;
+    $("duel-go").onclick = async () => {
+      try {
+        await api("/api/labo/duels", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ a: $("duel-a").value, b: $("duel-b").value, n: parseInt($("duel-n").value, 10) }),
+        });
+        renderDuels();
+      } catch (e) { toast(e.message); }
+    };
+    if (run) pollTimer = setTimeout(() => { if (sub === "duels" && currentView === "labo") renderDuels(); }, 1000);
+  }
+
+  // ---------------------------------------------------------------- relecture des donnes
+
+  async function renderDeals() {
+    const rows = await api(`/api/labo/deals?humains=${humansOnly()}&limit=100`);
+    content().innerHTML = `
+      <h2>Revoir une donne</h2>
+      <p class="explain">Les 100 dernières donnes enregistrées. Cliquez sur une donne pour la revoir pli par pli, avec toutes les mains
+        et l'avis du bot « Règles » sur chaque décision.</p>
+      ${rows.length ? `<table class="data">
+        <tr><th>N°</th><th class="l">Date</th><th class="l">Joueurs (A : places 1 et 3 · B : places 2 et 4)</th>
+          <th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th></tr>
+        ${rows.map((r) => `<tr class="click" data-id="${r.id}">
+          <td>${r.id}</td><td class="l">${date(r.played_at)}</td><td class="l">${r.names.map(esc).join(", ")}</td>
+          <td class="l">${r.taker === null ? "—" : esc(r.names[r.taker]) + " " + SUITS[r.trump]}</td>
+          <td class="l">${OUTCOME_LABELS[r.kind]}</td><td>${r.points[0]}</td><td>${r.points[1]}</td></tr>`).join("")}
+      </table>` : `<p class="hint">Aucune donne enregistrée pour l'instant.</p>`}`;
+    for (const tr of content().querySelectorAll("tr.click")) tr.onclick = () => renderReview(+tr.dataset.id);
+  }
+
+  async function renderReview(id) {
+    const r = await api(`/api/labo/deal/${id}`);
+    const names = r.names;
+    const trump = r.trump;
+    const teamCls = (s) => (teamOf(s) ? "team-b-text" : "team-a-text");
+    const actionText = (a) => (a < 32 ? `${RANKS[rankOf(a)]}${SUITS[suitOf(a)]}` : actionLabel(a) || (a === DECL_YES ? "annonce" : "n'annonce pas"));
+    const bidSteps = r.steps.filter((s) => s.phase === "prise1" || s.phase === "prise2");
+    const declSteps = r.steps.filter((s) => s.action === DECL_YES || s.action === DECL_NO);
+    const plays = r.steps.filter((s) => s.phase === "jeu" && s.action < 32);
+    const o = r.outcome;
+
+    let html = `<button class="ghost" id="review-back">← Retour à la liste</button>
+      <h2>Donne n° ${r.id}</h2>
+      <div class="review-head">
+        <span>Donneur : <b class="${teamCls(r.dealer)}">${esc(names[r.dealer])}</b></span>
+        <span>Carte retournée : ${cardHtml(r.turned, null, "", true).replace('class="card', 'style="display:inline-block;vertical-align:middle" class="card')}</span>
+        ${r.taker !== null ? `<span>Preneur : <b class="${teamCls(r.taker)}">${esc(names[r.taker])}</b> à ${SUITS[trump]} ${SUIT_NAMES[trump]}</span>` : ""}
+        <span>Résultat : <b>${OUTCOME_LABELS[o.kind]}</b> · A ${o.points[0]} – B ${o.points[1]}</span>
+      </div>
+      <h2>Prise et annonces</h2>
+      <div class="bids-review">${bidSteps.map((s) => `<div><b class="${teamCls(s.seat)}">${esc(names[s.seat])}</b> ${actionText(s.action)}
+        ${s.advice ? `<span class="advice"> · Règles aurait choisi : ${actionText(s.advice.best)} (écart ${num(s.advice.gap)})</span>` : ""}</div>`).join("")}
+        ${declSteps.map((s) => `<div><b class="${teamCls(s.seat)}">${esc(names[s.seat])}</b> ${actionText(s.action)}</div>`).join("")}
+      </div>`;
+
+    if (r.taker !== null) {
+      html += `<h2>Mains au début du jeu</h2><div class="hands-grid">
+        ${r.starting_hands.map((h, s) => `<b class="${teamCls(s)}">${esc(names[s])}${s === r.taker ? " (preneur)" : ""}</b>
+          <div class="cards">${sortHand(h, trump).map((c) => cardHtml(c, trump, "", true)).join("")}</div>`).join("")}
+      </div>`;
+      if (r.revealed.length) {
+        html += `<p class="explain" style="margin-top:8px">Annonces valides : ${r.revealed.map(([s, k, cards]) =>
+          `${esc(names[s])} ${esc(k)} (${cards.map((c) => RANKS[rankOf(c)] + SUITS[suitOf(c)]).join(" ")})`).join(" · ")}</p>`;
+      }
+      html += `<h2>Les plis</h2>
+        <p class="explain">Dans l'ordre de jeu. En doré : quand le choix diffère de celui du bot « Règles », sa préférence et l'écart de note
+          (en points espérés). Le bot n'est pas parfait : un écart n'est pas forcément une erreur.</p>
+        <div class="tricks-review">`;
+      r.tricks.forEach((t, i) => {
+        const pts = t.cards.reduce((sum, [, c]) => sum + cardPoints(c, trump), 0) + (i === 7 ? 10 : 0);
+        html += `<div class="trick-row"><div class="meta">Pli ${i + 1}</div>
+          ${t.cards.map(([s, c], k) => {
+            const step = plays[i * 4 + k];
+            const adv = step && step.advice && step.advice.gap >= 1
+              ? `<div class="advice">Règles : ${actionText(step.advice.best)} (${num(step.advice.gap)})</div>` : "";
+            return `<div class="play ${t.winner === s ? "win" : ""}">${cardHtml(c, trump, "", false)}
+              <span class="${teamCls(s)}">${esc(names[s])}</span>${adv}</div>`;
+          }).join("")}
+          <div class="meta">Gagné par <b class="${teamCls(t.winner)}">${esc(names[t.winner])}</b><br>${pts} points</div></div>`;
+      });
+      html += `</div>`;
+    }
+    content().innerHTML = html;
+    $("review-back").onclick = () => renderDeals();
+  }
+
+  // ---------------------------------------------------------------- avancement
+
+  async function renderRoadmap() {
+    const rows = await api("/api/labo/roadmap");
+    const label = { termine: "terminé", en_cours: "en cours", a_venir: "à venir" };
+    content().innerHTML = `<h2>Avancement du projet</h2>
+      <ul class="roadmap">${rows.map((r) => `<li><span class="ph">${esc(r.phase)}</span>${esc(r.title)}
+        <span class="chip ${r.status}">${label[r.status]}</span></li>`).join("")}</ul>`;
+  }
+
+  for (const b of document.querySelectorAll(".labo-nav .sub")) b.onclick = () => show(b.dataset.sub);
+  $("humans-only").onchange = () => show(sub);
+
+  window.labo = { open: () => show(sub) };
+})();

@@ -65,6 +65,17 @@ CREATE TABLE IF NOT EXISTS deals (
     points_b      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS deals_match ON deals(match_id);
+CREATE TABLE IF NOT EXISTS duels (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    bot_a      TEXT NOT NULL,
+    bot_b      TEXT NOT NULL,
+    deals      INTEGER NOT NULL,
+    mean_diff  REAL NOT NULL,            -- points par donne, A moins B
+    margin     REAL NOT NULL,            -- marge d'erreur à 95 %
+    take_a     REAL, take_b REAL,        -- taux de prise
+    made_a     REAL, made_b REAL         -- taux de contrats réussis
+);
 """
 
 
@@ -129,6 +140,26 @@ class GameRecorder:
             (_now(), winner, scores[0], scores[1], match_id),
         )
         self.db.commit()
+
+    def record_duel(self, result) -> int:
+        """Enregistre le résultat d'un duel (voir evaluation.duel)."""
+        cur = self.db.execute(
+            """INSERT INTO duels (created_at, bot_a, bot_b, deals, mean_diff, margin, take_a, take_b, made_a, made_b)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (_now(), result.bot_a, result.bot_b, result.deals, result.mean_diff, result.margin,
+             *result.take_rate, *result.made_rate),
+        )
+        self.db.commit()
+        return cur.lastrowid
+
+    def duels(self, limit: int = 50) -> list[dict]:
+        rows = self.db.execute(
+            """SELECT id, created_at, bot_a, bot_b, deals, mean_diff, margin, take_a, take_b, made_a, made_b
+               FROM duels ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        keys = ["id", "created_at", "bot_a", "bot_b", "deals", "mean_diff", "margin", "take_a", "take_b", "made_a", "made_b"]
+        return [dict(zip(keys, r)) for r in rows]
 
     def close(self) -> None:
         self.db.close()
