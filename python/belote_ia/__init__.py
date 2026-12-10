@@ -28,10 +28,12 @@ from ._moteur import (
     suit_name,
     suit_symbol,
 )
-from .agents import Agent, RandomAgent
+from .agents import BOTS, Agent, RandomAgent, make_bot
 from .table import play_deal, play_match
 
 __all__ = [
+    "BOTS",
+    "make_bot",
     "Agent",
     "DECLARE_NO",
     "DECLARE_YES",

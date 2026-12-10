@@ -37,6 +37,18 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Dictionnaire (Python)** : une table de correspondance clé → valeur, par exemple
   `{"trump": 1, "hand": [3, 12, 30]}`.
 
+- **Serveur web** : programme qui attend les connexions des navigateurs et leur répond.
+- **FastAPI** : bibliothèque Python pour écrire un serveur web. **uvicorn** : le programme qui le fait tourner.
+- **WebSocket** : connexion entre le navigateur et le serveur qui reste ouverte, dans laquelle les
+  deux côtés peuvent envoyer des messages à tout moment (contrairement à une page classique, où
+  le navigateur doit redemander).
+- **HTML / CSS / JavaScript** : les trois langages d'une page web : la structure, l'apparence, et
+  le comportement (réagir aux clics, afficher l'état reçu).
+- **localhost** : « ce PC-ci ». `http://localhost:8000` = le serveur qui tourne sur votre machine.
+- **Adresse IP locale** : l'adresse de votre PC sur votre réseau Wi-Fi (ex. 192.168.1.20), que
+  les autres appareils du même réseau utilisent pour le joindre.
+- **Port** : le numéro qui distingue les programmes à l'écoute sur une même machine (ici 8000).
+
 ## Structures du moteur
 
 - **Moteur de jeu** : le programme qui connaît les règles et arbitre la partie. Il ne réfléchit pas.

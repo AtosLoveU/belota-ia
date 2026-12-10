@@ -60,9 +60,19 @@ fn phase_name(p: Phase) -> &'static str {
     }
 }
 
-fn trick_dict<'py>(py: Python<'py>, t: &Trick) -> PyResult<Bound<'py, PyDict>> {
+/// Un pli en dictionnaire : place qui a entamé, cartes jouées, et gagnant si le pli est complet.
+fn trick_dict<'py>(
+    py: Python<'py>,
+    t: &Trick,
+    trump: Option<Suit>,
+) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("leader", t.leader)?;
+    let winner = match trump {
+        Some(tr) if t.is_complete() => t.winner(tr).map(|(s, _)| s),
+        _ => None,
+    };
+    d.set_item("winner", winner)?;
     let cards: Vec<(u8, u8)> = t.cards.iter().map(|&(s, c)| (s, c.id())).collect();
     d.set_item("cards", cards)?;
     Ok(d)
@@ -381,10 +391,10 @@ impl PyDeal {
         let tricks: Vec<Bound<'py, PyDict>> = o
             .tricks
             .iter()
-            .map(|t| trick_dict(py, t))
+            .map(|t| trick_dict(py, t, o.trump))
             .collect::<PyResult<_>>()?;
         d.set_item("tricks", tricks)?;
-        d.set_item("current_trick", trick_dict(py, &o.current_trick)?)?;
+        d.set_item("current_trick", trick_dict(py, &o.current_trick, o.trump)?)?;
         let announced: Vec<Vec<String>> = o
             .announced
             .iter()

@@ -37,3 +37,20 @@ class RandomAgent(Agent):
 
     def choose(self, obs: dict) -> int:
         return self.rng.choice(obs["legal_actions"])
+
+
+# ---------------------------------------------------------------------------
+# Catalogue des bots disponibles (utilisé par l'interface web).
+# Clé = identifiant technique ; valeur = (nom affiché, fonction qui crée le bot).
+# Les prochains bots (à règles, faux humains, IA) seront ajoutés ici.
+BOTS: dict[str, tuple[str, type[Agent]]] = {
+    "aleatoire": ("Aléatoire", RandomAgent),
+}
+
+
+def make_bot(kind: str, seed: int | None = None) -> Agent:
+    """Crée un bot du catalogue à partir de son identifiant."""
+    if kind not in BOTS:
+        raise ValueError(f"bot inconnu : {kind}")
+    _, cls = BOTS[kind]
+    return cls(seed) if seed is not None else cls()

@@ -11,7 +11,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 |---|---|---|
 | 0 | Moteur de règles en Rust + tests | ✅ terminé |
 | 0b | Pont Python ↔ Rust | ✅ terminé |
-| 2a | Page web locale pour jouer (humains et bots) | à venir |
+| 2a | Page web locale pour jouer (humains et bots) | ✅ terminé |
 | 1 | Bot à règles + profils de « faux humains » | à venir |
 | 2b | Onglet Laboratoire (statistiques) | à venir |
 | 3 | Arène d'évaluation (donnes dupliquées, Elo) | à venir |
@@ -32,6 +32,7 @@ belota-ia/
 ├── bindings/           # pont Python ↔ Rust (PyO3)
 ├── python/
 │   ├── belote_ia/      # paquet Python : moteur, agents, tables de jeu
+│   │   └── web/        # interface web (serveur + page)
 │   └── tests/          # tests Python (pytest)
 └── docs/
     ├── GUIDE.md        # comment chaque partie est construite, et pourquoi
@@ -64,6 +65,20 @@ Puis, à chaque modification du code Rust :
 maturin develop --release            # compile le moteur et l'installe dans l'environnement
 pytest                               # tests Python
 ```
+
+### Jouer dans le navigateur
+
+Une seule fois : `python -m pip install fastapi "uvicorn[standard]"`. Puis :
+
+```powershell
+python -m belote_ia.web
+```
+
+Ouvrir http://localhost:8000. Les amis sur le même Wi-Fi utilisent l'adresse « réseau local »
+affichée au démarrage. Chaque place peut être un humain ou un bot ; le score visé se règle
+à la création de la partie.
+
+### Utiliser le moteur depuis Python
 
 Exemple :
 

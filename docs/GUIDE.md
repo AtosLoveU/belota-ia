@@ -11,7 +11,7 @@ Les mots techniques sont expliqués dans [GLOSSAIRE.md](GLOSSAIRE.md). Les règl
 Le projet est découpé en couches. Chaque couche ne dépend que de celles du dessous :
 
 ```
-  Interface web (jouer, Laboratoire)          ← phase 2
+  Interface web (jouer, Laboratoire)          ← phase 2a ✅ (jouer) · 2b (Laboratoire)
   Arène d'évaluation (matchs, Elo)            ← phase 3
   Bots : règles, faux humains, PIMC, IA       ← phases 1, 4, 5, 6
   Pont Python ↔ Rust                          ← phase 0b ✅
@@ -197,7 +197,62 @@ mais les recherches intensives (PIMC, phase 4) seront écrites en Rust.
 prise, observation (qui ne montre que sa propre main), copie indépendante, mains imposées,
 200 donnes et des parties complètes au hasard, reproductibilité avec une graine.
 
+---
+
+## Phase 2a : la page web pour jouer
+
+Code : `python/belote_ia/web/`. Lancer avec `python -m belote_ia.web`, puis ouvrir
+http://localhost:8000.
+
+### Les morceaux
+
+| Fichier | Rôle |
+|---|---|
+| `session.py` | La table : la partie, les places (humain ou bot), ce que voit chaque place. Aucun code web. |
+| `server.py` | Le serveur : sert la page et relie les navigateurs à la table par WebSocket. |
+| `__main__.py` | Le lancement (`python -m belote_ia.web`), avec l'adresse à donner aux amis. |
+| `static/index.html`, `style.css`, `app.js` | La page affichée dans le navigateur. |
+
+### Comment les informations circulent
+
+1. Le navigateur ouvre une **WebSocket** vers le serveur : une connexion qui reste ouverte dans
+   les deux sens.
+2. À chaque changement (un coup joué, une donne terminée), le serveur envoie à **chaque**
+   navigateur l'état vu depuis **sa** place : sa main, les informations publiques, ses actions
+   possibles. Un joueur ne reçoit jamais les cartes des autres (sauf un spectateur d'une partie
+   entre bots uniquement, pour pouvoir observer les bots).
+3. Quand un humain clique (prendre, annoncer, jouer une carte), le navigateur envoie le numéro de
+   l'action. Le serveur vérifie que c'est bien son tour et que l'action est permise, sinon il
+   refuse.
+4. Quand c'est à un bot de jouer, le serveur le fait jouer après un petit délai (réglable :
+   lent, normal, rapide, instantané), avec une pause après chaque pli pour qu'on ait le temps de
+   le voir.
+
+`session.py` est séparé du serveur pour pouvoir tester toute la logique de la table sans
+navigateur (`python/tests/test_web.py`).
+
+### Ce qu'on peut faire
+
+- Créer une partie : pour chaque place, humain ou bot (et son type), un nom ; le score à
+  atteindre (501 par défaut) ; la vitesse des bots.
+- Rejoindre une place humaine libre depuis un autre navigateur (un ami sur le même Wi-Fi), ou
+  regarder sans jouer.
+- Jouer : prise aux deux tours, choix d'annoncer ou non (avec le détail de ses annonces), jeu des
+  cartes (seules les cartes autorisées sont cliquables), belote-rebelote affichée.
+- Voir le résultat de chaque donne (cartes, annonces, belote, points marqués), la feuille de score
+  et le déroulement de la partie.
+- Une partie entre 4 bots se regarde avec toutes les mains visibles et enchaîne les donnes seule.
+
+L'affichage tourne pour que chaque joueur se voie en bas. On joue dans le sens inverse des
+aiguilles d'une montre : le joueur suivant est à droite.
+
+### Limites actuelles
+
+- Une seule table à la fois par serveur.
+- Les bots disponibles ne jouent qu'au hasard : le bot à règles arrive à la phase 1.
+- Les parties ne sont pas encore enregistrées (phase 1).
+
 ### Prochaine étape
 
-La **page web minimale** (phase 2a) : jouer dans le navigateur, chaque place étant un humain ou un
-bot, avec le score visé réglable.
+Le **bot à règles** et les **profils de faux humains** (phase 1), et l'enregistrement des
+parties.

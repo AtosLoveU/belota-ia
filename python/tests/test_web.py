@@ -1,0 +1,91 @@
+"""Tests de l'interface web : la table de jeu (sans navigateur) et le serveur WebSocket."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from belote_ia.web.server import create_app  # noqa: E402
+from belote_ia.web.session import BOT, HUMAN, SeatConfig, TableSession  # noqa: E402
+
+
+def bots_only():
+    return [SeatConfig(kind=BOT, bot="aleatoire") for _ in range(4)]
+
+
+def test_partie_complete_entre_bots():
+    t = TableSession(bots_only(), target_score=501, seed=1)
+    steps = 0
+    while not t.match.is_over():
+        if t.bot_to_play():
+            t.play_bot_move()
+        else:
+            assert t.waiting_next
+            t.next_deal()
+        steps += 1
+        assert steps < 100_000
+    assert max(t.match.scores) >= 501
+    assert len(t.results) == t.match.deals_played
+    # Un spectateur d'une partie entre bots voit toutes les mains.
+    assert t.state_for(None)["all_hands"] is not None
+
+
+def test_humain_joue_a_son_tour_seulement():
+    seats = [SeatConfig(kind=HUMAN, name="Moi")] + [SeatConfig(kind=BOT) for _ in range(3)]
+    t = TableSession(seats, seed=5)
+    for _ in range(2000):
+        if t.match.is_over():
+            break
+        if t.bot_to_play():
+            t.play_bot_move()
+        elif t.human_to_play() == 0:
+            legal = t.deal.legal_actions()
+            with pytest.raises(ValueError):
+                t.human_action(0, 99 if 99 not in legal else 98)
+            t.human_action(0, legal[0])
+        else:
+            assert t.waiting_next
+            if t.match.deals_played >= 3:
+                break
+            t.next_deal()
+    state = t.state_for(0)
+    assert state["you"] == 0
+    assert state["all_hands"] is None  # un humain ne voit jamais les mains des autres
+    # Un autre joueur ne peut pas jouer à la place de l'humain.
+    with pytest.raises(ValueError):
+        t.human_action(1, 0)
+
+
+def test_configuration_invalide():
+    with pytest.raises(ValueError):
+        TableSession(bots_only()[:3])
+    with pytest.raises(ValueError):
+        TableSession([SeatConfig(kind=BOT, bot="inconnu")] + bots_only()[:3])
+
+
+def test_serveur_websocket():
+    app = create_app()
+    with TestClient(app) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/static/app.js").status_code == 200
+        with client.websocket_connect("/ws") as ws:
+            lobby = ws.receive_json()
+            assert lobby["type"] == "lobby" and lobby["table"] is None
+            seats = [{"kind": "humain", "name": "Moi"}] + [{"kind": "bot", "bot": "aleatoire"}] * 3
+            ws.send_json({"type": "new_table", "seats": seats, "target_score": 501, "speed": "instantane"})
+            # On joue la première action autorisée chaque fois que c'est à nous.
+            played = 0
+            for _ in range(3000):
+                msg = ws.receive_json()
+                if msg["type"] != "state":
+                    continue
+                assert msg["you"] == 0
+                deal = msg["deal"]
+                if msg["waiting_next"]:
+                    break
+                if deal["to_play"] == 0 and deal["legal_actions"]:
+                    ws.send_json({"type": "action", "action": deal["legal_actions"][0]})
+                    played += 1
+            assert played > 0
+            assert msg["waiting_next"] and msg["outcome"] is not None

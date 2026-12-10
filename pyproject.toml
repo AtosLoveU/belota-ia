@@ -12,7 +12,9 @@ description = "Bot de belote classique avec annonces"
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+# Interface web : python -m pip install fastapi "uvicorn[standard]"
+web = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
+dev = ["pytest>=8", "httpx>=0.27"]
 
 [tool.maturin]
 manifest-path = "bindings/Cargo.toml"
