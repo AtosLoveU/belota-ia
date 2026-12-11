@@ -106,6 +106,9 @@ def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | Non
         k += 1
     total = 0
     done = 0
+    from .workers import single_thread_children
+
+    single_thread_children()  # un seul fil de calcul numpy par processus
     with ProcessPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(_work, j) for j in jobs]
         for f in as_completed(futures):

@@ -62,6 +62,9 @@ def calibrate_datagen(workers: int, job=None) -> dict:
         job.update(phase=f"2/4 · Bot PIMC sur {workers} cœurs en même temps", done=1, force=True)
     if workers > 1:
         tags = [str(i) for i in range(workers)]
+        from .workers import single_thread_children
+
+        single_thread_children()
         # « spawn » : même démarrage des processus que sous Windows, sur tous les systèmes.
         with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
             list(pool.map(_bench, tags, [True] * workers))  # démarrage des processus

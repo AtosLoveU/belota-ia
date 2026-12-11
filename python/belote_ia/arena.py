@@ -117,6 +117,9 @@ def run_tournament(
                 progress(len(results), total)
         return results
     try:
+        from .neural.workers import single_thread_children
+
+        single_thread_children()  # un seul fil de calcul (numpy, PyTorch) par processus
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futures = [pool.submit(_run_pair, j) for j in jobs]
             for f in as_completed(futures):

@@ -265,9 +265,7 @@ def _init_worker() -> None:
     # Ctrl+C est géré par le processus principal (il enregistre le réseau), pas par les processus de jeu.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     os.environ["BELOTA_PIMC_THREADS"] = "1"
-    # numpy ne doit utiliser qu'un cœur par processus (sinon ils se gênent entre eux).
-    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ[var] = "1"
+    # (Le nombre de fils de numpy est réglé avant le démarrage : voir single_thread_children.)
 
 
 def _collect_task(args: tuple) -> tuple[dict, dict]:
@@ -283,6 +281,21 @@ def _eval_task(args: tuple) -> dict[str, list[float]]:
     return eval_deals(_net(path), items)
 
 
+THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
+
+
+def single_thread_children() -> None:
+    """Les processus de calcul lancés ensuite n'utiliseront qu'un fil chacun pour numpy.
+
+    Sans ça, numpy (sa bibliothèque de calcul de matrices) lance dans CHAQUE processus autant
+    de fils que le PC en a : 15 processus × 16 fils = 240 fils qui se gênent, et tout ralentit
+    énormément (surtout sous Windows). Le réglage doit être fait AVANT le démarrage des
+    processus : ils le reçoivent en naissant. Le processus principal, déjà démarré, n'est pas
+    affecté."""
+    for var in THREAD_VARS:
+        os.environ[var] = "1"
+
+
 def split(n: int, parts: int) -> list[int]:
     """Répartit n en `parts` morceaux presque égaux (sans morceau vide)."""
     parts = max(1, min(parts, n))
@@ -294,6 +307,7 @@ class ParallelPlay:
 
     def __init__(self, workers: int) -> None:
         self.workers = max(1, workers)
+        single_thread_children()
         self.dir = Path(tempfile.mkdtemp(prefix="belota-rl-"))
         # « spawn » : le même mode de démarrage que sous Windows, partout.
         self.pool = ProcessPoolExecutor(self.workers, mp_context=mp.get_context("spawn"), initializer=_init_worker)
