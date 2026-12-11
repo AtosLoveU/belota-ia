@@ -167,7 +167,8 @@
       </div>
       ${run ? `<div class="duel-progress">Tournoi en cours${run.with_slow ? " (avec PIMC)" : ""} : ${run.done} / ${run.total || "…"} duels
         ${run.deals_total ? `· ${run.deals_done.toLocaleString("fr-FR")} / ${run.deals_total.toLocaleString("fr-FR")} donnes
-          · écoulé ${fmtDuration(run.elapsed)} · ${run.eta == null ? "temps restant : calcul…" : `reste ≈ ${fmtDuration(run.eta)}`}` : ""}
+          · écoulé ${fmtDuration(run.elapsed)}${run.done ? ` · ≈ ${fmtDuration(run.elapsed / run.done)} par duel` : ""}
+          · ${run.eta == null ? "temps restant : calcul…" : `reste ≈ ${fmtDuration(run.eta)}`}` : ""}
         ${run.cancelling ? `<span class="muted">· annulation…</span>` : `<button class="ghost small" id="arena-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${run.deals_total ? (100 * run.deals_done) / run.deals_total : run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
@@ -645,6 +646,17 @@
 
   // ---------------------------------------------------------------- duels
 
+  /** « écoulé 3 min · ≈ 1,2 s par donne · reste ≈ 18 min », d'après la vitesse depuis le début. */
+  function duelTiming(run) {
+    const now = Date.now() / 1000;
+    const elapsed = now - run.started;
+    if (!run.done) return `écoulé ${fmtDuration(elapsed)} · première donne en cours…`;
+    const per = (run.last - run.started) / run.done;
+    const rest = Math.max(0, per * (run.total - run.done) - (now - run.last));
+    const perTxt = per < 1 ? `${Math.round(per * 1000)} ms` : `${per.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
+    return `écoulé ${fmtDuration(elapsed)} · ≈ ${perTxt} par donne · reste ≈ ${fmtDuration(rest)}`;
+  }
+
   async function renderDuels() {
     const d = await api("/api/labo/duels");
     bots = d.bots;
@@ -670,7 +682,7 @@
         <button class="primary" id="duel-go" ${run ? "disabled" : ""}>Lancer le duel</button>
       </div>
       ${run ? `<div class="duel-progress">Duel en cours : ${esc(bots[run.bot_a])} contre ${esc(bots[run.bot_b])} ·
-        ${run.done} / ${run.total} donnes
+        ${run.done} / ${run.total} donnes · ${duelTiming(run)}
         ${run.cancelling ? `<span class="muted">· annulation à la fin de la donne en cours…</span>` : `<button class="ghost small" id="duel-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${(100 * run.done) / run.total}%"></div></div></div>` : ""}
       <h2>Historique</h2>

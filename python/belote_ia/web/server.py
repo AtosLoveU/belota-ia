@@ -69,11 +69,13 @@ class DuelRunner:
             raise ValueError("bot inconnu")
         if not 10 <= n <= 20_000:
             raise ValueError("nombre de donnes entre 10 et 20 000")
-        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n, "cancelling": False}
+        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n, "cancelling": False,
+                        "started": time.time(), "last": time.time()}
         state = self.running
 
         def progress(done: int, total: int) -> None:
-            state["done"] = done
+            # « started » et « last » servent à l'estimation du temps restant (affichée par la page).
+            state.update(done=done, last=time.time())
 
         def work() -> None:
             try:
