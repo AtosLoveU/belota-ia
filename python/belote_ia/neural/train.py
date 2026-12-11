@@ -67,10 +67,19 @@ def train(
     n_val = max(1, int(n * val_frac))
     val_idx, tr_idx = idx[:n_val], idx[n_val:]
 
-    X = torch.tensor(d["X"], dtype=torch.float32)
-    M = torch.tensor(d["mask"], dtype=torch.bool)
-    A = torch.tensor(d["action"], dtype=torch.long)
-    V = torch.tensor(d["value"], dtype=torch.float32)
+    # Les entrées restent en float16 (comme sur le disque) : deux fois moins de mémoire, et
+    # converties en float32 lot par lot (mêmes valeurs exactement).
+    X = torch.from_numpy(np.ascontiguousarray(d["X"], dtype=np.float16))
+    M = torch.from_numpy(np.ascontiguousarray(d["mask"], dtype=bool))
+    A = torch.from_numpy(d["action"].astype(np.int64))
+    V = torch.from_numpy(d["value"].astype(np.float32))
+    if device != "cpu":
+        # Toutes les données sur la carte graphique d'un coup (si elles y tiennent) : on évite
+        # d'envoyer chaque lot depuis la mémoire du PC, ce qui ralentissait l'imitation.
+        try:
+            X, M, A, V = X.to(device), M.to(device), A.to(device), V.to(device)
+        except RuntimeError:  # pas assez de mémoire sur la carte : on garde l'ancienne méthode
+            X, M, A, V = X.cpu(), M.cpu(), A.cpu(), V.cpu()
 
     model = BeloteNet(hidden).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -86,8 +95,9 @@ def train(
         for step, i in enumerate(range(0, len(order), batch)):
             if training and job is not None and step % 20 == 0:
                 job.update(done=(ep - 1) * steps_per_epoch + step, total=epochs * steps_per_epoch)
-            b = torch.as_tensor(order[i:i + batch])
-            x, m, a, v = X[b].to(device), M[b].to(device), A[b].to(device), V[b].to(device)
+            b = torch.as_tensor(order[i:i + batch], device=X.device)
+            x = X[b].to(device).float()
+            m, a, v = M[b].to(device), A[b].to(device), V[b].to(device)
             with torch.set_grad_enabled(training):
                 logits, value = model(x)
                 logits = masked_logits(logits, m)

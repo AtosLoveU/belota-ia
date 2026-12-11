@@ -622,7 +622,9 @@ Il calcule une décision en une fraction de milliseconde, beaucoup plus vite que
 2. `python -m belote_ia.neural.train --epochs 15` : le réseau apprend à prédire l'action du
    PIMC et le résultat de la donne. 5 % des données sont mises de côté pour mesurer la
    **précision** sur des situations jamais vues. La carte graphique est utilisée si elle est
-   disponible.
+   disponible : toutes les données y sont copiées d'un coup au départ (si elles tiennent dans
+   sa mémoire), plutôt que lot par lot. Les entrées restent en float16 (nombres à virgule sur
+   2 octets, comme sur le disque) : deux fois moins de mémoire, mêmes valeurs exactement.
 
 ### Étape 2 : renforcement (self-play, algorithme PPO)
 
