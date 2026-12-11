@@ -28,8 +28,8 @@ from concurrent.futures import ProcessPoolExecutor
 #: Test de référence : toujours les mêmes donnes, pour comparer à travail égal ce PC, le serveur
 #: de référence, un cœur seul et tous les cœurs ensemble.
 BENCH = (7, 6, 8)  # (graine, donnes, mondes)
-#: Durée de ce test sur un cœur du serveur de référence (secondes).
-BENCH_REFERENCE_SEC = 5.4
+#: Durée de ce test sur un cœur du serveur de référence (secondes), avec le solveur actuel.
+BENCH_REFERENCE_SEC = 2.05
 
 
 def _bench(tag: str = "0", warmup: bool = False) -> float:

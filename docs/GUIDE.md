@@ -475,18 +475,35 @@ l'arbre de tous les coups possibles, en supposant que chaque équipe joue au mie
   on y arrive souvent par des ordres de jeu différents ;
 - **cartes équivalentes** : avec 7♠ et 8♠ en main (sans autre pique encore en jeu entre les
   deux, et même valeur en points), jouer l'un ou l'autre revient au même : on n'en essaie qu'un ;
-- **ordre des coups** : on essaie d'abord les coups qui prennent la main, pour élaguer plus tôt.
+- **ordre des coups** : on essaie d'abord les coups qui prennent la main, pour élaguer plus tôt ;
+- **bornes évidentes** : une équipe marquera entre 0 et le total des points encore en jeu ; si
+  ce total ne peut pas dépasser ce qu'on a déjà trouvé ailleurs, inutile de chercher plus loin ;
+- **MTD(f)** : au lieu d'une seule recherche « quelle est la valeur exacte ? », on enchaîne des
+  recherches « oui/non » très rapides (« la valeur dépasse-t-elle 60 ? »), en partant d'une
+  estimation, jusqu'à encadrer la valeur exactement. Grâce à la table de transposition, chaque
+  recherche réutilise le travail des précédentes. Pour noter chaque coup, l'estimation de
+  départ est la note du coup précédent, souvent proche ;
+- **tables précalculées** : la force et les points de chaque carte sont lus dans de petites
+  tables au lieu d'être recalculés (ces fonctions sont appelées des centaines de millions de fois).
 
-Vérification : sur des positions de 3 plis, le solveur donne exactement le même résultat qu'une
-recherche « naïve » sans aucune optimisation (test automatique).
+Vérifications :
+- sur des positions de 3 plis, le solveur donne exactement le même résultat qu'une recherche
+  « naïve » sans aucune optimisation (test automatique) ;
+- `cargo run --release --example verif_solveur -- ecrire reference.txt 2000` note tous les coups
+  de 2 000 positions (début, milieu, fin de donne, plis entamés) et l'écrit dans un fichier ;
+  après une modification du solveur, `... -- comparer reference.txt 2000` vérifie que les
+  4 000 résultats sont **strictement identiques**. Toute accélération future doit passer ce test.
 
-Vitesse (`cargo run --release --example bench_solveur`, un seul cœur, machine de développement) :
+Vitesse (`cargo run --release --example bench_solveur`, un seul cœur, serveur de référence) :
 
-| Plis restants | Temps pour la valeur de la position | Temps pour noter chaque coup |
+| Plis restants | Valeur de la position (avant → après) | Noter chaque coup (avant → après) |
 |---|---|---|
-| 4 | 0,1 ms | 0,14 ms |
-| 6 | 2 ms | 3,5 ms |
-| 8 (donne entière) | 70 ms | 135 ms |
+| 4 | 0,06 → 0,03 ms | 0,10 → 0,05 ms |
+| 6 | 1,5 → 0,6 ms | 2,4 → 1,0 ms |
+| 8 (donne entière) | 48 → 23 ms | 91 → 35 ms |
+
+Sur la génération de données complète, le gain est d'environ **2,7 fois**, avec exactement les
+mêmes décisions (vérifié en comparant les fichiers produits avant et après).
 
 Sans ces optimisations, une donne entière demanderait des milliards de positions.
 

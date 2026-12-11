@@ -175,6 +175,12 @@ impl Rank {
     }
 }
 
+// Tables par hauteur (7, 8, 9, 10, V, D, R, A).
+const TRUMP_POINTS: [u8; 8] = [0, 0, 14, 10, 20, 3, 4, 11];
+const PLAIN_POINTS: [u8; 8] = [0, 0, 0, 10, 2, 3, 4, 11];
+const TRUMP_STRENGTH: [u8; 8] = [0, 1, 6, 4, 7, 2, 3, 5];
+const PLAIN_STRENGTH: [u8; 8] = [0, 1, 2, 6, 3, 4, 5, 7];
+
 /// Une carte (identifiant de 0 à 31).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Card(u8);
@@ -193,29 +199,52 @@ impl Card {
         self.0
     }
 
+    #[inline]
     pub fn suit(self) -> Suit {
-        Suit::from_index(self.0 / 8)
+        // « & 3 » : l'identifiant est toujours < 32, ce qui évite une vérification inutile.
+        match self.0 >> 3 {
+            0 => Suit::Spades,
+            1 => Suit::Hearts,
+            2 => Suit::Diamonds,
+            _ => Suit::Clubs,
+        }
     }
 
+    #[inline]
     pub fn rank(self) -> Rank {
-        Rank::from_index(self.0 % 8)
+        match self.0 & 7 {
+            0 => Rank::Seven,
+            1 => Rank::Eight,
+            2 => Rank::Nine,
+            3 => Rank::Ten,
+            4 => Rank::Jack,
+            5 => Rank::Queen,
+            6 => Rank::King,
+            _ => Rank::Ace,
+        }
     }
 
     /// Valeur en points de la carte, selon la couleur d'atout.
+    #[inline]
     pub fn points(self, trump: Suit) -> u32 {
-        if self.suit() == trump {
-            self.rank().trump_points()
+        // Tables précalculées (même contenu que trump_points / plain_points) : ces fonctions
+        // sont appelées des centaines de millions de fois par le solveur.
+        let r = (self.0 & 7) as usize;
+        if self.0 >> 3 == trump.index() {
+            TRUMP_POINTS[r] as u32
         } else {
-            self.rank().plain_points()
+            PLAIN_POINTS[r] as u32
         }
     }
 
     /// Force de la carte à l'intérieur de sa couleur (atout ou non).
+    #[inline]
     pub fn strength(self, trump: Suit) -> u8 {
-        if self.suit() == trump {
-            self.rank().trump_strength()
+        let r = (self.0 & 7) as usize;
+        if self.0 >> 3 == trump.index() {
+            TRUMP_STRENGTH[r]
         } else {
-            self.rank().plain_strength()
+            PLAIN_STRENGTH[r]
         }
     }
 
@@ -390,5 +419,36 @@ mod tests {
         s.remove(Card::parse("9♥").unwrap());
         assert!(!s.contains(Card::parse("9♥").unwrap()));
         assert_eq!(s.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod tables_tests {
+    use super::*;
+
+    #[test]
+    fn les_tables_rapides_correspondent_aux_regles() {
+        for c in Card::all() {
+            for t in Suit::ALL {
+                let trump = c.suit() == t;
+                let r = c.rank();
+                assert_eq!(
+                    c.points(t),
+                    if trump {
+                        r.trump_points()
+                    } else {
+                        r.plain_points()
+                    }
+                );
+                assert_eq!(
+                    c.strength(t),
+                    if trump {
+                        r.trump_strength()
+                    } else {
+                        r.plain_strength()
+                    }
+                );
+            }
+        }
     }
 }

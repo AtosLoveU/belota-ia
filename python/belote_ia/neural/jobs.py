@@ -34,8 +34,8 @@ def timings_path() -> Path:
 #: Vitesses du serveur de référence (2 cœurs) où les premiers essais ont été chronométrés.
 #: Elles sont adaptées aux composants du PC (hardware.py) tant que rien n'a été mesuré ici.
 REFERENCE_TIMINGS = {
-    # secondes pour 1 donne × 1 monde du PIMC, sur un cœur de référence
-    "datagen_sec_per_deal_world": 0.10,
+    # secondes pour 1 donne × 1 monde du PIMC, sur un cœur de référence (solveur accéléré)
+    "datagen_sec_per_deal_world": 0.038,
     # secondes par décision et par époque (imitation), sur le processeur de référence (2 cœurs)
     "train_sec_per_sample_epoch_cpu": 3e-5,
     # secondes par donne jouée pendant le renforcement, et par donne d'évaluation
@@ -44,6 +44,10 @@ REFERENCE_TIMINGS = {
     # temps de démarrage d'une tâche (chargement de Python, PyTorch, des données)
     "startup_sec": 8.0,
 }
+
+#: À augmenter quand la vitesse du moteur change beaucoup (ex. solveur accéléré) : les mesures
+#: faites avec l'ancien moteur sont alors ignorées, il faut refaire la mesure.
+ENGINE_VERSION = 2
 
 MEASURED_KEYS = ("datagen_sec_per_deal_world", "train_sec_per_sample_epoch_cpu", "train_sec_per_sample_epoch_cuda",
                  "selfplay_sec_per_deal", "selfplay_sec_per_eval_deal")
@@ -71,9 +75,12 @@ def hardware_timings(gpu_name: str | None = None) -> dict:
 
 def _read_saved() -> dict:
     try:
-        return json.loads(timings_path().read_text(encoding="utf-8"))
+        data = json.loads(timings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if data.get("engine_version") != ENGINE_VERSION:
+        return {}  # mesures faites avec un autre moteur : plus valables
+    return data
 
 
 def load_timings(gpu_name: str | None = None) -> dict:
@@ -104,6 +111,7 @@ def save_timing(key: str, value: float) -> None:
 
 
 def _write_saved(data: dict) -> None:
+    data["engine_version"] = ENGINE_VERSION
     path = timings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -123,6 +123,11 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   ne la connaît pas.
 - **Alpha-bêta** : algorithme qui explore l'arbre des coups possibles en évitant les branches inutiles.
 - **Table de transposition** : mémoire des positions déjà calculées, pour ne pas refaire le calcul.
+- **MTD(f)** : façon de trouver la valeur exacte d'une position par une suite de questions
+  « oui/non » (« la valeur dépasse-t-elle X ? »), chacune très rapide, au lieu d'un seul calcul
+  complet. Même résultat, moins de positions examinées.
+- **Borne** : valeur dont on sait que le vrai résultat ne peut pas passer au-dessus (borne haute)
+  ou en dessous (borne basse).
 - **Réseau de neurones** : fonction mathématique avec beaucoup de paramètres réglables, qu'on ajuste
   à partir d'exemples pour qu'elle prenne de bonnes décisions.
 - **Apprentissage par renforcement** : apprendre par essais et erreurs, en étant « récompensé » par
