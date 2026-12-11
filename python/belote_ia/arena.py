@@ -72,15 +72,15 @@ def default_bots(with_slow: bool = False, with_versions: bool = False) -> list[s
             if (with_slow or b not in SLOW_BOTS) and (with_versions or not is_version(b))]
 
 
-def _run_pair(job: tuple[str, str, str, int, int]) -> PairResult:
+def _run_pair(job: tuple[str, str, str, int, int], should_stop: Callable[[], bool] | None = None) -> PairResult:
     """Joue un duel (fonction séparée pour pouvoir tourner dans un autre processus)."""
     mode, a, b, n, seed = job
     # Les duels tournent déjà en parallèle : chaque bot PIMC n'utilise qu'un cœur.
     os.environ["BELOTA_PIMC_THREADS"] = "1"
     if mode == MODE_ELO:
-        st = team_duel((a, a), (b, b), n, seed)
+        st = team_duel((a, a), (b, b), n, seed, should_stop=should_stop)
     else:
-        st = team_duel((a, REFERENCE_PARTNER), REFERENCE_TEAM, n, seed)
+        st = team_duel((a, REFERENCE_PARTNER), REFERENCE_TEAM, n, seed, should_stop=should_stop)
     return PairResult(mode, a, b, st.deals, st.wins_a, st.ties, st.wins_b,
                       sum(st.diffs), sum(x * x for x in st.diffs))
 
@@ -127,7 +127,7 @@ def run_tournament(
         for job in jobs:
             if stop():
                 raise Cancelled
-            results.append(_run_pair(job))
+            results.append(_run_pair(job, stop))  # (en série : l'arrêt est vérifié à chaque donne)
             if progress:
                 progress(len(results), total)
         return results

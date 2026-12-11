@@ -122,6 +122,9 @@
     </div>`;
   }
 
+  // Cases cochées du tournoi : gardées quand la page se redessine (pendant un tournoi, toutes les secondes).
+  const arenaOpts = { slow: false, versions: false };
+
   async function renderArena() {
     const a = await api("/api/labo/arena");
     const run = a.running;
@@ -136,13 +139,13 @@
         Lancer un tournoi entre tous les bots, avec
         <select id="arena-deals">${[50, 100, 200, 500, 1000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
         donnes par paire
-        <label style="font-size:13px"><input type="checkbox" id="arena-slow"> inclure PIMC (beaucoup plus lent)</label>
-        <label style="font-size:13px"><input type="checkbox" id="arena-versions"> inclure les anciennes versions des réseaux</label>
+        <label style="font-size:13px"><input type="checkbox" id="arena-slow" ${arenaOpts.slow ? "checked" : ""}> inclure PIMC (beaucoup plus lent)</label>
+        <label style="font-size:13px"><input type="checkbox" id="arena-versions" ${arenaOpts.versions ? "checked" : ""}> inclure les anciennes versions des réseaux</label>
         <button class="primary" id="arena-go" ${run ? "disabled" : ""}>Lancer</button>
         <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
       </div>
-      ${run ? `<div class="duel-progress">Tournoi en cours : ${run.done} / ${run.total || "…"} duels
+      ${run ? `<div class="duel-progress">Tournoi en cours${run.with_slow ? " (avec PIMC)" : ""} : ${run.done} / ${run.total || "…"} duels
         ${run.cancelling ? `<span class="muted">· annulation…</span>` : `<button class="ghost small" id="arena-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
@@ -153,6 +156,8 @@
           par donne par rapport à cette équipe. C'est la mesure qui compte pour jouer avec des humains : un bot fort mais « incompris » de son
           partenaire y perd des points.</p>
         ${whiskerChart(a.partner, { value: (r) => r.mean_diff, margin: (r) => r.margin, fmt: signed, ref: 0, refLabel: "0" })}` : ""}`;
+    $("arena-slow").onchange = (e) => { arenaOpts.slow = e.target.checked; };
+    $("arena-versions").onchange = (e) => { arenaOpts.versions = e.target.checked; };
     if ($("arena-cancel")) {
       $("arena-cancel").onclick = async () => {
         await api("/api/labo/arena/cancel", { method: "POST" });

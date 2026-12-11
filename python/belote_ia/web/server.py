@@ -105,7 +105,8 @@ class ArenaRunner:
             raise ValueError("un tournoi est déjà en cours")
         if not 10 <= deals <= 5000:
             raise ValueError("nombre de donnes par paire entre 10 et 5 000")
-        self.running = {"done": 0, "total": 0, "deals": deals, "cancelling": False}
+        self.running = {"done": 0, "total": 0, "deals": deals, "cancelling": False,
+                        "with_slow": with_slow, "with_versions": with_versions}
         state = self.running
 
         def progress(done: int, total: int) -> None:
