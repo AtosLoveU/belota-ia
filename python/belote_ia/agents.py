@@ -85,6 +85,22 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 key = path.stem if path.stem in ("reseau", "reseau_rl") else "net_" + path.stem
                 label = model_label(path.stem)
                 bots[key] = (label, neural(path, label))
+        # Bot hybride (phase 6.3) : le meilleur réseau (renforcement, sinon imitation) + recherche.
+        best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
+        if best is not None:
+            def hybrid(pt, belief_bin=None):
+                def make(seed):
+                    from .hybrid import HybridAgent
+                    from .neural.export import ensure_bin
+
+                    label = "Hybride + croyance" if belief_bin else "Hybride"
+                    return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label)
+
+                return make
+
+            bots["hybride"] = ("Hybride", hybrid(best))
+            if belief.exists():
+                bots["hybride_croyance"] = ("Hybride + croyance", hybrid(best, str(belief)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

@@ -44,12 +44,24 @@ def owners(deal: Deal, seat: int, perm: list[int]) -> np.ndarray:
     return out
 
 
+def teacher(seed: int, worlds: int, net: str | None, belief: str | None):
+    """Le bot dont on enregistre les décisions."""
+    if net:
+        from ..hybrid import HybridAgent
+
+        return HybridAgent(net, seed, worlds=worlds, threads=1, belief=belief)
+    from ..pimc import PimcAgent
+
+    return PimcAgent(seed, worlds=worlds, threads=1)
+
+
 def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
     """Joue `n` donnes et enregistre les décisions des bots PIMC dans un fichier .npz."""
-    seed, n, worlds, path = job
+    seed, n, worlds, path = job[:4]
+    # Professeur : le PIMC (par défaut), ou le bot hybride (phase 6.4 : itération experte)
+    teacher_net, teacher_belief = (job[4], job[5]) if len(job) > 4 else (None, None)
     os.environ["BELOTA_PIMC_THREADS"] = "1"
     from ..agents import make_bot
-    from ..pimc import PimcAgent
 
     rng = random.Random(seed)
     X, M, A, V, P, O = [], [], [], [], [], []
@@ -58,7 +70,8 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
         if not any(seats_teacher):
             seats_teacher[rng.randrange(4)] = True
         agents = [
-            PimcAgent(rng.getrandbits(32), worlds=worlds, threads=1) if t else make_bot(rng.choice(HUMAN_LIKE), rng.getrandbits(32))
+            (teacher(rng.getrandbits(32), worlds, teacher_net, teacher_belief) if t
+             else make_bot(rng.choice(HUMAN_LIKE), rng.getrandbits(32)))
             for t in seats_teacher
         ]
         deal = Deal.from_seed(rng.getrandbits(64), rng.randrange(4))
@@ -98,7 +111,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
 
 def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | None = None,
              worlds: int = 24, deals_per_shard: int | None = None, seed: int | None = None, progress=None,
-             should_stop=None) -> int:
+             should_stop=None, teacher_net: str | None = None, teacher_belief: str | None = None) -> int:
     """Génère les données en parallèle. Renvoie le nombre de décisions enregistrées.
 
     should_stop() est consulté régulièrement : s'il renvoie vrai, les paquets pas encore commencés
@@ -116,7 +129,8 @@ def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | Non
     remaining = n_deals
     while remaining > 0:
         n = min(deals_per_shard, remaining)
-        jobs.append((rng.getrandbits(32), n, worlds, str(out_dir / f"{stamp}-{k:04d}.npz")))
+        job = (rng.getrandbits(32), n, worlds, str(out_dir / f"{stamp}-{k:04d}.npz"))
+        jobs.append(job + (teacher_net, teacher_belief) if teacher_net else job)
         remaining -= n
         k += 1
     total = 0
@@ -147,15 +161,30 @@ def main() -> None:
     parser.add_argument("--worlds", type=int, default=24, help="mondes du PIMC professeur")
     parser.add_argument("--out", default=None, help="dossier de sortie (prioritaire sur --dataset)")
     parser.add_argument("--dataset", default="imitation", help="nom du jeu de données (data/neural/<nom>)")
+    parser.add_argument("--professeur", default="pimc",
+                        help="« pimc » (par défaut) ou « hybride » : le bot hybride (meilleur réseau + recherche)")
     parser.add_argument("--status", default=None, help="fichier de statut (utilisé par l'interface)")
     parser.add_argument("--stop-file", default=None, help="fichier dont la présence demande l'arrêt")
     args = parser.parse_args()
     from .jobs import Progress, datagen_capacity, save_timing
 
     out = Path(args.out) if args.out else DATA_ROOT / args.dataset
+    teacher_net = teacher_belief = None
+    if args.professeur == "hybride":
+        from . import models_dir
+        from .export import ensure_bin
+
+        best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
+        if best is None:
+            raise SystemExit("aucun réseau entraîné : le professeur hybride a besoin de models/reseau_rl.pt ou reseau.pt")
+        teacher_net = str(ensure_bin(best))
+        b = models_dir() / "croyance" / "croyance.bin"
+        teacher_belief = str(b) if b.exists() else None
+        print(f"Professeur : bot hybride ({best.name}{' + croyance' if teacher_belief else ''})")
     workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
     prog = Progress(args.status, args.stop_file, "datagen")
-    prog.update(phase=f"Le bot PIMC joue {args.deals} donnes sur {workers} cœurs", done=0, total=args.deals, force=True)
+    who = "hybride" if teacher_net else "PIMC"
+    prog.update(phase=f"Le bot {who} joue {args.deals} donnes sur {workers} cœurs", done=0, total=args.deals, force=True)
     t0 = time.time()
     deals_done = [0]
     shard = max(10, min(200, args.deals // (workers * 4) or 10))
@@ -170,9 +199,9 @@ def main() -> None:
 
     print(f"Génération de {args.deals} donnes dans {out}…")
     n = generate(args.deals, out, workers, args.worlds, deals_per_shard=shard, progress=show,
-                 should_stop=prog.should_stop)
+                 should_stop=prog.should_stop, teacher_net=teacher_net, teacher_belief=teacher_belief)
     elapsed = time.time() - t0
-    if deals_done[0] > 0:
+    if deals_done[0] > 0 and not teacher_net:
         # ramené à UN cœur P de ce PC (voir jobs.datagen_capacity)
         save_timing("datagen_sec_per_deal_world", elapsed * datagen_capacity(workers) / (deals_done[0] * args.worlds))
     stopped = prog.should_stop()

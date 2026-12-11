@@ -147,6 +147,8 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
     if kind == "datagen":
         workers = max(1, int(params.get("workers") or max(1, (os.cpu_count() or 2) - 1)))
         work = int(params["deals"]) * int(params["worlds"]) * t["datagen_sec_per_deal_world"]
+        if params.get("teacher") == "hybride":
+            work *= 0.4  # le bot hybride est environ 2,5 fois plus rapide que le PIMC à mondes égaux
         return t["startup_sec"] + work / datagen_capacity(workers, t)
     if kind == "train":
         key = "train_sec_per_sample_epoch_cuda" if cuda and params.get("device") != "cpu" else "train_sec_per_sample_epoch_cpu"

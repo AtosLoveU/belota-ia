@@ -217,3 +217,46 @@ def test_reseau_de_croyance(tmp_path, monkeypatch):
             assert sorted(c for c, _ in scores) == sorted(o["legal_actions"])
             break
         d.apply(o["legal_actions"][0])
+
+
+def test_bot_hybride(tmp_path):
+    """Le bot hybride joue des coups légaux, et le réseau calculé par Rust joue comme PyTorch."""
+    from belote_ia import Deal
+    from belote_ia._moteur import DECLARE_YES, hybrid_scores
+    from belote_ia.hybrid import HybridAgent, RustNetAgent
+    from belote_ia.neural.agent import NeuralAgent
+    from belote_ia.neural.datagen import _work
+    from belote_ia.neural.model import save_model
+    from belote_ia.table import play_deal
+
+    torch.manual_seed(1)
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    rust, torch_bot = RustNetAgent(tmp_path / "n.bin"), NeuralAgent(tmp_path / "n.pt")
+    from belote_ia.agents import make_bot
+
+    bidder = make_bot("regles", 1)
+    same = total = 0
+    checked = False
+    for seed in range(20):  # (certaines donnes sont redistribuées : personne ne prend)
+        d = Deal.from_seed(seed, 2)
+        while (s := d.current_player()) is not None:
+            o = d.observation(s)
+            if len(o["legal_actions"]) > 1:
+                total += 1
+                same += rust.choose(o) == torch_bot.choose(o)
+                if o["phase"] == "jeu" and DECLARE_YES not in o["legal_actions"] and not checked:
+                    sc = hybrid_scores(o, str(tmp_path / "n.bin"), 4, 1, 2)
+                    assert sorted(c for c, _ in sc) == sorted(o["legal_actions"])
+                    checked = True
+            # (la prise est faite par le bot à règles : un réseau non entraîné passe toujours)
+            d.apply(bidder.choose(o) if o["phase"] != "jeu" else rust.choose(o))
+        if checked:
+            break
+    assert checked and same == total
+    # Une donne complète avec des bots hybrides (prise par le réseau, puis par les règles).
+    o = play_deal(Deal.from_seed(5, 0), [HybridAgent(tmp_path / "n.bin", k, worlds=3, threads=1,
+                                                      bidding="regles" if k % 2 else "reseau") for k in range(4)])
+    assert o["kind"] in ("normal", "dedans", "capot", "litige", "redistribution") or o["points"]
+    # Le bot hybride peut servir de professeur pour la génération de données.
+    _work((3, 2, 3, str(tmp_path / "d.npz"), str(tmp_path / "n.bin"), None))
+    assert (tmp_path / "d.npz").exists()

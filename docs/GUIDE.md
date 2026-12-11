@@ -872,3 +872,55 @@ Le gain est encore petit et à la limite de la marge d'erreur : à confirmer ave
 long. Une partie de ce que sait le réseau était déjà connue du tirage (les déductions
 certaines) ; le reste, ce sont les indices. Le réseau de croyance servira surtout à l'étape 6.3,
 où la recherche aura besoin de mondes réalistes.
+
+### 6.3 La recherche hybride (`engine/src/hybrid.rs`, bot « Hybride »)
+
+Le défaut principal du PIMC (la **fusion de stratégies**) vient de ce qu'il note chaque coup
+comme si, ensuite, tout le monde jouait en voyant toutes les cartes. Le bot hybride garde
+l'idée des mondes imaginés, mais change la façon de noter un coup. Pour chaque monde (tiré avec
+la croyance si elle existe) et chaque carte jouable :
+
+1. la donne est **reconstruite** dans ce monde : mêmes enchères, mêmes annonces, mêmes plis
+   (`Deal::from_public_start` puis on rejoue les coups). Un test vérifie que chaque joueur y voit
+   exactement la même chose que dans la vraie donne ;
+2. la carte est jouée ;
+3. le **réseau joue la fin de la donne** pour les quatre joueurs, chacun avec sa seule
+   observation : personne ne voit les cartes des autres (un « déroulé », *rollout* en anglais) ;
+4. on note le résultat réel de la donne (mon équipe − l'autre).
+
+La carte jouée est celle dont la moyenne est la meilleure ; les mêmes mondes servent pour
+toutes les cartes, pour que la comparaison soit juste. La prise et les annonces sont faites
+par le réseau (ou par le bot à règles, option `bidding="regles"`, pour comparer seulement le jeu
+de la carte avec le PIMC).
+
+Coût : environ 30 coups joués par le réseau par déroulé, soit ~1,5 ms. Avec 32 mondes et
+5 cartes jouables, ~0,25 s sur un cœur, beaucoup moins avec plusieurs fils.
+
+Bots ajoutés (si un réseau existe) : **« Hybride »** et **« Hybride + croyance »** (meilleur réseau :
+renforcement, sinon imitation). Ils n'ont pas besoin de PyTorch : le réseau est calculé par le
+moteur. Le fichier `.bin` d'un réseau enregistré avant la phase 6 est créé automatiquement
+(ou avec `python -m belote_ia.neural.export`).
+
+**Premiers résultats** (serveur de référence, avec un réseau d'essai **faible** : +5 contre
+« Règles »), en points par donne, 16 mondes :
+
+| Duel | Résultat |
+|---|---|
+| Hybride contre le réseau seul | **+22,7 ± 4,6** |
+| Hybride contre « Règles » | **+17,9 ± 5,8** |
+| Hybride (prise par les règles) contre PIMC | −7,2 ± 4,5 (−8,8 ± 5,3 à 64 mondes) |
+
+La recherche fait gagner énormément au réseau (+22 points par donne). Contre le PIMC, le
+résultat dépend surtout de la qualité du réseau qui joue les déroulés : avec ce réseau d'essai,
+le PIMC reste devant. Le réseau de Loris est bien meilleur (+16 contre « Règles ») : c'est sur
+son PC qu'on saura si l'hybride dépasse déjà le PIMC. Plus de mondes ne change presque rien :
+c'est le réseau qui fixe le niveau.
+
+### 6.4 L'itération experte (début)
+
+Puisque le bot hybride est bien plus fort que le réseau seul, il peut devenir son **professeur** :
+`python -m belote_ia.neural.datagen --professeur hybride` (ou « Professeur : bot hybride »
+dans le Laboratoire) génère des données où c'est l'hybride qui joue. Le réseau apprend à
+l'imiter (étape 2), progresse en renforcement (étape 3)… et l'hybride construit sur ce nouveau
+réseau est encore meilleur. On recommence : c'est le principe d'AlphaZero. Le bot hybride est
+environ 2,5 fois plus rapide que le PIMC à mondes égaux, donc cette génération est plus courte.

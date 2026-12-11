@@ -226,6 +226,24 @@ impl Deal {
         d
     }
 
+    /// Une donne « imaginée » au début du jeu de la carte, avec les informations publiques de la
+    /// vraie donne (carte retournée, enchères) : utilisée par la recherche (hybrid.rs) pour
+    /// rejouer la partie dans un monde imaginé, avec les mêmes observations que la vraie.
+    pub fn from_public_start(
+        rules: Rules,
+        dealer: u8,
+        hands: [CardSet; 4],
+        turned: Option<Card>,
+        bids: &[(u8, Action)],
+        taker: u8,
+        trump: Suit,
+    ) -> Deal {
+        let mut d = Deal::from_hands(rules, dealer, hands, taker, trump);
+        d.turned = turned;
+        d.history = bids.to_vec();
+        d
+    }
+
     // ------------------------------------------------------------------ lecture
 
     pub fn rules(&self) -> &Rules {

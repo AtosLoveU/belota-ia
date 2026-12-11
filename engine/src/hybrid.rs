@@ -1,0 +1,261 @@
+//! Recherche hybride (phase 6.3) : le PIMC, mais où la suite de la donne est jouée par le
+//! réseau de neurones au lieu d'être calculée à cartes visibles.
+//!
+//! Le défaut principal du PIMC (la « fusion de stratégies ») vient de ce qu'il évalue chaque
+//! coup comme si, après lui, tout le monde jouait en voyant toutes les cartes. Il surestime
+//! donc les coups qui ne marchent que si l'on devine parfaitement la suite, et sous-estime
+//! les coups « d'information » (faire tomber les atouts, par exemple).
+//!
+//! Ici, pour chaque monde imaginé (tiré avec la croyance si elle est fournie) et chaque carte
+//! jouable :
+//! 1. on reconstruit la donne dans ce monde (mêmes enchères, mêmes annonces, mêmes plis) ;
+//! 2. on joue la carte ;
+//! 3. on laisse le réseau jouer la fin de la donne pour les quatre joueurs, **chacun avec sa
+//!    seule observation** (personne ne voit les cartes des autres) : c'est un « déroulé »
+//!    (rollout en anglais) ;
+//! 4. on note le résultat réel de la donne (mon équipe − l'autre).
+//!
+//! La carte choisie est celle dont la moyenne est la meilleure. Comme chaque joueur du déroulé
+//! ne voit que sa main, la note d'un coup reflète ce qui se passera vraiment face à des joueurs
+//! qui ne voient pas les cartes : plus de fusion de stratégies. Les mêmes mondes servent pour
+//! toutes les cartes, pour que les comparaisons soient justes.
+
+use std::sync::Arc;
+
+use crate::cards::{Card, CardSet};
+use crate::deal::{Action, Deal};
+use crate::features::{canonical_action, encode};
+use crate::legal::legal_cards_in;
+use crate::nn::Mlp;
+use crate::pimc::{infer, sample_world_with, Belief, PimcInput};
+use crate::rng::Rng;
+use crate::rules::Rules;
+use crate::trick::team_of;
+
+/// Informations publiques de la donne (en plus de celles de PimcInput) pour la reconstruire.
+#[derive(Clone, Debug)]
+pub struct PublicInfo {
+    pub dealer: u8,
+    pub turned: Option<Card>,
+    /// Les enchères, dans l'ordre.
+    pub bids: Vec<(u8, Action)>,
+    /// announced[place] : ce joueur a choisi d'annoncer ses combinaisons.
+    pub announced: [bool; 4],
+}
+
+#[derive(Clone)]
+pub struct HybridParams {
+    pub worlds: usize,
+    pub seed: u64,
+    pub threads: usize,
+    pub belief: Option<Belief>,
+    /// Le réseau qui joue les déroulés.
+    pub net: Arc<Mlp>,
+}
+
+/// Action choisie par le réseau (la plus probable parmi les actions autorisées).
+pub fn net_action(net: &Mlp, deal: &Deal, seat: u8) -> Action {
+    let legal = deal.legal_actions();
+    if legal.len() == 1 {
+        return legal[0];
+    }
+    let obs = deal.observation(seat);
+    let (feats, perm) = encode(&obs);
+    let out = net.forward(&feats);
+    let logits = &out[0];
+    *legal
+        .iter()
+        .max_by(|a, b| {
+            logits[canonical_action(**a, &perm) as usize]
+                .total_cmp(&logits[canonical_action(**b, &perm) as usize])
+        })
+        .expect("au moins une action")
+}
+
+/// Reconstruit la donne dans un monde imaginé, jusqu'au moment de la décision.
+/// `world` : les mains actuelles des 4 joueurs dans ce monde.
+pub fn rebuild(
+    input: &PimcInput,
+    public: &PublicInfo,
+    rules: &Rules,
+    world: &[CardSet; 4],
+) -> Option<Deal> {
+    // Mains de départ = mains actuelles + cartes déjà jouées par chacun.
+    let mut start = *world;
+    let plays: Vec<(u8, Card)> = input
+        .tricks
+        .iter()
+        .flat_map(|t| t.cards.iter().copied())
+        .chain(input.current.iter().copied())
+        .collect();
+    for &(s, c) in &plays {
+        start[s as usize].insert(c);
+    }
+    if start.iter().any(|h| h.len() != 8) {
+        return None;
+    }
+    let mut d = Deal::from_public_start(
+        rules.clone(),
+        public.dealer,
+        start,
+        public.turned,
+        &public.bids,
+        input.taker,
+        input.trump,
+    );
+    // On rejoue les mêmes annonces et les mêmes cartes.
+    let mut next = plays.into_iter().peekable();
+    while let Some(&(s, c)) = next.peek() {
+        let p = d.current_player()?;
+        let legal = d.legal_actions();
+        if legal.contains(&Action::Declare(true)) || legal.contains(&Action::Declare(false)) {
+            let want = Action::Declare(public.announced[p as usize]);
+            let a = if legal.contains(&want) {
+                want
+            } else {
+                legal[0]
+            };
+            d.apply(a).ok()?;
+            continue;
+        }
+        if p != s {
+            return None;
+        }
+        d.apply(Action::Play(c)).ok()?;
+        next.next();
+    }
+    // Mon éventuelle décision d'annonce avant de jouer (déjà prise si on en est au jeu de la carte).
+    while d.current_player() == Some(input.seat)
+        && d.legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Declare(_)))
+    {
+        d.apply(Action::Declare(public.announced[input.seat as usize]))
+            .ok()?;
+    }
+    Some(d)
+}
+
+/// Joue la fin de la donne avec le réseau ; renvoie l'écart de points (équipe de `seat` − l'autre).
+pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8) -> f64 {
+    while let Some(p) = deal.current_player() {
+        let a = net_action(net, &deal, p);
+        deal.apply(a).expect("action légale");
+    }
+    let pts = deal.outcome().expect("donne finie").points;
+    let me = team_of(seat) as usize;
+    pts[me] as f64 - pts[1 - me] as f64
+}
+
+/// Note de chaque carte jouable (écart moyen de points de donne).
+pub fn hybrid_scores(
+    input: &PimcInput,
+    public: &PublicInfo,
+    rules: &Rules,
+    params: &HybridParams,
+) -> Vec<(Card, f64)> {
+    let legal = legal_cards_in(input.hand, &input.current, input.trump, input.seat, rules);
+    if legal.len() <= 1 {
+        return legal.iter().map(|c| (c, 0.0)).collect();
+    }
+    let inf = infer(input, rules);
+    let mut rng = Rng::new(params.seed);
+    let deals: Vec<Deal> = (0..params.worlds)
+        .filter_map(|_| sample_world_with(input, &inf, params.belief.as_ref(), &mut rng))
+        .filter_map(|w| rebuild(input, public, rules, &w))
+        .collect();
+    if deals.is_empty() {
+        return legal.iter().map(|c| (c, 0.0)).collect();
+    }
+    let cards: Vec<Card> = legal.iter().collect();
+    let threads = params.threads.max(1).min(deals.len());
+    let chunk = deals.len().div_ceil(threads);
+    let net = &params.net;
+    let sums: Vec<Vec<f64>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = deals
+            .chunks(chunk)
+            .map(|ds| {
+                let cards = &cards;
+                scope.spawn(move || {
+                    let mut s = vec![0.0; cards.len()];
+                    for d in ds {
+                        for (k, &c) in cards.iter().enumerate() {
+                            let mut dc = d.clone();
+                            dc.apply(Action::Play(c)).expect("carte jouable");
+                            s[k] += rollout(net, dc, input.seat);
+                        }
+                    }
+                    s
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("fil de calcul"))
+            .collect()
+    });
+    let n = deals.len() as f64;
+    cards
+        .iter()
+        .enumerate()
+        .map(|(k, &c)| (c, sums.iter().map(|s| s[k]).sum::<f64>() / n))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pimc::input_from_deal;
+
+    #[test]
+    fn la_donne_reconstruite_avec_les_vraies_mains_est_identique() {
+        let rules = Rules::default();
+        let mut rng = Rng::new(4);
+        let mut checked = 0;
+        for seed in 0..40u64 {
+            let mut d = Deal::from_seed(rules.clone(), (seed % 4) as u8, seed);
+            // Un peu de prise et de jeu au hasard.
+            let mut steps = 0;
+            while let Some(_p) = d.current_player() {
+                let acts = d.legal_actions();
+                if d.trump().is_some() && steps > (seed % 25) as usize {
+                    break;
+                }
+                let a = acts[rng.below(acts.len() as u64) as usize];
+                d.apply(a).unwrap();
+                steps += 1;
+            }
+            let Some(seat) = d.current_player() else {
+                continue;
+            };
+            if d.trump().is_none()
+                || d.legal_actions()
+                    .iter()
+                    .any(|a| matches!(a, Action::Declare(_)))
+            {
+                continue;
+            }
+            let input = input_from_deal(&d, seat);
+            let obs = d.observation(seat);
+            let public = PublicInfo {
+                dealer: d.dealer(),
+                turned: d.turned_card(),
+                bids: obs.bids.clone(),
+                announced: [0, 1, 2, 3].map(|s| d.announce_choice(s) == Some(true)),
+            };
+            let world = [0, 1, 2, 3].map(|s| d.hand(s));
+            let r = rebuild(&input, &public, &rules, &world).expect("reconstruction");
+            // Chaque joueur voit exactement la même chose que dans la vraie donne.
+            for s in 0..4u8 {
+                assert_eq!(
+                    encode(&r.observation(s)).0,
+                    encode(&d.observation(s)).0,
+                    "graine {seed}, place {s}"
+                );
+            }
+            assert_eq!(r.legal_actions(), d.legal_actions());
+            checked += 1;
+        }
+        assert!(checked >= 15, "{checked} positions vérifiées");
+    }
+}

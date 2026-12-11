@@ -256,6 +256,10 @@
       à cartes visibles et choisit le coup qui marche le mieux en moyenne. Plus de mondes = moins de hasard dans ses choix, donc un
       meilleur professeur, mais la durée augmente presque proportionnellement. 24 est un bon compromis ; 64 est le réglage de jeu du bot
       PIMC (plus fort, ~2,5 fois plus lent).`,
+    "dg-teacher": `Le bot qui joue et dont on enregistre les décisions. « PIMC » : le professeur d'origine. « Bot hybride »
+      (phase 6) : le meilleur réseau actuel (renforcement, sinon imitation) guidé par une recherche, avec le réseau de croyance
+      s'il existe. C'est l'« itération experte » : le réseau apprend à imiter une version de lui-même qui réfléchit, puis on
+      recommence avec le nouveau réseau. Pour ce professeur, les « mondes » sont ceux de la recherche hybride.`,
     "dg-dataset": `Nom du dossier où sont enregistrées les données (data/neural/<nom>). Avec un nom qui existe déjà, les nouvelles donnes
       s'ajoutent aux anciennes (rien n'est effacé). Un nouveau nom crée un jeu séparé, utile pour comparer par exemple des données à 24 et
       à 64 mondes. Lettres, chiffres, - et _ uniquement.`,
@@ -353,6 +357,9 @@
           <p class="explain">Le bot PIMC joue et on enregistre ses décisions : c'est la matière de l'imitation. Le plus long : utilise plusieurs cœurs.</p>
           ${field("dg-deals", "Nombre de donnes", numInput("dg-deals", 20000, 10, 2000000, 1000), "Plus il y en a, mieux le réseau imite (rendement décroissant après ~50 000).")}
           ${field("dg-workers", "Cœurs utilisés", numInput("dg-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          ${field("dg-teacher", "Professeur", `<select id="dg-teacher"><option value="pimc">PIMC</option>
+            <option value="hybride" ${t.models.some((m) => !m.belief) ? "" : "disabled"}>Bot hybride (meilleur réseau + recherche)</option></select>`,
+            "Le bot dont le réseau va copier les décisions.")}
           ${field("dg-worlds", "Mondes du PIMC", numInput("dg-worlds", 24, 2, 256), "Qualité du professeur : plus = meilleur mais plus lent.")}
           ${field("dg-dataset", "Nom du jeu de données", `<input id="dg-dataset" value="imitation" maxlength="40">`, "Un même nom ajoute les nouvelles donnes aux anciennes.")}
           <div class="est" id="est-datagen"></div>
@@ -420,7 +427,7 @@
   function paramsFor(kind) {
     const v = (id) => $(id).value;
     if (kind === "belief") return paramsBelief();
-    if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset") };
+    if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset"), teacher: v("dg-teacher") };
     if (kind === "train") return {
       datasets: [...document.querySelectorAll("#tr-datasets input:checked")].map((x) => x.value),
       epochs: +v("tr-epochs"), batch: +v("tr-batch"), lr: +v("tr-lr"), hidden: +v("tr-hidden"), device: v("tr-device"), name: v("tr-name"),

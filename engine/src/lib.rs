@@ -26,6 +26,7 @@ pub mod declarations;
 pub mod features;
 pub mod game;
 pub mod heuristic;
+pub mod hybrid;
 pub mod legal;
 pub mod nn;
 pub mod observation;

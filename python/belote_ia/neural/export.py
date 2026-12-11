@@ -59,3 +59,17 @@ def ensure_bin(pt_path: str | Path) -> Path:
         model, _ = load_any(pt_path)
         export_bin(model, out)
     return out
+
+
+def main() -> None:
+    """Crée (ou met à jour) le fichier .bin de tous les réseaux du dossier models/."""
+    from . import models_dir
+
+    for pt in sorted(models_dir().rglob("*.pt")):
+        if "versions" in pt.parts:
+            continue
+        print(f"{pt} → {ensure_bin(pt)}")
+
+
+if __name__ == "__main__":
+    main()

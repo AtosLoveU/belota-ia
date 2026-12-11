@@ -170,8 +170,10 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
             "workers": _num(p, "workers", 1, cpu),
             "worlds": _num(p, "worlds", 2, 256),
             "dataset": _name(p, "dataset", "imitation"),
+            "teacher": "hybride" if p.get("teacher") == "hybride" else "pimc",
         }
-        args = ["--deals", q["deals"], "--workers", q["workers"], "--worlds", q["worlds"], "--dataset", q["dataset"]]
+        args = ["--deals", q["deals"], "--workers", q["workers"], "--worlds", q["worlds"], "--dataset", q["dataset"],
+                "--professeur", q["teacher"]]
     elif kind == "train":
         names = [n for n in (p.get("datasets") or []) if NAME_RE.match(str(n))]
         known = {d["name"]: d for d in list_datasets() if d["decisions"]}
