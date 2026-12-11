@@ -31,6 +31,8 @@
   async function show(name) {
     sub = name;
     for (const b of document.querySelectorAll(".labo-nav .sub")) b.classList.toggle("active", b.dataset.sub === name);
+    // Le filtre « parties avec des humains » ne concerne que ces pages.
+    document.querySelector(".humans-only").hidden = !["resume", "joueurs", "donnes"].includes(name);
     clearTimeout(pollTimer);
     // Indicateur de chargement si la page met du temps à arriver.
     const loading = setTimeout(() => { content().innerHTML = `<p class="hint"><span class="spinner"></span> Chargement…</p>`; }, 250);
@@ -218,9 +220,69 @@
   let lastJobState = null;
   const estimateTimers = {};
 
-  /** Champ de formulaire avec étiquette et aide. */
+  /** Explications détaillées, affichées dans la bulle « i » à côté de chaque réglage. */
+  const TIPS = {
+    "dg-deals": `Nombre de donnes complètes que le bot PIMC va jouer. Chaque fois qu'un bot PIMC doit choisir (et qu'il a plus d'un choix
+      possible), on enregistre la situation et son choix : environ 11 décisions par donne. 20 000 donnes ≈ 220 000 exemples pour l'imitation.
+      Plus d'exemples = le réseau imite mieux et se trompe moins dans les situations rares. Au-delà de ~50 000 donnes, le gain devient
+      faible : mieux vaut alors passer au renforcement. La durée est proportionnelle à ce nombre.`,
+    "dg-workers": `Nombre de programmes qui jouent des donnes en même temps, chacun sur un fil du processeur. Plus il y en a, plus c'est
+      rapide, mais le PC devient moins réactif pour autre chose. Les premiers fils occupent les cœurs P (rapides), puis les cœurs E (deux
+      fois plus lents), puis les seconds fils des cœurs P (+20 % seulement chacun) : doubler le nombre de fils ne double donc pas la
+      vitesse. La génération n'utilise pas la carte graphique.`,
+    "dg-worlds": `À chaque décision, le bot PIMC imagine plusieurs répartitions possibles des cartes cachées (des « mondes »), joue chacune
+      à cartes visibles et choisit le coup qui marche le mieux en moyenne. Plus de mondes = moins de hasard dans ses choix, donc un
+      meilleur professeur, mais la durée augmente presque proportionnellement. 24 est un bon compromis ; 64 est le réglage de jeu du bot
+      PIMC (plus fort, ~2,5 fois plus lent).`,
+    "dg-dataset": `Nom du dossier où sont enregistrées les données (data/neural/<nom>). Avec un nom qui existe déjà, les nouvelles donnes
+      s'ajoutent aux anciennes (rien n'est effacé). Un nouveau nom crée un jeu séparé, utile pour comparer par exemple des données à 24 et
+      à 64 mondes. Lettres, chiffres, - et _ uniquement.`,
+    "tr-datasets": `Les jeux de données sur lesquels le réseau apprend. Cocher plusieurs jeux les utilise tous ensemble.`,
+    "tr-epochs": `Une époque = le réseau voit une fois chaque exemple. Trop peu d'époques : il n'a pas fini d'apprendre. Trop : il
+      « apprend par cœur » les exemples au lieu de comprendre (on le voit quand la précision sur les exemples de contrôle stagne ou baisse
+      dans la courbe). 10 à 20 convient en général ; avec peu de données, en mettre moins.`,
+    "tr-batch": `Le réseau ne s'ajuste pas après chaque exemple mais après un lot d'exemples (il fait la moyenne des corrections).
+      Grand lot = plus rapide sur carte graphique, corrections plus régulières ; petit lot = plus lent mais parfois un peu meilleur.
+      1024 convient bien ; si on le multiplie par 2, on peut aussi augmenter un peu la vitesse d'apprentissage.`,
+    "tr-lr": `De combien le réseau corrige ses poids à chaque lot. Trop haut : il « saute » d'une solution à l'autre et la précision fait
+      le yoyo ou n'augmente pas. Trop bas : il apprend très lentement. 0,001 est la valeur classique pour cette méthode (Adam).
+      Elle diminue toute seule jusqu'à la fin de l'entraînement.`,
+    "tr-hidden": `Nombre de neurones dans les grandes couches du réseau. Plus grand = le réseau peut retenir des règles plus fines, mais
+      il lui faut plus de données pour en profiter, et il joue un peu plus lentement. 512 suffit pour ~200 000 décisions ; essayer 1024 avec
+      beaucoup plus de données. Attention : un réseau d'une autre taille ne peut pas reprendre l'entraînement d'un réseau existant.`,
+    "tr-device": `Où se font les calculs. « Automatique » prend la carte graphique si PyTorch la détecte (beaucoup plus rapide), sinon le
+      processeur. Forcer « processeur » laisse la carte graphique libre, par exemple pour jouer en même temps.`,
+    "tr-name": `Nom du fichier du réseau produit (models/<nom>.pt). Garder « reseau » remplace le réseau d'imitation actuel, celui qui
+      apparaît comme bot « Réseau (imitation) » dans les parties et l'arène. Un autre nom, par exemple « essai_1024 », crée un réseau à
+      part, qui apparaît comme un nouveau bot « Réseau « essai_1024 » » sans toucher aux autres. Dans tous les cas, une copie datée est
+      gardée dans models/versions.`,
+    "sp-start": `Le réseau qui sert de point de départ. En général : le réseau d'imitation pour un premier renforcement, puis le
+      réseau de renforcement pour continuer un entraînement déjà commencé. « Nouveau réseau » part de zéro (déconseillé : très long).`,
+    "sp-iterations": `Une itération = le réseau joue un paquet de donnes, puis s'ajuste d'après ce qui a marché ou non. Le progrès est
+      rapide au début puis ralentit ; suivre la courbe d'évaluation pour savoir quand ça ne progresse plus. On peut toujours continuer
+      plus tard en repartant du réseau obtenu.`,
+    "sp-deals": `Donnes jouées avant chaque ajustement. Plus = ajustements plus fiables (moins influencés par la chance des cartes) mais
+      moins fréquents. 512 est un bon équilibre.`,
+    "sp-human": `Part des donnes où le partenaire du réseau est un faux humain (profils Règles, Bon, Moyen, Débutant…) au lieu d'une copie
+      de lui-même. C'est ce qui lui apprend à jouer avec un partenaire imparfait, comme en ligne. 0 = toujours avec lui-même ;
+      1 = toujours avec un faux humain.`,
+    "sp-lr": `Comme pour l'imitation, mais en plus prudent : en renforcement, des ajustements trop forts peuvent faire « oublier » ce que le
+      réseau savait. Si le gain s'effondre brusquement dans les courbes, diviser par 2 ou 3.`,
+    "sp-entropy": `Encourage le réseau à garder un peu d'hésitation pour continuer à essayer d'autres coups. Trop bas : il se fige vite
+      sur ses habitudes, même mauvaises. Trop haut : il joue de façon trop aléatoire et progresse mal. 0,01 est classique.`,
+    "sp-eval-every": `Toutes les N itérations, le réseau est enregistré et évalué en donnes dupliquées (contre Règles, et avec un partenaire
+      moyen). Ce sont les points de la courbe. Plus souvent = courbe plus détaillée mais entraînement plus long.`,
+    "sp-eval-deals": `Nombre de donnes de chaque évaluation (chacune jouée dans les deux sens). Avec 200, la marge d'erreur est d'environ
+      ± 5 points par donne ; avec 800, environ ± 2,5. Pour comparer finement deux réseaux, préférer l'arène.`,
+    "sp-name": `Nom du fichier du réseau produit (models/<nom>.pt). Garder « reseau_rl » remplace le réseau de renforcement actuel (bot
+      « Réseau (renforcement) »). Un autre nom crée un réseau à part, avec son propre bot. Une copie datée est toujours gardée dans
+      models/versions.`,
+  };
+
+  /** Champ de formulaire avec étiquette, aide courte et bulle d'explication. */
   function field(id, label, input, help) {
-    return `<label class="tf" title="${esc(help || "")}"><span>${label}</span>${input}${help ? `<small>${esc(help)}</small>` : ""}</label>`;
+    const tip = TIPS[id] ? `<span class="tip" tabindex="0" aria-label="Explication">i<span class="tip-text">${esc(TIPS[id].replace(/\s+/g, " "))}</span></span>` : "";
+    return `<div class="tf"><span>${label}${tip}</span>${input}${help ? `<small>${esc(help)}</small>` : ""}</div>`;
   }
   const numInput = (id, value, min, max, step) =>
     `<input type="number" id="${id}" value="${value}" min="${min}" max="${max}" step="${step || 1}">`;
@@ -238,9 +300,7 @@
     const hw = `Processeur : <b>${esc(t.cpu)}</b> · ` + (t.torch
       ? `${t.cuda ? `carte graphique : <b>${esc(t.gpu)}</b>` : "<b>aucune carte graphique détectée</b> (calcul sur le processeur)"} · PyTorch ${esc(t.torch_version || "")}`
       : `<b>PyTorch n'est pas installé</b> : seule la génération des données est possible (voir le guide).`);
-    const coresHelp = t.cpu_known
-      ? `Ce PC : ${t.p_cores} cœurs P (rapides) + ${t.e_cores} cœurs E (plus lents) = ${cpu} fils. Au-delà de ${t.p_cores + t.e_cores}, chaque fil en plus n'apporte qu'environ 20 %. Pour jouer en même temps, laisser 2 ou 3 fils libres.`
-      : "Moins de cœurs = PC plus utilisable pendant ce temps, mais plus lent.";
+    const coresHelp = `Maximum sur ce PC : ${cpu}${t.cpu_known ? ` (${t.p_cores} cœurs P + ${t.e_cores} cœurs E)` : ""}. Conseillé : ${Math.max(1, cpu - 1)} si le PC ne sert à rien d'autre, ${Math.max(1, cpu - 4)} pour naviguer à côté, ${Math.max(1, Math.floor(cpu / 2))} pour jouer à un jeu en même temps.`;
 
     content().innerHTML = `
       <h2>Entraîner les réseaux de neurones</h2>
@@ -261,14 +321,14 @@
         <div class="train-card">
           <h3>2. Imitation</h3>
           <p class="explain">Le réseau apprend à reproduire les choix du PIMC. Utilise la carte graphique si elle est disponible.</p>
-          <div class="tf"><span>Jeux de données</span><div id="tr-datasets" class="checks">${t.datasets.map((d) =>
+          <div class="tf"><span>Jeux de données<span class="tip" tabindex="0">i<span class="tip-text">${esc(TIPS["tr-datasets"])}</span></span></span><div id="tr-datasets" class="checks">${t.datasets.map((d) =>
             `<label><input type="checkbox" value="${esc(d.name)}" checked> ${esc(d.name)} <small>(${d.decisions.toLocaleString("fr-FR")} décisions)</small></label>`).join("") || `<small>Aucun : lancer d'abord l'étape 1.</small>`}</div></div>
           ${field("tr-epochs", "Époques", numInput("tr-epochs", 15, 1, 500), "Nombre de passages sur toutes les données.")}
           ${field("tr-batch", "Taille des lots", numInput("tr-batch", 1024, 64, 16384, 64), "Décisions traitées ensemble à chaque pas.")}
           ${field("tr-lr", "Vitesse d'apprentissage", numInput("tr-lr", 0.001, 0.00001, 0.1, 0.0001), "Trop haute : instable ; trop basse : lent.")}
           ${field("tr-hidden", "Taille du réseau", numInput("tr-hidden", 512, 64, 4096, 64), "Neurones par couche. Plus grand = plus de capacité, plus lent.")}
           ${field("tr-device", "Appareil", `<select id="tr-device"><option value="auto">automatique</option><option value="cuda">carte graphique</option><option value="cpu">processeur</option></select>`, "")}
-          ${field("tr-name", "Nom du réseau produit", `<input id="tr-name" value="reseau" maxlength="40">`, "« reseau » = Réseau (imitation). Un autre nom crée un nouveau bot.")}
+          ${field("tr-name", "Nom du réseau produit", `<input id="tr-name" value="reseau" maxlength="40">`, "« reseau » remplace le réseau d'imitation actuel ; un autre nom crée un réseau (et un bot) à part.")}
           <div class="est" id="est-train"></div>
           <button class="primary" data-start="train" ${t.torch ? "" : "disabled"}>Lancer l'imitation</button>
         </div>
@@ -283,7 +343,7 @@
           ${field("sp-entropy", "Exploration", numInput("sp-entropy", 0.01, 0, 0.2, 0.005), "Plus haut = le réseau essaie davantage de coups différents.")}
           ${field("sp-eval-every", "Évaluer toutes les … itérations", numInput("sp-eval-every", 10, 1, 10000), "")}
           ${field("sp-eval-deals", "Donnes par évaluation", numInput("sp-eval-deals", 200, 10, 5000, 10), "Plus = évaluation plus précise mais plus longue.")}
-          ${field("sp-name", "Nom du réseau produit", `<input id="sp-name" value="reseau_rl" maxlength="40">`, "« reseau_rl » = Réseau (renforcement).")}
+          ${field("sp-name", "Nom du réseau produit", `<input id="sp-name" value="reseau_rl" maxlength="40">`, "« reseau_rl » remplace le réseau de renforcement actuel ; un autre nom crée un réseau (et un bot) à part.")}
           <div class="est" id="est-selfplay"></div>
           <button class="primary" data-start="selfplay" ${t.torch ? "" : "disabled"}>Lancer le renforcement</button>
         </div>
@@ -394,14 +454,41 @@
     const t = trainData;
     const el = $("train-lists");
     if (!el) return;
+    const del = (kind, name, what) =>
+      `<button class="ghost small del" data-del-kind="${kind}" data-del-name="${esc(name)}" data-what="${esc(what)}">Supprimer</button>`;
     el.innerHTML = `<div class="train-lists">
-      <div><h2>Jeux de données</h2>${t.datasets.length ? `<table class="data"><tr><th>Nom</th><th>Décisions</th><th>Fichiers</th><th>Mis à jour</th></tr>
-        ${t.datasets.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.decisions.toLocaleString("fr-FR")}</td><td>${d.files}</td><td>${esc(d.updated)}</td></tr>`).join("")}</table>`
+      <div><h2>Jeux de données</h2>${t.datasets.length ? `<table class="data"><tr><th>Nom</th><th>Décisions</th><th>Fichiers</th><th>Mis à jour</th><th></th></tr>
+        ${t.datasets.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.decisions.toLocaleString("fr-FR")}</td><td>${d.files}</td><td>${esc(d.updated)}</td>
+          <td>${del("dataset", d.name, `le jeu de données « ${d.name} »`)}</td></tr>`).join("")}</table>`
         : `<p class="hint">Aucun pour l'instant.</p>`}</div>
-      <div><h2>Réseaux</h2>${t.models.length ? `<table class="data"><tr><th>Réseau</th><th>Mis à jour</th></tr>
-        ${t.models.map((m) => `<tr><td>${esc(m.label)}</td><td>${esc(m.updated)}</td></tr>`).join("")}</table>
-        <p class="explain">${t.versions.length} version(s) datée(s) gardée(s) dans models/versions.</p>` : `<p class="hint">Aucun pour l'instant.</p>`}</div>
+      <div><h2>Réseaux</h2>${t.models.length ? `<table class="data"><tr><th>Réseau</th><th>Taille</th><th>Mis à jour</th><th></th></tr>
+        ${t.models.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.size_kb.toLocaleString("fr-FR")} Ko</td><td>${esc(m.updated)}</td>
+          <td>${del("model", m.stem, m.label)}</td></tr>`).join("")}</table>` : `<p class="hint">Aucun pour l'instant.</p>`}
+        ${t.versions.length ? `<details class="versions"><summary>${t.versions.length} version(s) datée(s) (copies gardées à chaque entraînement, dans models/versions)</summary>
+          <table class="data"><tr><th>Version</th><th>Taille</th><th></th></tr>
+          ${t.versions.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.size_kb.toLocaleString("fr-FR")} Ko</td>
+            <td>${del("version", m.stem, m.label)}</td></tr>`).join("")}</table></details>` : ""}
+        <p class="explain">Supprimer un réseau le retire aussi des bots. Ses versions datées restent : on peut repartir de l'une d'elles.
+          La suppression est définitive (pas de corbeille).</p></div>
     </div>`;
+    for (const b of el.querySelectorAll("button[data-del-kind]")) {
+      b.onclick = async () => {
+        // Premier clic : demande de confirmation ; second clic dans les 5 secondes : suppression.
+        if (!b.classList.contains("confirm")) {
+          b.classList.add("confirm");
+          b.textContent = "Confirmer ?";
+          b.title = `Supprimer définitivement ${b.dataset.what}`;
+          setTimeout(() => { b.classList.remove("confirm"); b.textContent = "Supprimer"; }, 5000);
+          return;
+        }
+        try {
+          await api("/api/labo/neural/delete", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: b.dataset.delKind, name: b.dataset.delName }) });
+          toast(`Supprimé : ${b.dataset.what}`);
+          await renderTraining();
+        } catch (e) { toast(e.message); }
+      };
+    }
   }
 
   async function renderTrainCharts() {

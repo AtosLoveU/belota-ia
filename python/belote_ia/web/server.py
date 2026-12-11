@@ -392,6 +392,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}
 
+    @app.post("/api/labo/neural/delete")
+    async def labo_neural_delete(body: dict) -> dict:
+        try:
+            return {"deleted": trainer.delete(str(body.get("kind")), str(body.get("name")))}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.post("/api/labo/neural/stop")
     async def labo_neural_stop(body: dict) -> dict:
         trainer.stop(bool(body.get("force", False)))

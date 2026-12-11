@@ -209,6 +209,19 @@ def test_pilotage_des_entrainements(tmp_path, monkeypatch):
         assert {"essai", "essai_rl"} <= stems
         assert "net_essai_rl" in BOTS  # le nouveau réseau est devenu un bot
         assert (tmp_path / "models" / "jobs" / "timings.json").exists()
+
+        # Suppression : un réseau (et son bot), une version, un jeu de données ; noms invalides refusés.
+        info = client.get("/api/labo/neural").json()
+        version = info["versions"][0]["stem"]
+        assert client.post("/api/labo/neural/delete", json={"kind": "model", "name": "../essai"}).status_code == 400
+        assert client.post("/api/labo/neural/delete", json={"kind": "model", "name": "essai_rl"}).status_code == 200
+        assert "net_essai_rl" not in BOTS
+        assert client.post("/api/labo/neural/delete", json={"kind": "model", "name": "essai_rl"}).status_code == 400
+        assert client.post("/api/labo/neural/delete", json={"kind": "version", "name": version}).status_code == 200
+        assert client.post("/api/labo/neural/delete", json={"kind": "dataset", "name": "essai"}).status_code == 200
+        info = client.get("/api/labo/neural").json()
+        assert info["datasets"] == [] and "essai_rl" not in {m["stem"] for m in info["models"]}
+        assert version not in {m["stem"] for m in info["versions"]}
     from belote_ia.agents import refresh_bots
 
     monkeypatch.undo()

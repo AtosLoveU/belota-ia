@@ -322,6 +322,15 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); mi
 .train-card .explain { margin: 0 0 4px; }
 .tf { display: flex; flex-direction: column; align-items: stretch; gap: 2px; font-size: 13px; }
 .tf > span { color: var(--text); font-weight: 600; font-size: 12.5px; }
+.tip { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px;
+  border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font-size: 10.5px; font-weight: 700; font-style: italic;
+  cursor: help; vertical-align: 1px; font-family: Georgia, serif; }
+.tip:hover, .tip:focus { color: var(--gold); border-color: var(--gold); outline: none; }
+.tip-text { display: none; position: absolute; z-index: 30; left: 50%; top: 22px; transform: translateX(-50%); width: min(320px, 80vw);
+  background: #0b0f14; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; box-shadow: 0 6px 22px rgba(0,0,0,.5);
+  font: 400 12.5px/1.45 system-ui, sans-serif; font-style: normal; text-align: left; white-space: normal; }
+.tip:hover .tip-text, .tip:focus .tip-text { display: block; }
+.train-card:first-child .tip-text { left: -10px; transform: none; }
 .tf small { color: var(--muted); font-size: 11.5px; }
 .tf input, .tf select { padding: 5px 8px; width: 100%; }
 .checks { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
@@ -345,6 +354,10 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); mi
 .job-times { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
 .job-buttons { display: flex; gap: 8px; margin-top: 8px; }
 .job pre { white-space: pre-wrap; font-size: 11.5px; max-height: 220px; overflow: auto; background: #0b0f14; padding: 8px; border-radius: 6px; }
+button.small { padding: 3px 9px; font-size: 12px; }
+button.del.confirm { background: var(--bad); border-color: var(--bad); color: #fff; }
+.versions { margin-top: 8px; font-size: 13px; }
+.versions summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
 .train-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 
 .roadmap { list-style: none; padding: 0; margin: 0; max-width: 700px; }
@@ -404,3 +417,4 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); mi
   .player { min-width: 0; }
   .player .role { display: none; }
 }
+.humans-only[hidden] { display: none; }

@@ -652,7 +652,12 @@ Le Laboratoire, page **« Entraînement »**, permet de tout faire sans terminal
   restant (calculé d'après l'avancement réel), et deux boutons : **Arrêter proprement** (la
   tâche enregistre ce qu'elle a fait, à la fin du paquet, de l'époque ou de l'itération en cours)
   et **Forcer l'arrêt** (en dernier recours) ;
-- la liste des **jeux de données** (avec leur nombre de décisions) et des **réseaux** ;
+- une **bulle « i »** à côté de chaque réglage, qui explique en détail ce qu'il change et quelles
+  valeurs essayer ;
+- la liste des **jeux de données** (avec leur nombre de décisions), des **réseaux** et de leurs
+  **versions datées**, avec un bouton **Supprimer** (deux clics : « Supprimer » puis « Confirmer ? »).
+  La suppression est définitive. Supprimer un réseau le retire aussi des bots ; ses versions
+  datées restent, sauf si on les supprime aussi. Impossible pendant une tâche en cours ;
 - les courbes du dernier entraînement, mises à jour en direct pendant le renforcement.
 
 Comment ça marche : le serveur lance exactement les mêmes commandes que dans le terminal, dans

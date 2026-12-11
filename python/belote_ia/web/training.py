@@ -98,6 +98,36 @@ def list_models() -> tuple[list[dict], list[dict]]:
     return models, versions
 
 
+def delete_item(kind: str, name: str, running_job: dict | None = None) -> str:
+    """Supprime un réseau (« model »), une version datée (« version ») ou un jeu de données (« dataset »).
+
+    Refusé pendant une tâche, pour ne pas retirer un fichier qu'elle est en train d'utiliser."""
+    if running_job:
+        raise ValueError("impossible pendant une tâche en cours")
+    if not NAME_RE.match(name or ""):
+        raise ValueError("nom invalide")
+    if kind == "model":
+        path = models_dir() / f"{name}.pt"
+    elif kind == "version":
+        path = versions_dir() / f"{name}.pt"
+    elif kind == "dataset":
+        path = DATA_ROOT / name
+    else:
+        raise ValueError(f"type inconnu : {kind}")
+    if not path.exists():
+        raise ValueError("introuvable (déjà supprimé ?)")
+    if path.is_dir():
+        for f in path.glob("*.npz"):
+            f.unlink()
+        if not any(path.iterdir()):
+            path.rmdir()
+    else:
+        path.unlink()
+    if kind == "model":
+        refresh_bots()  # le bot correspondant disparaît des listes
+    return str(path)
+
+
 def _num(params: dict, key: str, lo: float, hi: float, cast=int):
     try:
         v = cast(params[key])
@@ -273,6 +303,9 @@ class TrainingRunner:
                 refresh_bots()  # le nouveau réseau devient disponible comme bot
                 self._refreshed = True
         return st
+
+    def delete(self, kind: str, name: str) -> str:
+        return delete_item(kind, name, self.status() if self.running() else None)
 
     def overview(self) -> dict:
         models, versions = list_models()
