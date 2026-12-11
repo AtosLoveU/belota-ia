@@ -28,6 +28,26 @@
     return r.json();
   }
 
+  /** Redessine la page `name` dans une seconde, tant qu'elle est affichée. Si le serveur ne
+   * répond pas (PC sorti de veille, par exemple), on réessaie au lieu de s'arrêter. */
+  function poll(render, name, delay = 1000) {
+    pollTimer = setTimeout(async () => {
+      if (sub !== name || currentView !== "labo") return;
+      try {
+        await render();
+      } catch (e) {
+        poll(render, name, 3000);
+      }
+    }, delay);
+  }
+
+  // Retour sur l'onglet (ou sortie de veille) : on remet à jour les pages qui suivent un calcul.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || currentView !== "labo") return;
+    if (sub === "entrainement") pollTraining(true); // (sans redessiner les formulaires)
+    else if (["duels", "classement"].includes(sub)) show(sub);
+  });
+
   async function show(name) {
     sub = name;
     for (const b of document.querySelectorAll(".labo-nav .sub")) b.classList.toggle("active", b.dataset.sub === name);
@@ -177,7 +197,7 @@
       if (!window.confirm("Effacer tous les résultats de l'arène ? (À faire quand un bot a été modifié.)")) return;
       try { await api("/api/labo/arena/clear", { method: "POST" }); renderArena(); } catch (e) { toast(e.message); }
     };
-    if (run) pollTimer = setTimeout(() => { if (sub === "classement" && currentView === "labo") renderArena(); }, 1000);
+    if (run) poll(renderArena, "classement");
   }
 
   // ---------------------------------------------------------------- entraînement
@@ -598,7 +618,11 @@
       if (sub !== "entrainement" || currentView !== "labo") return;
       try {
         trainData = await api("/api/labo/neural");
-      } catch (e) { return; }
+      } catch (e) {
+        // Serveur injoignable un moment (PC sorti de veille, réseau…) : on réessaie.
+        pollTimer = setTimeout(tick, 3000);
+        return;
+      }
       const job = trainData.job;
       renderJobPanel(job);
       const state = job ? (job.running ? "running" : job.state) : null;
@@ -674,7 +698,7 @@
         renderDuels();
       } catch (e) { toast(e.message); }
     };
-    if (run) pollTimer = setTimeout(() => { if (sub === "duels" && currentView === "labo") renderDuels(); }, 1000);
+    if (run) poll(renderDuels, "duels");
   }
 
   // ---------------------------------------------------------------- relecture des donnes
