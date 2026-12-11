@@ -193,7 +193,16 @@ class Progress:
         self.status_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.status_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.status_file)
+        # Sous Windows, remplacer un fichier échoue s'il est ouvert au même moment par un autre
+        # programme (ici le serveur qui lit l'avancement) : on réessaie un peu plus tard.
+        for attempt in range(40):
+            try:
+                tmp.replace(self.status_file)
+                return
+            except PermissionError:
+                if not force and attempt >= 3:
+                    return  # simple mise à jour : la suivante passera
+                time.sleep(0.05)
 
     def should_stop(self) -> bool:
         return bool(self.stop_file and self.stop_file.exists())

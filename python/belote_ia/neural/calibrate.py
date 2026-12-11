@@ -18,6 +18,7 @@ Les résultats remplacent ceux de models/jobs/timings.json.
 from __future__ import annotations
 
 import argparse
+import multiprocessing as mp
 import os
 import random
 import statistics
@@ -32,14 +33,17 @@ BENCH = (7, 6, 8)  # (graine, donnes, mondes)
 BENCH_REFERENCE_SEC = 2.05
 
 
-def _bench(tag: str = "0", warmup: bool = False) -> float:
-    """Le travail de la génération de données (datagen._work) sur les donnes de test ; renvoie sa durée."""
+def _bench(tag: str = "0", warmup: bool = False, bench: tuple[int, int, int] | None = None) -> float:
+    """Le travail de la génération de données (datagen._work) sur les donnes de test ; renvoie sa durée.
+
+    `bench` est passé explicitement aux processus de calcul : sous Windows, ils relisent ce
+    module et ne verraient pas une valeur de BENCH modifiée entre-temps (par un test, par exemple)."""
     import tempfile
     from pathlib import Path
 
     from .datagen import _work
 
-    seed, n, worlds = BENCH
+    seed, n, worlds = bench or BENCH
     with tempfile.TemporaryDirectory() as d:
         t0 = time.perf_counter()
         _work((seed, 1 if warmup else n, 2 if warmup else worlds, str(Path(d) / f"essai-{tag}.npz")))
@@ -53,14 +57,15 @@ def calibrate_datagen(workers: int, job=None) -> dict:
     if job:
         job.update(phase="1/4 · Bot PIMC sur un seul cœur", done=0, force=True)
     _bench(warmup=True)  # échauffement (chargements)
-    single = min(_bench(), _bench())
+    single = min(_bench(bench=BENCH), _bench(bench=BENCH))
     if job:
         job.update(phase=f"2/4 · Bot PIMC sur {workers} cœurs en même temps", done=1, force=True)
     if workers > 1:
         tags = [str(i) for i in range(workers)]
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        # « spawn » : même démarrage des processus que sous Windows, sur tous les systèmes.
+        with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
             list(pool.map(_bench, tags, [True] * workers))  # démarrage des processus
-            loaded = list(pool.map(_bench, tags))
+            loaded = list(pool.map(_bench, tags, [False] * workers, [BENCH] * workers))
         # Ralentissement de chaque processus quand tous travaillent ensemble.
         slow = max(1.0, statistics.mean(loaded) / single)
     else:

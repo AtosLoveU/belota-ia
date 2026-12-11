@@ -179,6 +179,8 @@ def test_pilotage_des_entrainements(tmp_path, monkeypatch):
         for _ in range(600):
             job = client.get("/api/labo/neural").json()["job"]
             if job and not job["running"]:
+                if job["state"] != "done":
+                    print("Journal de la tâche :\n" + job.get("log_tail", ""))
                 return job
             time.sleep(0.2)
         raise AssertionError("tâche trop longue")
