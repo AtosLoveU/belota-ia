@@ -260,3 +260,34 @@ def test_bot_hybride(tmp_path):
     # Le bot hybride peut servir de professeur pour la génération de données.
     _work((3, 2, 3, str(tmp_path / "d.npz"), str(tmp_path / "n.bin"), None))
     assert (tmp_path / "d.npz").exists()
+
+
+def test_encheres_par_la_recherche(tmp_path):
+    """La prise par la recherche note toutes les enchères légales et joue des donnes complètes."""
+    from belote_ia import Deal
+    from belote_ia._moteur import hybrid_bid_scores
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.table import play_deal
+
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    d = Deal.from_seed(3, 0)
+    o = d.observation(d.current_player())
+    sc = hybrid_bid_scores(o, str(tmp_path / "n.bin"), 4, 1)
+    assert sorted(a for a, _ in sc) == sorted(o["legal_actions"])
+    agents = [HybridAgent(tmp_path / "n.bin", k, worlds=2, threads=1, bidding="recherche") for k in range(4)]
+    for seed in range(2):
+        play_deal(Deal.from_seed(seed, seed % 4), agents)  # aucun coup illégal
+
+
+def test_iteration_experte(tmp_path, monkeypatch):
+    """Un tour complet (génération, imitation, renforcement, duel) sur un tout petit exemple."""
+    from belote_ia.neural import iterate
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path / "models"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "models").mkdir()
+    save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
+    hist = iterate.iterate(rounds=1, deals=4, worlds=2, epochs=1, rl_iterations=0, duel_deals=4, workers=1, log=lambda m: None)
+    assert len(hist) == 1 and hist[0]["decisions"] > 0
+    assert (tmp_path / "models" / "iteration" / "historique.jsonl").exists()
+    assert (tmp_path / "models" / "reseau.bin").exists()

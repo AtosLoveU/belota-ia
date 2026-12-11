@@ -167,6 +167,16 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         gen = int(params.get("generate", 0)) * t["belief_gen_sec_per_deal"] / datagen_capacity(workers, t)
         key = "belief_train_sec_per_sample_epoch_cuda" if cuda else "belief_train_sec_per_sample_epoch_cpu"
         return t["startup_sec"] + gen + int(params.get("situations", 0)) * int(params["epochs"]) * t[key]
+    if kind == "iterate":
+        # Somme des étapes d'un tour : génération (professeur hybride), imitation, renforcement, duel.
+        w = params.get("workers")
+        gen = estimate("datagen", {"deals": params["deals"], "worlds": params["worlds"], "workers": w,
+                                   "teacher": "hybride"}, cuda, gpu_name)
+        imit = estimate("train", {"samples": int(params["deals"]) * 12, "epochs": params["epochs"]}, cuda, gpu_name)
+        rl = estimate("selfplay", {"iterations": params["iterations"], "deals": 512, "workers": w, "eval_every": 10,
+                                   "eval_deals": 200}, cuda, gpu_name)
+        duel = int(params["duel"]) * 2 * 4 * t["selfplay_eval_sec_per_deal"]
+        return int(params["rounds"]) * (gen + imit + rl + duel)
     if kind == "calibrate":
         return 45.0
     raise ValueError(kind)

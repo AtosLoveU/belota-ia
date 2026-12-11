@@ -916,7 +916,33 @@ le PIMC reste devant. Le réseau de Loris est bien meilleur (+16 contre « Règl
 son PC qu'on saura si l'hybride dépasse déjà le PIMC. Plus de mondes ne change presque rien :
 c'est le réseau qui fixe le niveau.
 
-### 6.4 L'itération experte (début)
+#### Les enchères par la recherche (bot « Hybride (prise recherche) »)
+
+Le bot hybride de Loris prenait trop souvent (67 % des donnes contre 27 % pour le PIMC, et
+76 % de contrats réussis contre 90 %). Nouvelle option `bidding="recherche"` : à chaque enchère,
+le bot imagine des donnes **complètes** compatibles avec ce qu'il sait (sa main de 5 cartes, la
+carte retournée, les enchères déjà faites ; `sample_bidding_deal` redistribue le reste dans le
+bon ordre, 3 puis 2 cartes, puis le talon), essaie chaque enchère possible dans les mêmes
+donnes, laisse le réseau jouer toute la suite (enchères des autres, fin de la distribution,
+jeu de la carte) et garde l'enchère qui rapporte le plus en moyenne.
+
+Une **marge de prudence** (`bid_margin`, 10 points dans le bot) est exigée pour prendre : dans
+les donnes imaginées, les défenseurs sont joués par le réseau, qui défend moins bien qu'un bon
+joueur, ce qui rend la prise trop flatteuse. Mesures avec le réseau d'essai faible (16 mondes,
+400 donnes, contre « Hybride (prise Règles) ») :
+
+| Prise | Écart | Prises (sur 800 occasions) |
+|---|---|---|
+| réseau seul | −5,1 ± 5,2 | 354 contre 229 |
+| recherche, sans marge | −4,5 ± 6,4 | 440 contre 223 |
+| recherche, marge 10 | −0,2 ± 6,2 | 385 contre 251 |
+| recherche, marge 20 | +0,3 ± 5,4 | 340 contre 263 |
+
+Avec ce réseau faible, la prise par la recherche (avec marge) fait jeu égal avec les règles,
+mieux que le réseau seul. Plus le réseau est bon, plus la recherche devrait être juste : à
+mesurer avec le réseau de Loris.
+
+### 6.4 L'itération experte (`neural/iterate.py`, carte 5 du Laboratoire)
 
 Puisque le bot hybride est bien plus fort que le réseau seul, il peut devenir son **professeur** :
 `python -m belote_ia.neural.datagen --professeur hybride` (ou « Professeur : bot hybride »
@@ -924,3 +950,22 @@ dans le Laboratoire) génère des données où c'est l'hybride qui joue. Le rés
 l'imiter (étape 2), progresse en renforcement (étape 3)… et l'hybride construit sur ce nouveau
 réseau est encore meilleur. On recommence : c'est le principe d'AlphaZero. Le bot hybride est
 environ 2,5 fois plus rapide que le PIMC à mondes égaux, donc cette génération est plus courte.
+
+`python -m belote_ia.neural.iterate --tours 3` enchaîne tout automatiquement. Un **tour** :
+
+| Étape | Ce qui se passe | Part du temps |
+|---|---|---|
+| 1. Génération | le bot hybride (réseau actuel + croyance si elle existe) joue `--donnes` donnes | ~70 % |
+| 2. Imitation | un **candidat** (nouveau réseau, même taille) apprend à imiter ces décisions | court |
+| 3. Renforcement | le candidat progresse en jouant (`--iterations`, part d'adversaires forts `--forts`) | ~25 % |
+| 4. Sélection | duel candidat contre réseau actuel, réseaux seuls (`--duel` donnes, rapide) | court |
+
+Le candidat n'est **adopté** que s'il gagne le duel : il remplace alors `reseau.pt` et
+`reseau_rl.pt` (les anciens sont gardés dans `models/versions`), et le tour suivant utilise un
+professeur plus fort. Sinon l'ancien réseau reste en place : un mauvais tour ne fait jamais
+régresser l'IA. Les candidats vivent dans `models/iteration/` (ils n'apparaissent pas comme
+bots) et chaque tour est noté dans `models/iteration/historique.jsonl` (décisions, précision
+d'imitation, écart du duel, adopté ou non).
+
+Réglages par défaut : 20 000 donnes, 24 mondes, 15 époques, 300 itérations, duel de 2 000
+donnes. Sur le PC de Loris, l'estimation est d'environ 2 heures par tour.

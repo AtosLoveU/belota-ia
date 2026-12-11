@@ -32,9 +32,11 @@ MODULES = {
     "selfplay": "belote_ia.neural.selfplay",
     "calibrate": "belote_ia.neural.calibrate",
     "belief": "belote_ia.neural.belief",
+    "iterate": "belote_ia.neural.iterate",
 }
 LABELS = {"datagen": "Génération des données", "train": "Imitation", "selfplay": "Renforcement",
-          "calibrate": "Mesure de la vitesse du PC", "belief": "Réseau de croyance"}
+          "calibrate": "Mesure de la vitesse du PC", "belief": "Réseau de croyance",
+          "iterate": "Itération experte"}
 
 _gpu_cache: dict | None = None
 _count_cache: dict[tuple[str, float], tuple[int, int]] = {}
@@ -241,6 +243,18 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
             args += ["--start", str(start_path)]
         else:
             args += ["--start", str(jobs_dir() / "aucun.pt")]  # fichier absent : on part d'un réseau neuf
+    elif kind == "iterate":
+        q = {
+            "rounds": _num(p, "rounds", 1, 50),
+            "deals": _num(p, "deals", 100, 1_000_000),
+            "worlds": _num(p, "worlds", 4, 128),
+            "epochs": _num(p, "epochs", 1, 200),
+            "iterations": _num(p, "iterations", 0, 100_000),
+            "duel": _num(p, "duel", 100, 50_000),
+            "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
+        }
+        args = ["--tours", q["rounds"], "--donnes", q["deals"], "--mondes", q["worlds"], "--epochs", q["epochs"],
+                "--iterations", q["iterations"], "--duel", q["duel"], "--workers", q["workers"]]
     elif kind == "calibrate":
         q, args = {}, []
     else:
@@ -306,7 +320,7 @@ class TrainingRunner:
     def start(self, kind: str, params: dict) -> None:
         if self.running():
             raise ValueError("une tâche est déjà en cours")
-        if kind in ("train", "selfplay", "belief") and not torch_available():
+        if kind in ("train", "selfplay", "belief", "iterate") and not torch_available():
             raise ValueError("PyTorch n'est pas installé (voir le guide)")
         args, q = build_command(kind, params)
         jobs_dir().mkdir(parents=True, exist_ok=True)

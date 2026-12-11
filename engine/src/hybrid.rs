@@ -202,10 +202,155 @@ pub fn hybrid_scores(
         .collect()
 }
 
+/// Ce que sait un joueur pendant les enchères.
+#[derive(Clone, Debug)]
+pub struct BiddingInfo {
+    pub seat: u8,
+    pub dealer: u8,
+    /// Mes 5 cartes.
+    pub hand: CardSet,
+    pub turned: Card,
+    /// Les enchères déjà faites, dans l'ordre.
+    pub bids: Vec<(u8, Action)>,
+}
+
+/// Une donne imaginée au moment des enchères : ma main et la carte retournée sont les vraies,
+/// les 5 cartes des autres et le talon (les 11 cartes restantes) sont tirés au hasard.
+pub fn sample_bidding_deal(info: &BiddingInfo, rules: &Rules, rng: &mut Rng) -> Option<Deal> {
+    let mut rest: Vec<Card> = CardSet::FULL
+        .minus(info.hand)
+        .iter()
+        .filter(|&c| c != info.turned)
+        .collect();
+    rng.shuffle(&mut rest);
+    let mut hands = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    hands[info.seat as usize] = info.hand.iter().collect();
+    let mut it = rest.into_iter();
+    for s in 0..4u8 {
+        if s != info.seat {
+            hands[s as usize] = it.by_ref().take(5).collect();
+        }
+    }
+    let stock: Vec<Card> = it.collect();
+    // Paquet rangé pour que la distribution (3 puis 2 cartes) donne exactement ces mains.
+    let mut deck = Vec::with_capacity(32);
+    for (from, n) in [(0usize, 3usize), (3, 2)] {
+        let mut s = (info.dealer + 1) % 4;
+        for _ in 0..4 {
+            deck.extend_from_slice(&hands[s as usize][from..from + n]);
+            s = (s + 1) % 4;
+        }
+    }
+    deck.push(info.turned);
+    deck.extend(stock);
+    let mut d = Deal::new(rules.clone(), info.dealer, deck);
+    for &(s, a) in &info.bids {
+        if d.current_player() != Some(s) {
+            return None;
+        }
+        d.apply(a).ok()?;
+    }
+    (d.current_player() == Some(info.seat)).then_some(d)
+}
+
+/// Note de chaque enchère possible (passer, prendre, prendre à une autre couleur) : écart moyen
+/// de points de la donne quand on la fait, puis que le réseau joue toute la suite (enchères des
+/// autres comprises) dans des donnes imaginées. Les mêmes donnes servent pour chaque enchère.
+pub fn hybrid_bid_scores(
+    info: &BiddingInfo,
+    rules: &Rules,
+    params: &HybridParams,
+) -> Vec<(Action, f64)> {
+    let mut rng = Rng::new(params.seed);
+    let deals: Vec<Deal> = (0..params.worlds)
+        .filter_map(|_| sample_bidding_deal(info, rules, &mut rng))
+        .collect();
+    let Some(first) = deals.first() else {
+        return Vec::new();
+    };
+    let actions = first.legal_actions();
+    if actions.len() <= 1 {
+        return actions.into_iter().map(|a| (a, 0.0)).collect();
+    }
+    let threads = params.threads.max(1).min(deals.len());
+    let chunk = deals.len().div_ceil(threads);
+    let net = &params.net;
+    let sums: Vec<Vec<f64>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = deals
+            .chunks(chunk)
+            .map(|ds| {
+                let actions = &actions;
+                scope.spawn(move || {
+                    let mut s = vec![0.0; actions.len()];
+                    for d in ds {
+                        for (k, &a) in actions.iter().enumerate() {
+                            let mut dc = d.clone();
+                            dc.apply(a).expect("enchère autorisée");
+                            s[k] += if dc.current_player().is_some() {
+                                rollout(net, dc, info.seat)
+                            } else {
+                                // donne finie tout de suite (tout le monde a passé) : redistribution
+                                let pts = dc.outcome().expect("donne finie").points;
+                                let me = team_of(info.seat) as usize;
+                                pts[me] as f64 - pts[1 - me] as f64
+                            };
+                        }
+                    }
+                    s
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("fil de calcul"))
+            .collect()
+    });
+    let n = deals.len() as f64;
+    actions
+        .iter()
+        .enumerate()
+        .map(|(k, &a)| (a, sums.iter().map(|s| s[k]).sum::<f64>() / n))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pimc::input_from_deal;
+
+    #[test]
+    fn donne_imaginee_pendant_les_encheres() {
+        let rules = Rules::default();
+        let mut rng = Rng::new(3);
+        for seed in 0..30u64 {
+            let mut d = Deal::from_seed(rules.clone(), (seed % 4) as u8, seed);
+            // quelques enchères (sans prendre)
+            for _ in 0..(seed % 6) {
+                if d.current_player().is_none() || d.trump().is_some() {
+                    break;
+                }
+                d.apply(Action::Pass).unwrap();
+            }
+            let Some(seat) = d.current_player() else {
+                continue;
+            };
+            if d.trump().is_some() {
+                continue;
+            }
+            let obs = d.observation(seat);
+            let info = BiddingInfo {
+                seat,
+                dealer: d.dealer(),
+                hand: d.hand(seat),
+                turned: d.turned_card().unwrap(),
+                bids: obs.bids.clone(),
+            };
+            let im = sample_bidding_deal(&info, &rules, &mut rng).expect("donne imaginée");
+            // Je vois exactement la même chose que dans la vraie donne.
+            assert_eq!(encode(&im.observation(seat)).0, encode(&obs).0);
+            assert_eq!(im.legal_actions(), d.legal_actions());
+        }
+    }
 
     #[test]
     fn la_donne_reconstruite_avec_les_vraies_mains_est_identique() {

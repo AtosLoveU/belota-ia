@@ -318,6 +318,13 @@
       au jeu de données « croyance ». 20 000 donnes ≈ 500 000 situations ; au-delà de ~100 000 donnes, le gain devient faible.`,
     "bl-datasets": `Jeux de données qui contiennent les vraies mains : « croyance » (faux humains, ci-dessus) et ceux générés à
       l'étape 1 depuis la phase 6 (parties du PIMC). Les mélanger apprend au réseau à deviner contre des styles de jeu variés.`,
+    "it-rounds": `Un tour = le bot hybride (meilleur réseau + recherche) joue des donnes, un nouveau réseau apprend à l'imiter
+      puis progresse par renforcement, et il remplace l'ancien seulement s'il le bat en duel. Le tour suivant part du
+      meilleur réseau : le professeur s'améliore avec l'élève. Chaque tour dure plusieurs heures.`,
+    "it-deals": `Donnes jouées par le bot hybride à chaque tour (environ 12 décisions par donne). C'est l'étape la plus longue.`,
+    "it-worlds": `Mondes imaginés par la recherche à chaque décision du professeur. Plus = professeur plus fort mais plus lent.`,
+    "it-iterations": `Itérations de renforcement après l'imitation, comme à l'étape 3.`,
+    "it-duel": `Donnes du duel « nouveau réseau contre réseau actuel » (réseaux seuls, rapide). Le nouveau n'est adopté que s'il gagne.`,
     "bl-epochs": `Passages sur toutes les données. La bonne réponse plafonne vite (vers 10 époques) : au-delà, peu de gain.`,
     "bl-hidden": `Neurones par couche cachée (2 couches). 256 suffit pour ~500 000 situations.`,
     "sp-snapshots": `Chaque adversaire du réseau est soit une ancienne version de lui-même (enregistrée régulièrement
@@ -428,12 +435,25 @@
           <div class="est" id="est-belief"></div>
           <button class="primary" data-start="belief" ${t.torch ? "" : "disabled"}>Lancer</button>
         </div>
+        <div class="train-card">
+          <h3>5. Itération experte <small class="muted">(phase 6)</small></h3>
+          <p class="explain">Le bot hybride devient le professeur du réseau, tour après tour (génération, imitation, renforcement, duel). Les anciens réseaux restent dans les versions.</p>
+          ${field("it-rounds", "Tours", numInput("it-rounds", 1, 1, 50), "")}
+          ${field("it-deals", "Donnes par tour", numInput("it-deals", 20000, 100, 1000000, 1000), "")}
+          ${field("it-worlds", "Mondes de la recherche", numInput("it-worlds", 24, 4, 128, 4), "")}
+          ${field("it-epochs", "Époques d'imitation", numInput("it-epochs", 15, 1, 200), "")}
+          ${field("it-iterations", "Itérations de renforcement", numInput("it-iterations", 300, 0, 100000, 10), "")}
+          ${field("it-duel", "Donnes du duel de sélection", numInput("it-duel", 2000, 100, 50000, 100), "")}
+          ${field("it-workers", "Cœurs utilisés", numInput("it-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          <div class="est" id="est-iterate"></div>
+          <button class="primary" data-start="iterate" ${t.torch && t.models.some((m) => !m.belief) ? "" : "disabled"}>Lancer</button>
+        </div>
       </div>
       <div id="train-lists"></div>
       <div id="train-charts"></div>`;
 
     for (const b of content().querySelectorAll("button[data-start]")) b.onclick = () => startJob(b.dataset.start);
-    for (const kind of ["datagen", "train", "selfplay", "belief"]) {
+    for (const kind of ["datagen", "train", "selfplay", "belief", "iterate"]) {
       const card = content().querySelector(`button[data-start="${kind}"]`).closest(".train-card");
       for (const el of card.querySelectorAll("input, select")) el.addEventListener("input", () => scheduleEstimate(kind));
       scheduleEstimate(kind);
@@ -448,6 +468,10 @@
   function paramsFor(kind) {
     const v = (id) => $(id).value;
     if (kind === "belief") return paramsBelief();
+    if (kind === "iterate") return {
+      rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),
+      iterations: +v("it-iterations"), duel: +v("it-duel"), workers: +v("it-workers"),
+    };
     if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset"), teacher: v("dg-teacher") };
     if (kind === "train") return {
       datasets: [...document.querySelectorAll("#tr-datasets input:checked")].map((x) => x.value),
@@ -635,7 +659,7 @@
         if ($("tr-datasets")) $("tr-datasets").innerHTML = datasetChecks("train");
         if ($("bl-datasets")) $("bl-datasets").innerHTML = datasetChecks("belief");
         renderCalibLine();
-        for (const kind of ["datagen", "train", "selfplay", "belief"]) scheduleEstimate(kind);
+        for (const kind of ["datagen", "train", "selfplay", "belief", "iterate"]) scheduleEstimate(kind);
       }
       lastJobState = state;
       if (job && job.running) pollTimer = setTimeout(tick, 1500);

@@ -17,7 +17,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
 | 4 | Bot PIMC : solveur à cartes visibles en Rust + échantillonnage des mains | ✅ terminé |
 | 5 | Réseau de neurones : imitation du PIMC puis renforcement (self-play) | ✅ terminé (2e de l'arène, derrière le PIMC) |
-| 6 | IA hybride (niveau 5) : réseau dans le moteur, réseau de croyance, recherche guidée | 🔧 en cours (6.1 à 6.3 faits, 6.4 commencé) |
+| 6 | IA hybride (niveau 5) : réseau dans le moteur, réseau de croyance, recherche guidée | 🔧 en cours (6.1 à 6.4 faits) |
 
 ## Structure
 
@@ -160,13 +160,13 @@ disponible dans le Laboratoire, page « Entraînement », carte 4.
 
 Bot **« Hybride »** (le meilleur réseau + une recherche dans des mondes imaginés) : disponible
 automatiquement dès qu'un réseau existe. Itération experte (le bot hybride devient le
-professeur) :
+professeur ; génération, imitation, renforcement puis duel de sélection, tour après tour) :
 
 ```powershell
-python -m belote_ia.neural.datagen --deals 20000 --professeur hybride --dataset hybride
-python -m belote_ia.neural.train --dataset hybride --epochs 15
-python -m belote_ia.neural.selfplay --iterations 300
+python -m belote_ia.neural.iterate --tours 3
 ```
+
+Aussi disponible dans le Laboratoire, page « Entraînement », carte 5.
 
 ### Utiliser le moteur depuis Python
 

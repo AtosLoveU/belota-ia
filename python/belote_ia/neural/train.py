@@ -54,8 +54,10 @@ def train(
     seed: int = 0,
     progress=None,
     job=None,
+    keep_version: bool = True,
 ) -> dict:
-    """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif."""
+    """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif.
+    keep_version : garder une copie datée dans models/versions (non pour un « candidat »)."""
     device = device or pick_device()
     out = Path(out) if out else models_dir() / "reseau.pt"
     log_path = Path(log_path) if log_path else out.with_name("train_log.jsonl")
@@ -144,7 +146,7 @@ def train(
         raise RuntimeError("arrêt avant la fin de la première époque : aucun réseau enregistré")
     save_model(model.cpu(), out, {"kind": "imitation", "samples": int(n), "epochs": epochs,
                                    "val_accuracy": history[-1]["val_accuracy"]})
-    version = save_version(out, "reseau")
+    version = save_version(out, "reseau") if keep_version else None
     from .jobs import save_timing
 
     key = "train_sec_per_sample_epoch_cuda" if device == "cuda" else "train_sec_per_sample_epoch_cpu"

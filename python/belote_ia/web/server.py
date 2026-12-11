@@ -42,6 +42,7 @@ BOT_EXTRA_DESCRIPTIONS = {
     "pimc_croyance": "Le PIMC, avec le réseau de croyance pour imaginer des mains plus réalistes.",
     "hybride": "Le meilleur réseau, qui vérifie chaque carte en faisant jouer la fin de la donne dans des mondes imaginés.",
     "hybride_regles": "Comme Hybride, mais la prise et les annonces sont faites par le bot à règles (comme le PIMC).",
+    "hybride_recherche": "Comme Hybride, mais chaque enchère est essayée dans des donnes imaginées avant de prendre ou passer.",
     "hybride_croyance": "Hybride, avec le réseau de croyance pour imaginer des mains plus réalistes.",
 }
 

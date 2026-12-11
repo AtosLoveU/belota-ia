@@ -758,6 +758,65 @@ fn hybrid_scores(
         .collect())
 }
 
+/// Enchères par la recherche : note de chaque enchère possible (passer, prendre…), en faisant
+/// jouer toute la suite de la donne par le réseau `net` dans `worlds` donnes imaginées.
+#[pyfunction]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None))]
+fn hybrid_bid_scores(
+    py: Python<'_>,
+    obs: &Bound<'_, PyDict>,
+    net: &str,
+    worlds: usize,
+    seed: u64,
+    threads: usize,
+    rules: Option<PyRef<'_, PyRules>>,
+) -> PyResult<Vec<(u32, f64)>> {
+    let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
+        obs.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("observation incomplète : {k}")))
+    };
+    let bids: Vec<(u8, u8)> = get("bids")?.extract()?;
+    let bids = bids
+        .into_iter()
+        .map(|(s, a)| {
+            Action::from_id(a)
+                .map(|a| (s, a))
+                .ok_or_else(|| PyValueError::new_err("enchère inconnue"))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let hand: Vec<u8> = get("hand")?.extract()?;
+    let mut hs = CardSet::EMPTY;
+    for c in hand {
+        hs.insert(card_from_id(c)?);
+    }
+    let turned: Option<u8> = get("turned")?.extract()?;
+    let turned = turned.ok_or_else(|| {
+        PyValueError::new_err("pas de carte retournée : ce ne sont pas les enchères")
+    })?;
+    let info = belote_engine::hybrid::BiddingInfo {
+        seat: get("seat")?.extract()?,
+        dealer: get("dealer")?.extract()?,
+        hand: hs,
+        turned: card_from_id(turned)?,
+        bids,
+    };
+    let net = belote_engine::nn::Mlp::load_cached(std::path::Path::new(net))
+        .map_err(PyValueError::new_err)?;
+    let rules = rules_or_default(rules);
+    let params = belote_engine::hybrid::HybridParams {
+        worlds,
+        seed,
+        threads,
+        belief: None,
+        net,
+    };
+    let scores = py.detach(|| belote_engine::hybrid::hybrid_bid_scores(&info, &rules, &params));
+    Ok(scores
+        .into_iter()
+        .map(|(a, v)| (a.to_id() as u32, v))
+        .collect())
+}
+
 /// Répartitions des cartes imaginées par le PIMC (pour vérifier et mesurer le tirage des
 /// mondes, avec ou sans réseau de croyance). Renvoie, pour chaque monde, les 4 mains.
 #[pyfunction]
@@ -958,6 +1017,7 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(heuristic_card_scores, m)?)?;
     m.add_function(wrap_pyfunction!(pimc_sample_worlds, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(hybrid_bid_scores, m)?)?;
     m.add_function(wrap_pyfunction!(parse_card, m)?)?;
     m.add_function(wrap_pyfunction!(action_name, m)?)?;
     m.add_function(wrap_pyfunction!(suit_name, m)?)?;

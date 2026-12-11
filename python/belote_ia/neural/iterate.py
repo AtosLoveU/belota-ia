@@ -1,0 +1,193 @@
+"""Itération experte automatique (phase 6.4).
+
+Le bot hybride (meilleur réseau + recherche) joue bien mieux que le réseau seul. Il devient
+donc le professeur du réseau. Un « tour » :
+
+1. **génération** : le bot hybride joue des donnes ; ses décisions sont enregistrées ;
+2. **imitation** : un nouveau réseau (« candidat ») apprend à l'imiter ;
+3. **renforcement** : le candidat progresse en jouant ;
+4. **comparaison** : duel candidat contre réseau actuel (réseaux seuls, rapide). Si le candidat
+   gagne, il devient le réseau actuel (reseau.pt et reseau_rl.pt ; les anciens restent dans
+   models/versions). Sinon, on garde l'ancien.
+
+Le tour suivant repart du meilleur réseau : le professeur s'améliore avec l'élève. C'est le
+principe d'AlphaZero (avec une recherche plus simple).
+
+    python -m belote_ia.neural.iterate --tours 3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+from . import models_dir, save_version
+from .datagen import DATA_ROOT, generate
+from .export import ensure_bin
+
+
+class Step:
+    """Avancement d'une étape, ramené à l'avancement global (pour la barre de progression)."""
+
+    def __init__(self, job, label: str, start: float, width: float) -> None:
+        self.job, self.label, self.start, self.width = job, label, start, width
+
+    def update(self, phase: str | None = None, done: float | None = None, total: float | None = None,
+               force: bool = False, **extra) -> None:
+        if self.job is None:
+            return
+        kw = {}
+        if phase is not None:
+            kw["phase"] = f"{self.label} · {phase}"
+        if done is not None and total:
+            kw["done"] = round(1000 * (self.start + self.width * min(1.0, done / total)))
+            kw["total"] = 1000
+        self.job.update(force=force, **kw)
+
+    def should_stop(self) -> bool:
+        return self.job is not None and self.job.should_stop()
+
+
+def best_network() -> Path:
+    for name in ("reseau_rl", "reseau"):
+        p = models_dir() / f"{name}.pt"
+        if p.exists():
+            return p
+    raise SystemExit("aucun réseau entraîné : il faut d'abord models/reseau.pt (imitation du PIMC)")
+
+
+def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float]:
+    """Écart moyen (et marge) du réseau a contre le réseau b, en donnes dupliquées."""
+    from ..agents import BOTS
+    from ..evaluation import mean_and_margin, team_duel
+    from ..hybrid import RustNetAgent
+
+    BOTS["_iter_a"] = ("candidat", lambda s: RustNetAgent(ensure_bin(a)))
+    BOTS["_iter_b"] = ("actuel", lambda s: RustNetAgent(ensure_bin(b)))
+    try:
+        st = team_duel(("_iter_a", "_iter_a"), ("_iter_b", "_iter_b"), deals, seed)
+    finally:
+        BOTS.pop("_iter_a", None)
+        BOTS.pop("_iter_b", None)
+    return mean_and_margin(st.diffs)
+
+
+def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
+            duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, job=None, log=print) -> list[dict]:
+    import torch
+
+    from .ppo import Config
+    from .ppo import train as train_rl
+    from .train import train as train_imitation
+
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    history = []
+    log_path = models_dir() / "iteration" / "historique.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    for k in range(1, rounds + 1):
+        if job is not None and job.should_stop():
+            break
+        base = (k - 1) / rounds
+        span = 1 / rounds
+
+        def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
+            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a))
+
+        current = best_network()
+        hidden = torch.load(current, map_location="cpu", weights_only=False)["hidden"]
+        belief = models_dir() / "croyance" / "croyance.bin"
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        data = DATA_ROOT / f"iteration-{stamp}"
+        t0 = time.time()
+
+        # 1. Le bot hybride joue (l'étape la plus longue).
+        s = step("1/4 génération par le bot hybride", 0.0, 0.7)
+        s.update(phase=f"{deals} donnes sur {workers} cœurs", done=0, total=1, force=True)
+        n = generate(deals, data, workers, worlds, teacher_net=str(ensure_bin(current)),
+                     teacher_belief=str(belief) if belief.exists() else None, should_stop=s.should_stop,
+                     progress=lambda d, t, samples, s=s: s.update(phase=f"{samples} décisions", done=d, total=t))
+        log(f"Tour {k} : {n} décisions du bot hybride ({(time.time() - t0) / 60:.0f} min)")
+        if s.should_stop():
+            break
+
+        # 2. Imitation.
+        s = step("2/4 imitation", 0.7, 0.75)
+        work = models_dir() / "iteration"  # sous-dossier : les candidats n'apparaissent pas comme bots
+        work.mkdir(parents=True, exist_ok=True)
+        cand = work / "candidat.pt"
+        res = train_imitation([data], out=cand, epochs=epochs, hidden=hidden, job=s, keep_version=False)
+        acc = res["history"][-1]["val_accuracy"] if res.get("history") else None
+        log(f"Tour {k} : imitation, précision {acc:.1%}" if acc is not None else f"Tour {k} : imitation")
+        if s.should_stop():
+            break
+
+        # 3. Renforcement.
+        s = step("3/4 renforcement", 0.75, 0.97)
+        cand_rl = work / "candidat_rl.pt"
+        if rl_iterations > 0:
+            train_rl(Config(iterations=rl_iterations, workers=workers, strong_prob=strong), start=cand, out=cand_rl,
+                     log_path=work / "train_log.jsonl", keep_version=False, job=s)
+        else:
+            shutil.copy2(cand, cand_rl)
+        if s.should_stop():
+            break
+
+        # 4. Comparaison (réseaux seuls : rapide).
+        s = step("4/4 comparaison", 0.97, 1.0)
+        s.update(phase=f"duel de {duel_deals} donnes", done=0, total=1, force=True)
+        mean, margin = duel_nets(cand_rl, current, duel_deals, seed=k)
+        promoted = mean > 0
+        row = {"tour": k, "date": time.strftime("%Y-%m-%d %H:%M:%S"), "donnees": data.name, "decisions": n,
+               "precision_imitation": acc, "ecart": mean, "marge": margin, "adopte": promoted,
+               "minutes": round((time.time() - t0) / 60, 1)}
+        if promoted:
+            # Le candidat devient le réseau actuel (les anciens restent dans models/versions).
+            for src, name in ((cand, "reseau"), (cand_rl, "reseau_rl")):
+                dst = models_dir() / f"{name}.pt"
+                if dst.exists():
+                    save_version(dst, name)
+                shutil.copy2(src, dst)
+                ensure_bin(dst)
+        log(f"Tour {k} : candidat contre réseau actuel {mean:+.1f} ± {margin:.1f} → "
+            + ("adopté" if promoted else "gardé l'ancien"))
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+        history.append(row)
+        s.update(done=1, total=1, force=True)
+    return history
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Itération experte : le bot hybride devient le professeur du réseau")
+    parser.add_argument("--tours", type=int, default=1)
+    parser.add_argument("--donnes", type=int, default=20000, help="donnes jouées par le bot hybride à chaque tour")
+    parser.add_argument("--mondes", type=int, default=24, help="mondes de la recherche hybride")
+    parser.add_argument("--epochs", type=int, default=15)
+    parser.add_argument("--iterations", type=int, default=300, help="itérations de renforcement à chaque tour")
+    parser.add_argument("--duel", type=int, default=2000, help="donnes du duel candidat contre réseau actuel")
+    parser.add_argument("--forts", type=float, default=0.5, help="part d'adversaires forts pendant le renforcement")
+    parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--status", default=None)
+    parser.add_argument("--stop-file", default=None)
+    args = parser.parse_args()
+    from .jobs import Progress
+
+    job = Progress(args.status, args.stop_file, "iterate")
+    job.update(phase="Démarrage", done=0, total=1000, force=True)
+    try:
+        hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
+                       args.workers, args.forts, job=job, log=lambda m: print(m, flush=True))
+    except Exception as e:
+        job.finish("error", phase=f"Erreur : {e}")
+        raise
+    adopted = sum(r["adopte"] for r in hist)
+    job.finish("stopped" if job.should_stop() else "done",
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)")
+
+
+if __name__ == "__main__":
+    main()

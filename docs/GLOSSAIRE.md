@@ -169,3 +169,11 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Export (.bin)** : copie des nombres appris par un réseau dans un format simple, lu par le
   moteur Rust sans passer par Python.
 - **µs (microseconde)** : un millionième de seconde.
+- **Itération experte** : boucle d'apprentissage où un « expert » (ici le bot hybride : réseau +
+  recherche) joue, puis le réseau apprend à l'imiter ; le réseau devient meilleur, donc l'expert
+  construit dessus aussi, et on recommence. C'est le principe d'AlphaZero.
+- **Candidat** : nouveau réseau produit par un tour d'itération experte. Il ne remplace le réseau
+  actuel que s'il le bat en duel (« sélection »).
+- **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine
+  des donnes complètes compatibles avec sa main et la carte retournée, joue chaque enchère
+  possible jusqu'au bout avec le réseau, et garde celle qui rapporte le plus en moyenne.

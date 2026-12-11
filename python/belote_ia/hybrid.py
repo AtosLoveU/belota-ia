@@ -14,7 +14,7 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
-from ._moteur import DECLARE_YES, RustNet, Rules, canonical_action, hybrid_scores
+from ._moteur import DECLARE_YES, PASS, RustNet, Rules, canonical_action, hybrid_bid_scores, hybrid_scores
 from .agents import Agent
 from .pimc import default_threads
 
@@ -49,12 +49,20 @@ class HybridAgent(Agent):
         rules: Rules | None = None,
         name: str = "Hybride",
         bidding: str = "reseau",
+        bid_margin: float = 0.0,
     ) -> None:
-        """bidding : qui décide la prise et les annonces, « reseau » ou « regles » (le bot à
-        règles, comme le PIMC : utile pour comparer seulement le jeu de la carte)."""
+        """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
+        règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
+        « recherche » (chaque enchère est essayée dans des donnes imaginées, dont le réseau
+        joue toute la suite). Les annonces sont toujours décidées par le réseau.
+        bid_margin : avec « recherche », points d'avance exigés pour prendre plutôt que passer
+        (prudence : un réseau faible défend mal dans les donnes imaginées, ce qui rend la prise
+        trop flatteuse)."""
         self.rng = random.Random(seed)
         self.net_path = str(net)
         self.policy = RustNetAgent(net)
+        self.bidding = bidding
+        self.bid_margin = bid_margin
         if bidding == "regles":
             from .heuristic import HeuristicAgent
 
@@ -72,6 +80,8 @@ class HybridAgent(Agent):
         if len(legal) == 1:
             return legal[0]
         if obs["phase"] != "jeu" or DECLARE_YES in legal:
+            if self.bidding == "recherche" and obs["phase"] != "jeu":
+                return self.search_bid(obs)
             return self.bidder.choose(obs)
         scores = dict(self.score_cards(obs))
         best = max(scores.values())
@@ -82,6 +92,18 @@ class HybridAgent(Agent):
         z = self.policy.logits(obs)
         perm = obs["suit_perm"]
         return max(tied, key=lambda c: z[canonical_action(c, perm)])
+
+    def search_bid(self, obs: dict) -> int:
+        scores = dict(hybrid_bid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
+                                        self.rules))
+        if not scores:
+            return self.policy.choose(obs)
+        scores = {a: v - (self.bid_margin if a != PASS else 0.0) for a, v in scores.items()}
+        best = max(scores.values())
+        tied = [a for a, v in scores.items() if v >= best - 1e-9]
+        z = self.policy.logits(obs)
+        perm = obs["suit_perm"]
+        return max(tied, key=lambda a: z[canonical_action(a, perm)])
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
         return hybrid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
