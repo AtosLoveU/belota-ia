@@ -125,36 +125,58 @@ def calibrate_training(job=None) -> dict:
     return out
 
 
-def calibrate_selfplay(job=None) -> dict:
-    import tempfile
-    from pathlib import Path
-
+def calibrate_selfplay(workers: int, job=None) -> dict:
+    """Renforcement : jouer des donnes (un processus de jeu, puis `workers`), ajuster le
+    réseau, évaluer. Les donnes sont jouées comme pendant un vrai entraînement : dans des
+    processus de jeu séparés."""
     import torch
 
-    from .model import BeloteNet, save_model
-    from .selfplay import Config, collect, evaluate, ppo_update
+    from .jobs import datagen_capacity
+    from .model import BeloteNet
+    from .ppo import Config, ppo_update
+    from .workers import ParallelPlay
 
     if job:
         job.update(phase="4/4 · Renforcement : parties jouées par le réseau", done=3, force=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    cfg = Config(deals_per_iter=128, parallel=128)
+    cfg = Config()
     rng = random.Random(0)
     model = BeloteNet().to(device)
     opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
     pool = [BeloteNet().eval()]
-    collect(model, pool, Config(deals_per_iter=16, parallel=16), rng, device)  # échauffement
-    t0 = time.perf_counter()
-    batch, _ = collect(model, pool, cfg, rng, device)
-    ppo_update(model, opt, batch, cfg, device)
-    per_deal = (time.perf_counter() - t0) / cfg.deals_per_iter
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "essai.pt"
-        save_model(model.cpu(), path, {"kind": "calibration"})
-        evaluate(path, 2, 0)  # échauffement
+    out = {}
+    one = ParallelPlay(1)
+    try:
+        one.collect(model, pool, 16, 16, 0.5, rng)  # démarrage
+        n = cfg.deals_per_iter  # comme une vraie itération (512 donnes)
         t0 = time.perf_counter()
-        evaluate(path, 6, 1)
-        per_eval = (time.perf_counter() - t0) / (6 * 4)
-    return {"selfplay_sec_per_deal": per_deal, "selfplay_sec_per_eval_deal": per_eval}
+        batch, _ = one.collect(model, pool, n, cfg.parallel, 0.5, rng)
+        out["selfplay_play_sec_per_deal"] = (time.perf_counter() - t0) / n
+        t0 = time.perf_counter()
+        ppo_update(model, opt, batch, cfg, device)
+        out["selfplay_update_sec_per_deal"] = (time.perf_counter() - t0) / n
+        items = [(rng.getrandbits(64), i % 4) for i in range(8)]
+        one.evaluate(model, items[:2])  # échauffement
+        t0 = time.perf_counter()
+        one.evaluate(model, items)
+        out["selfplay_eval_sec_per_deal"] = (time.perf_counter() - t0) / (len(items) * 4)
+    finally:
+        one.close()
+    if workers > 1:
+        if job:
+            job.update(phase=f"4/4 · Renforcement sur {workers} processus", done=3.5, force=True)
+        runner = ParallelPlay(workers)
+        try:
+            n = cfg.deals_per_iter  # comme une vraie itération
+            runner.collect(model, pool, workers, 16, 0.5, rng)  # démarrage des processus
+            t0 = time.perf_counter()
+            runner.collect(model, pool, n, cfg.parallel, 0.5, rng)
+            par = time.perf_counter() - t0
+        finally:
+            runner.close()
+        ideal = n * out["selfplay_play_sec_per_deal"] / datagen_capacity(workers)
+        out["selfplay_parallel_overhead"] = max(0.0, par - ideal) / n  # secondes de surcoût par donne
+    return out
 
 
 def run(workers: int | None = None, job=None) -> dict:
@@ -166,7 +188,7 @@ def run(workers: int | None = None, job=None) -> dict:
     res = calibrate_datagen(workers, job)
     if torch_available():
         res.update(calibrate_training(job))
-        res.update(calibrate_selfplay(job))
+        res.update(calibrate_selfplay(workers, job))
     data = _read_saved()
     data.update(res)
     data["calibrated_at"] = time.strftime("%d/%m/%Y %H:%M")

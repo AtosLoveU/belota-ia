@@ -24,7 +24,7 @@ import math
 import random
 from dataclasses import dataclass
 
-from ._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE
+from ._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE, heuristic_card_scores
 from .agents import Agent
 from .knowledge import (
     Knowledge,
@@ -107,8 +107,9 @@ class HeuristicAgent(Agent):
             hide = self.rng.random() < self.profile.hide_declarations
             return {DECLARE_YES: 0.0 if hide else float(pts), DECLARE_NO: 0.0 if not hide else 1.0}
         remember = self.rng.random() >= self.profile.distraction
-        kn = Knowledge(obs, remember=remember)
-        return self._score_cards(obs, kn, legal)
+        # Calcul des notes en Rust (engine/src/heuristic.rs) : mêmes nombres que
+        # _score_cards ci-dessous, environ 15 fois plus vite.
+        return dict(zip(legal, heuristic_card_scores(obs, remember)))
 
     def _pick(self, scores: dict[int, float]) -> int:
         actions = list(scores)
@@ -139,6 +140,8 @@ class HeuristicAgent(Agent):
     # ------------------------------------------------------------------ jeu de la carte
 
     def _score_cards(self, obs: dict, kn: Knowledge, legal: list[int]) -> dict[int, float]:
+        """Version Python de référence (la version utilisée est en Rust, voir score_actions).
+        Un test vérifie que les deux donnent exactement les mêmes notes."""
         trump = kn.trump
         me = kn.me
         cur = kn.current

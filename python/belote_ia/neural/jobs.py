@@ -38,19 +38,23 @@ REFERENCE_TIMINGS = {
     "datagen_sec_per_deal_world": 0.038,
     # secondes par décision et par époque (imitation), sur le processeur de référence (2 cœurs)
     "train_sec_per_sample_epoch_cpu": 3e-5,
-    # secondes par donne jouée pendant le renforcement, et par donne d'évaluation
-    "selfplay_sec_per_deal": 0.005,
-    "selfplay_sec_per_eval_deal": 0.012,
+    # renforcement, par donne : la jouer (un cœur), ajuster le réseau (processeur ; la carte
+    # graphique va environ 4 fois plus vite), surcoût de la répartition entre processus
+    "selfplay_play_sec_per_deal": 0.00115,
+    "selfplay_update_sec_per_deal_cpu": 0.00077,
+    "selfplay_parallel_overhead": 0.0001,
+    # évaluation : par donne jouée (une donne dupliquée = 4 donnes jouées)
+    "selfplay_eval_sec_per_deal": 0.0029,
     # temps de démarrage d'une tâche (chargement de Python, PyTorch, des données)
-    "startup_sec": 8.0,
+    "startup_sec": 5.0,
 }
 
 #: À augmenter quand la vitesse du moteur change beaucoup (ex. solveur accéléré) : les mesures
 #: faites avec l'ancien moteur sont alors ignorées, il faut refaire la mesure.
-ENGINE_VERSION = 2
+ENGINE_VERSION = 3
 
 MEASURED_KEYS = ("datagen_sec_per_deal_world", "train_sec_per_sample_epoch_cpu", "train_sec_per_sample_epoch_cuda",
-                 "selfplay_sec_per_deal", "selfplay_sec_per_eval_deal")
+                 "selfplay_play_sec_per_deal", "selfplay_eval_sec_per_deal")
 
 
 def hardware_timings(gpu_name: str | None = None) -> dict:
@@ -66,8 +70,10 @@ def hardware_timings(gpu_name: str | None = None) -> dict:
         "train_sec_per_sample_epoch_cpu": r["train_sec_per_sample_epoch_cpu"]
         / max(1.0, 0.5 * capacity(cpu["threads"], cpu) * cpu["speed"]),
         "train_sec_per_sample_epoch_cuda": gpu_train_speed(gpu_name),
-        "selfplay_sec_per_deal": r["selfplay_sec_per_deal"] / cpu["speed"],
-        "selfplay_sec_per_eval_deal": r["selfplay_sec_per_eval_deal"] / cpu["speed"],
+        "selfplay_play_sec_per_deal": r["selfplay_play_sec_per_deal"] / cpu["speed"],
+        "selfplay_update_sec_per_deal": r["selfplay_update_sec_per_deal_cpu"] / (4.0 if gpu_name else cpu["speed"]),
+        "selfplay_parallel_overhead": r["selfplay_parallel_overhead"],
+        "selfplay_eval_sec_per_deal": r["selfplay_eval_sec_per_deal"] / cpu["speed"],
         "startup_sec": r["startup_sec"],
         "datagen_capacity_scale": 1.0,
     }
@@ -139,9 +145,13 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         return t["startup_sec"] + int(params.get("samples", 0)) * int(params["epochs"]) * t[key]
     if kind == "selfplay":
         it = int(params["iterations"])
+        workers = max(1, int(params.get("workers") or 1))
+        cap = datagen_capacity(workers, t) if workers > 1 else 1.0
+        overhead = t["selfplay_parallel_overhead"] if workers > 1 else 0.0
+        per_deal = t["selfplay_play_sec_per_deal"] / cap + overhead + t["selfplay_update_sec_per_deal"]
         evals = it // max(1, int(params.get("eval_every", 10))) + 1
-        return (t["startup_sec"] + it * int(params["deals"]) * t["selfplay_sec_per_deal"]
-                + evals * int(params.get("eval_deals", 200)) * 4 * t["selfplay_sec_per_eval_deal"])
+        eval_time = evals * int(params.get("eval_deals", 200)) * 4 * t["selfplay_eval_sec_per_deal"] / cap
+        return t["startup_sec"] + (2.0 if workers > 1 else 0.0) + it * int(params["deals"]) * per_deal + eval_time
     if kind == "calibrate":
         return 45.0
     raise ValueError(kind)

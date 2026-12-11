@@ -115,3 +115,29 @@ def test_prise_avec_un_tres_bon_jeu():
             assert HeuristicAgent("regles").choose(d.observation(0)) == TAKE
             return
     raise AssertionError("aucune donne trouvée")
+
+
+def test_notes_du_bot_identiques_en_rust_et_en_python():
+    """Le calcul des notes en Rust donne exactement les mêmes nombres que la version Python."""
+    import random
+
+    from belote_ia import Deal
+    from belote_ia._moteur import heuristic_card_scores
+    from belote_ia.heuristic import PROFILES, HeuristicAgent
+    from belote_ia.knowledge import Knowledge
+
+    rng = random.Random(42)
+    checked = 0
+    for d in range(150):
+        agents = [HeuristicAgent(rng.choice(list(PROFILES)), rng.getrandbits(32)) for _ in range(4)]
+        deal = Deal.from_seed(rng.getrandbits(64), d % 4)
+        while (seat := deal.current_player()) is not None:
+            obs = deal.observation(seat)
+            legal = obs["legal_actions"]
+            if obs["phase"] == "jeu" and len(legal) > 1 and max(legal) < 32:
+                for remember in (True, False):
+                    py = agents[seat]._score_cards(obs, Knowledge(obs, remember=remember), legal)
+                    assert [py[a] for a in legal] == heuristic_card_scores(obs, remember)
+                    checked += 1
+            deal.apply(agents[seat].choose(obs))
+    assert checked > 2000

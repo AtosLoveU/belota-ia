@@ -25,6 +25,7 @@ pub mod deal;
 pub mod declarations;
 pub mod features;
 pub mod game;
+pub mod heuristic;
 pub mod legal;
 pub mod observation;
 pub mod pimc;

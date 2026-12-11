@@ -263,6 +263,9 @@
       plus tard en repartant du réseau obtenu.`,
     "sp-deals": `Donnes jouées avant chaque ajustement. Plus = ajustements plus fiables (moins influencés par la chance des cartes) mais
       moins fréquents. 512 est un bon équilibre.`,
+    "sp-workers": `Nombre de processus qui jouent les donnes en même temps. Le réseau s'ajuste ensuite dans le processus
+      principal (sur la carte graphique si elle est là). Chaque processus prend environ 100 Mo de mémoire. Comme pour la
+      génération, les premiers fils (cœurs P) rapportent le plus. 1 = tout dans un seul processus (plus lent).`,
     "sp-human": `Part des donnes où le partenaire du réseau est un faux humain (profils Règles, Bon, Moyen, Débutant…) au lieu d'une copie
       de lui-même. C'est ce qui lui apprend à jouer avec un partenaire imparfait, comme en ligne. 0 = toujours avec lui-même ;
       1 = toujours avec un faux humain.`,
@@ -338,6 +341,7 @@
           ${field("sp-start", "Réseau de départ", `<select id="sp-start">${startOptions}</select>`, "Choisir le dernier réseau de renforcement pour continuer un entraînement.")}
           ${field("sp-iterations", "Itérations", numInput("sp-iterations", 300, 1, 100000, 10), "Chaque itération = jouer un paquet de donnes puis s'ajuster.")}
           ${field("sp-deals", "Donnes par itération", numInput("sp-deals", 512, 32, 8192, 32), "")}
+          ${field("sp-workers", "Cœurs utilisés", numInput("sp-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
           ${field("sp-human", "Part avec partenaire faux humain", numInput("sp-human", 0.5, 0, 1, 0.05), "0,5 = une donne sur deux avec un faux humain comme partenaire.")}
           ${field("sp-lr", "Vitesse d'apprentissage", numInput("sp-lr", 0.0003, 0.000001, 0.01, 0.0001), "")}
           ${field("sp-entropy", "Exploration", numInput("sp-entropy", 0.01, 0, 0.2, 0.005), "Plus haut = le réseau essaie davantage de coups différents.")}
@@ -374,6 +378,7 @@
     return {
       start: v("sp-start"), iterations: +v("sp-iterations"), deals: +v("sp-deals"), human_partner: +v("sp-human"),
       lr: +v("sp-lr"), entropy: +v("sp-entropy"), eval_every: +v("sp-eval-every"), eval_deals: +v("sp-eval-deals"), name: v("sp-name"),
+      workers: +v("sp-workers"),
     };
   }
 

@@ -23,7 +23,7 @@ use belote_engine::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 
 // ------------------------------------------------------------------ outils
 
@@ -374,7 +374,17 @@ impl PyDeal {
     }
 
     /// Ce que voit la place `seat` : c'est la seule chose à donner à un bot.
-    fn observation<'py>(&self, py: Python<'py>, seat: u8) -> PyResult<Bound<'py, PyDict>> {
+    ///
+    /// `features` : entrée du réseau de neurones sous forme de liste (« list », par défaut),
+    /// d'octets float32 à lire avec numpy.frombuffer (« bytes », plus rapide), ou pas du tout
+    /// (« none », pour les bots qui n'en ont pas besoin).
+    #[pyo3(signature = (seat, features="list"))]
+    fn observation<'py>(
+        &self,
+        py: Python<'py>,
+        seat: u8,
+        features: &str,
+    ) -> PyResult<Bound<'py, PyDict>> {
         if seat > 3 {
             return Err(PyValueError::new_err("place invalide"));
         }
@@ -427,12 +437,20 @@ impl PyDeal {
         let legal: Vec<u32> = o.legal_actions.iter().map(|a| a.to_id() as u32).collect();
         d.set_item("legal_actions", legal)?;
         // Entrée du réseau de neurones (voir engine/src/features.rs).
-        let (feats, perm) = features::encode(&o);
-        d.set_item("features", feats)?;
-        d.set_item(
-            "suit_perm",
-            perm.iter().map(|&x| x as u32).collect::<Vec<u32>>(),
-        )?;
+        let mode = features;
+        if mode != "none" {
+            let (feats, perm) = features::encode(&o);
+            if mode == "bytes" {
+                let raw: Vec<u8> = feats.iter().flat_map(|f| f.to_le_bytes()).collect();
+                d.set_item("features", PyBytes::new(py, &raw))?;
+            } else {
+                d.set_item("features", feats)?;
+            }
+            d.set_item(
+                "suit_perm",
+                perm.iter().map(|&x| x as u32).collect::<Vec<u32>>(),
+            )?;
+        }
         Ok(d)
     }
 
@@ -510,6 +528,65 @@ impl PyMatch {
 // ------------------------------------------------------------------ fonctions
 
 /// Nom d'une carte : card_name(12) → "9♦"... (notation française V D R A).
+/// Notes du bot à règles pour chaque action autorisée du jeu de la carte (même ordre que
+/// obs["legal_actions"]). Même calcul que heuristic.py, en plus rapide.
+#[pyfunction]
+#[pyo3(signature = (obs, remember=true))]
+fn heuristic_card_scores(obs: &Bound<'_, PyDict>, remember: bool) -> PyResult<Vec<f64>> {
+    let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
+        obs.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("observation incomplète : {k}")))
+    };
+    let seat: u8 = get("seat")?.extract()?;
+    let trump: Option<u8> = get("trump")?.extract()?;
+    let Some(trump) = trump else {
+        return Err(PyValueError::new_err("le jeu de la carte n'a pas commencé"));
+    };
+    let trump = suit_from_index(trump)?;
+    let to_set = |v: Vec<u8>| -> PyResult<CardSet> {
+        let mut s = CardSet::EMPTY;
+        for id in v {
+            s.insert(card_from_id(id)?);
+        }
+        Ok(s)
+    };
+    let to_cards = |v: Vec<(u8, u8)>| -> PyResult<Vec<(u8, Card)>> {
+        v.into_iter()
+            .map(|(s, c)| Ok((s, card_from_id(c)?)))
+            .collect()
+    };
+    let mut tricks = Vec::new();
+    for t in get("tricks")?.try_iter()? {
+        tricks.push(to_cards(t?.get_item("cards")?.extract()?)?);
+    }
+    let current = to_cards(get("current_trick")?.get_item("cards")?.extract()?)?;
+    let revealed: Vec<(u8, String, Vec<u8>)> = get("revealed")?.extract()?;
+    let revealed = revealed
+        .into_iter()
+        .map(|(s, _, cards)| Ok((s, to_set(cards)?)))
+        .collect::<PyResult<Vec<_>>>()?;
+    let turned: Option<u8> = get("turned")?.extract()?;
+    let input = belote_engine::heuristic::HeuristicInput {
+        seat,
+        trump,
+        taker: get("taker")?.extract()?,
+        hand: to_set(get("hand")?.extract()?)?,
+        tricks,
+        current,
+        revealed,
+        turned: turned.map(card_from_id).transpose()?,
+        belote: get("belote")?.extract()?,
+    };
+    let legal: Vec<u8> = get("legal_actions")?.extract()?;
+    let legal = legal
+        .into_iter()
+        .map(card_from_id)
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(belote_engine::heuristic::card_scores(
+        &input, &legal, remember,
+    ))
+}
+
 #[pyfunction]
 fn card_name(card: u8) -> PyResult<String> {
     Ok(card_from_id(card)?.to_string())
@@ -697,6 +774,7 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDeal>()?;
     m.add_class::<PyMatch>()?;
     m.add_function(wrap_pyfunction!(card_name, m)?)?;
+    m.add_function(wrap_pyfunction!(heuristic_card_scores, m)?)?;
     m.add_function(wrap_pyfunction!(parse_card, m)?)?;
     m.add_function(wrap_pyfunction!(action_name, m)?)?;
     m.add_function(wrap_pyfunction!(suit_name, m)?)?;

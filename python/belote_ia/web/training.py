@@ -193,11 +193,12 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
             "entropy": _num(p, "entropy", 0, 0.2, float),
             "eval_every": _num(p, "eval_every", 1, 10_000),
             "eval_deals": _num(p, "eval_deals", 10, 5000),
+            "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
             "name": _name(p, "name", "reseau_rl"),
         }
         args = ["--iterations", q["iterations"], "--deals", q["deals"], "--human-partner", q["human_partner"],
                 "--lr", q["lr"], "--entropy", q["entropy"], "--eval-every", q["eval_every"],
-                "--eval-deals", q["eval_deals"], "--name", q["name"]]
+                "--eval-deals", q["eval_deals"], "--workers", q["workers"], "--name", q["name"]]
         if start_path is not None:
             args += ["--start", str(start_path)]
         else:
@@ -220,6 +221,19 @@ def timings_summary(gpu_name: str | None) -> dict:
         "workers": workers,
         "capacity": round(datagen_capacity(workers, t), 1),
     }
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Arrête un processus et tous ceux qu'il a lancés (processus de calcul)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
+        else:
+            import signal
+
+            os.killpg(proc.pid, signal.SIGTERM)
+    except (OSError, ProcessLookupError):
+        proc.terminate()
 
 
 class TrainingRunner:
@@ -262,9 +276,13 @@ class TrainingRunner:
             f.unlink(missing_ok=True)
         log = open(self.log_file, "w", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        # Groupe de processus à part : « Forcer l'arrêt » peut ainsi arrêter la tâche ET les
+        # processus de calcul qu'elle a lancés.
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                 else {"start_new_session": True})
         self.proc = subprocess.Popen(
             [sys.executable, "-m", MODULES[kind], *args, "--status", str(self.status_file), "--stop-file", str(self.stop_file)],
-            stdout=log, stderr=subprocess.STDOUT, cwd=os.getcwd(), env=env,
+            stdout=log, stderr=subprocess.STDOUT, cwd=os.getcwd(), env=env, **extra,
         )
         self.kind, self.params = kind, q
         g = gpu_info()
@@ -276,7 +294,7 @@ class TrainingRunner:
         if not self.running():
             return
         if force:
-            self.proc.terminate()
+            kill_tree(self.proc)
         else:
             self.stop_file.parent.mkdir(parents=True, exist_ok=True)
             self.stop_file.touch()

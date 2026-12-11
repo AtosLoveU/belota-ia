@@ -314,6 +314,10 @@ Pour **chaque action autorisée**, le bot calcule une **note** en points espér�
   - À l'entame, quelques habitudes : faire tomber les atouts quand on a pris, ne pas entamer atout
     en défense, jouer la couleur que le partenaire coupe.
 
+Les notes du jeu de la carte sont calculées en Rust (`engine/src/heuristic.rs`, même calcul,
+même résultat au bit près, environ 15 fois plus vite) ; `_score_cards` reste en Python comme
+version de référence pour les tests.
+
 Cette formule reproduit naturellement des réflexes de joueur : **charger** (mettre des points)
 quand le partenaire est sûr de gagner, prendre le pli avec la plus petite carte suffisante,
 défausser ses plus petites cartes quand le pli est perdu.
@@ -639,9 +643,45 @@ Pour éviter les « conventions privées », il joue avec un **pool** :
 Régulièrement, il est évalué en donnes dupliquées contre « Règles » et avec un partenaire
 « Joueur moyen ». Les courbes s'affichent dans le Laboratoire, page « Entraînement ».
 
-Les 128 donnes en cours sont jouées « en parallèle » : à chaque étape, le réseau décide pour
-toutes celles qui l'attendent en un seul calcul groupé. Le temps est surtout passé à faire jouer
-les faux humains (en Python), donc la carte graphique aide peu à cette étape.
+#### Plusieurs cœurs pour jouer, la carte graphique pour apprendre
+
+Une itération a deux parties très différentes :
+
+- **jouer** les 512 donnes : c'est le plus long, et ça ne demande que le processeur ;
+- **ajuster** le réseau (PPO) : rapide, sur la carte graphique.
+
+Les donnes sont donc réparties entre plusieurs **processus de jeu** (réglage « Cœurs utilisés »,
+option `--workers`, par défaut le nombre de fils − 1). Fichiers : `neural/workers.py` (les
+processus de jeu) et `neural/ppo.py` (l'entraînement ; `selfplay.py` n'est plus que le point
+d'entrée). À chaque itération :
+
+1. le processus principal écrit les poids du réseau dans un petit fichier (`.npz`) ;
+2. chaque processus de jeu le lit et joue sa part des donnes ;
+3. le principal rassemble toutes les décisions et ajuste le réseau.
+
+Astuces pour que ce soit rapide et léger :
+
+- les processus de jeu n'utilisent **pas PyTorch**, mais **numpy** (`neural/npnet.py`) : pour
+  seulement *utiliser* le réseau, trois multiplications de matrices suffisent. Un processus prend
+  ~100 Mo de mémoire au lieu de ~500 Mo, et démarre en une seconde. Un test vérifie que numpy et
+  PyTorch donnent les mêmes notes ;
+- dans chaque processus, les donnes en cours sont jouées « en parallèle » : le réseau (et les
+  anciennes versions qui jouent contre lui) décident pour toutes celles qui les attendent en un
+  seul calcul groupé ;
+- les **notes du bot à règles** (faux humains) sont calculées en Rust (`engine/src/heuristic.rs`),
+  environ 15 fois plus vite qu'en Python, avec **exactement** les mêmes nombres (vérifié sur
+  48 000 situations, et un test le revérifie à chaque fois). Le tirage au hasard des faux humains
+  reste en Python : leurs choix sont donc identiques à avant, donne par donne. Les duels, l'arène
+  et les évaluations en profitent aussi (environ 4 fois plus rapides) ;
+- `observation(place, "none")` ne calcule pas les 484 nombres du réseau pour les bots qui n'en
+  ont pas besoin, et `observation(place, "bytes")` les donne sous une forme que numpy lit
+  instantanément ;
+- les **évaluations** sont aussi réparties entre les processus, avec exactement le même résultat
+  qu'en un seul processus.
+
+Mesures (serveur de référence, 2 cœurs) : jouer une donne est passé de 2,6 ms à 0,9 ms sur un
+cœur. Sur un PC à 16 fils, 300 itérations de 512 donnes devraient prendre quelques minutes au
+lieu d'environ 15.
 
 ### Premiers essais (machine de développement, sans carte graphique)
 

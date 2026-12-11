@@ -158,5 +158,9 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Hyperthreading (second fil)** : un cœur P peut faire tourner deux fils d'exécution à la fois,
   mais le second n'apporte qu'environ 20 % de vitesse en plus. Windows compte les fils, pas les
   cœurs : il annonce 16 « processeurs » pour 6 cœurs P + 4 cœurs E.
+- **Processus** : un programme en cours d'exécution. Plusieurs processus tournent en même temps
+  sur des cœurs différents ; ils ne partagent pas leur mémoire et s'échangent des données (ici,
+  les poids du réseau et les décisions jouées).
+- **numpy** : bibliothèque Python de calcul sur des tableaux de nombres (matrices), très rapide.
 - **Calibration** : petite mesure de vitesse faite sur le PC lui-même (≈ 45 s), pour que les durées
   estimées collent à la réalité.

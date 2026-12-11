@@ -74,5 +74,44 @@ def test_composants_et_calibration(tmp_path, monkeypatch):
     res = calibrate.run(workers=2)
     assert res["calib_capacity"] > 0 and res["datagen_sec_per_deal_world"] > 0
     t = jobs.load_timings()
-    assert t["source"] == "calibration" and t["selfplay_sec_per_deal"] == res["selfplay_sec_per_deal"]
+    assert t["source"] == "calibration" and t["selfplay_play_sec_per_deal"] == res["selfplay_play_sec_per_deal"]
     assert jobs.estimate("datagen", params, False) != avant
+
+
+def test_renforcement_sur_plusieurs_processus(tmp_path):
+    """Les donnes jouées par des processus séparés (numpy) donnent des décisions cohérentes,
+    et l'évaluation répartie donne exactement le même résultat qu'en série."""
+    import random
+
+    import numpy as np
+
+    from belote_ia.neural.npnet import NumpyNet, masked_log_softmax
+    from belote_ia.neural.ppo import collect, evaluate
+    from belote_ia.neural.workers import ParallelPlay
+
+    net = BeloteNet(64)
+    # Le calcul numpy est bien celui de PyTorch.
+    x = torch.rand(5, net.trunk[0].in_features)
+    lt, vt = net(x)
+    ln, vn = NumpyNet.from_torch(net).forward(x.numpy())
+    assert np.allclose(lt.detach().numpy(), ln, atol=1e-4) and np.allclose(vt.detach().numpy(), vn, atol=1e-4)
+    mask = np.zeros((5, 40), bool)
+    mask[:, [3, 7, 33]] = True
+    lp = masked_log_softmax(ln, mask)
+    assert np.allclose(np.exp(lp).sum(1), 1) and np.all(np.exp(lp)[~mask] < 1e-12)
+
+    runner = ParallelPlay(2)
+    try:
+        cfg = Config(deals_per_iter=12, parallel=4, device="cpu")
+        batch, stats = collect(net, [BeloteNet(64).eval()], cfg, random.Random(1), "cpu", runner)
+        n = len(batch["action"])
+        assert n > 0 and batch["X"].shape == (n, net.trunk[0].in_features) and len(stats["reward"]) == 12
+        assert all(batch["mask"][i, a] for i, a in enumerate(batch["action"]))  # actions autorisées
+        assert np.all(batch["logp"] <= 0)
+        assert evaluate(net, 6, 3, runner) == evaluate(net, 6, 3)
+    finally:
+        runner.close()
+
+    out = train_rl(Config(iterations=2, deals_per_iter=16, parallel=8, eval_every=2, eval_deals=2, device="cpu",
+                          workers=2), out=tmp_path / "rl.pt", log_path=tmp_path / "log.jsonl")
+    assert out.exists() and "eval" in (tmp_path / "log.jsonl").read_text()
