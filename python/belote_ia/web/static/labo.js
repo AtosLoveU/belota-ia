@@ -266,6 +266,14 @@
     "sp-workers": `Nombre de processus qui jouent les donnes en même temps. Le réseau s'ajuste ensuite dans le processus
       principal (sur la carte graphique si elle est là). Chaque processus prend environ 100 Mo de mémoire. Comme pour la
       génération, les premiers fils (cœurs P) rapportent le plus. 1 = tout dans un seul processus (plus lent).`,
+    "sp-snapshots": `Chaque adversaire du réseau est soit une ancienne version de lui-même (enregistrée régulièrement
+      pendant l'entraînement), soit un faux humain. Les anciennes versions le poussent à progresser contre un jeu qui
+      ressemble au sien et l'empêchent d'oublier ce qu'il savait. 0 = jamais ; 1 = toujours (déconseillé : il ne
+      rencontrerait plus de jeu « humain »). S'il n'y a pas encore d'ancienne version, un faux humain est utilisé.`,
+    "sp-strong": `Quand l'adversaire est un faux humain : probabilité que ce soit un des plus forts (« Règles » ou « Bon
+      joueur ») plutôt qu'un profil tiré au hasard parmi tous (dont Débutant, Distrait…). Contre des adversaires faibles,
+      le réseau apprend vite à les battre puis n'a plus grand-chose à apprendre : plus d'adversaires forts le poussent
+      à mieux jouer. 0 = tirage parmi tous les profils (comportement d'origine) ; 0,7 = 70 % de forts.`,
     "sp-human": `Part des donnes où le partenaire du réseau est un faux humain (profils Règles, Bon, Moyen, Débutant…) au lieu d'une copie
       de lui-même. C'est ce qui lui apprend à jouer avec un partenaire imparfait, comme en ligne. 0 = toujours avec lui-même ;
       1 = toujours avec un faux humain.`,
@@ -342,6 +350,8 @@
           ${field("sp-iterations", "Itérations", numInput("sp-iterations", 300, 1, 100000, 10), "Chaque itération = jouer un paquet de donnes puis s'ajuster.")}
           ${field("sp-deals", "Donnes par itération", numInput("sp-deals", 512, 32, 8192, 32), "")}
           ${field("sp-workers", "Cœurs utilisés", numInput("sp-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          ${field("sp-snapshots", "Part d'adversaires « anciennes versions »", numInput("sp-snapshots", 0.4, 0, 1, 0.05), "0,4 = 40 % des adversaires sont d'anciennes versions du réseau.")}
+          ${field("sp-strong", "Part d'adversaires forts", numInput("sp-strong", 0, 0, 1, 0.05), "Parmi les autres adversaires : part de « Règles » et « Bon joueur ».")}
           ${field("sp-human", "Part avec partenaire faux humain", numInput("sp-human", 0.5, 0, 1, 0.05), "0,5 = une donne sur deux avec un faux humain comme partenaire.")}
           ${field("sp-lr", "Vitesse d'apprentissage", numInput("sp-lr", 0.0003, 0.000001, 0.01, 0.0001), "")}
           ${field("sp-entropy", "Exploration", numInput("sp-entropy", 0.01, 0, 0.2, 0.005), "Plus haut = le réseau essaie davantage de coups différents.")}
@@ -378,7 +388,7 @@
     return {
       start: v("sp-start"), iterations: +v("sp-iterations"), deals: +v("sp-deals"), human_partner: +v("sp-human"),
       lr: +v("sp-lr"), entropy: +v("sp-entropy"), eval_every: +v("sp-eval-every"), eval_deals: +v("sp-eval-deals"), name: v("sp-name"),
-      workers: +v("sp-workers"),
+      workers: +v("sp-workers"), snapshots: +v("sp-snapshots"), strong: +v("sp-strong"),
     };
   }
 

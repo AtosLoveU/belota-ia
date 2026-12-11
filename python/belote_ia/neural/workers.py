@@ -30,6 +30,8 @@ from ..agents import Agent
 from .npnet import NumpyNet, masked_log_softmax
 
 HUMAN_LIKE = ["regles", "bon", "moyen", "debutant", "prudent", "audacieux", "distrait"]
+#: Adversaires « forts » (voir le réglage strong_opponents).
+STRONG = ["regles", "bon"]
 
 
 # ---------------------------------------------------------------------------------- politiques
@@ -97,8 +99,13 @@ def features_matrix(obs_list: list[dict]) -> np.ndarray:
 
 
 def play_games(policy, snapshots: list, n_deals: int, parallel: int, human_partner_prob: float,
-               rng: random.Random, gen: np.random.Generator) -> tuple[dict, dict]:
+               rng: random.Random, gen: np.random.Generator, snapshot_prob: float = 0.4,
+               strong_prob: float = 0.0) -> tuple[dict, dict]:
     """Joue `n_deals` donnes ; renvoie les décisions du réseau qui apprend et des statistiques.
+
+    Chaque adversaire est une ancienne version du réseau (probabilité `snapshot_prob`), sinon
+    un faux humain : un « fort » (Règles ou Bon joueur) avec la probabilité `strong_prob`,
+    sinon un profil tiré au hasard parmi tous.
 
     Les donnes sont jouées `parallel` à la fois : quand plusieurs attendent une décision du
     réseau, il les calcule toutes d'un coup (beaucoup plus rapide qu'une par une)."""
@@ -123,10 +130,12 @@ def play_games(policy, snapshots: list, n_deals: int, parallel: int, human_partn
                 learner_seats.add(partner)
             for opp in (1 - me, 3 - me):
                 r = rng.random()
-                if snapshots and r < 0.4:
+                if snapshots and r < snapshot_prob:
                     agents[opp] = SnapshotAgent(rng.choice(snapshots), random.Random(rng.getrandbits(32)))
                 else:
-                    agents[opp] = make_bot(rng.choice(HUMAN_LIKE), rng.getrandbits(32))
+                    # (pas de tirage en plus quand strong_prob = 0 : mêmes donnes qu'avant ce réglage)
+                    strong = strong_prob > 0 and rng.random() < strong_prob
+                    agents[opp] = make_bot(rng.choice(STRONG if strong else HUMAN_LIKE), rng.getrandbits(32))
             games.append({
                 "deal": Deal.from_seed(rng.getrandbits(64), rng.randrange(4)),
                 "agents": agents, "learner": learner_seats, "team": me, "human_partner": human_partner,
@@ -269,11 +278,11 @@ def _init_worker() -> None:
 
 
 def _collect_task(args: tuple) -> tuple[dict, dict]:
-    learner, snapshots, n, parallel, human_partner_prob, seed = args
+    learner, snapshots, n, parallel, human_partner_prob, seed, snapshot_prob, strong_prob = args
     rng = random.Random(seed)
     gen = np.random.default_rng(seed)
     return play_games(numpy_policy(_net(learner)), [_net(p) for p in snapshots], n, parallel,
-                      human_partner_prob, rng, gen)
+                      human_partner_prob, rng, gen, snapshot_prob, strong_prob)
 
 
 def _eval_task(args: tuple) -> dict[str, list[float]]:
@@ -332,11 +341,11 @@ class ParallelPlay:
         return [p for m in pool for x, p in known if x is m]
 
     def collect(self, learner, pool: list, n_deals: int, parallel: int, human_partner_prob: float,
-                rng: random.Random) -> tuple[dict, dict]:
+                rng: random.Random, snapshot_prob: float = 0.4, strong_prob: float = 0.0) -> tuple[dict, dict]:
         self._k += 1
         learner_file = self._write(learner, f"reseau-{self._k}")
         snaps = self._snapshot_files(pool)
-        tasks = [(learner_file, snaps, n, parallel, human_partner_prob, rng.getrandbits(63))
+        tasks = [(learner_file, snaps, n, parallel, human_partner_prob, rng.getrandbits(63), snapshot_prob, strong_prob)
                  for n in split(n_deals, self.workers)]
         try:
             return merge(list(self.pool.map(_collect_task, tasks)))

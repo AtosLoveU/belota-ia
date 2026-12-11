@@ -642,6 +642,13 @@ Pour éviter les « conventions privées », il joue avec un **pool** :
 - son partenaire est la moitié du temps un faux humain (Joueur moyen, Débutant, Bon…) ;
 - ses adversaires sont des faux humains, le bot à règles ou d'anciennes versions de lui-même.
 
+Deux réglages choisissent ces adversaires : la part d'**anciennes versions** (`--snapshots`,
+0,4 par défaut) et, parmi les faux humains, la part d'**adversaires forts** (`--strong`, « Règles »
+ou « Bon joueur », 0 par défaut = tous les profils au hasard). Contre des adversaires faibles, le
+réseau apprend vite à les battre puis plafonne : augmenter la part d'adversaires forts le pousse
+à mieux jouer. Exemple pour continuer un réseau déjà entraîné :
+`python -m belote_ia.neural.selfplay --continuer --strong 0.7 --name reseau_rl_fort`.
+
 Régulièrement, il est évalué en donnes dupliquées contre « Règles » et avec un partenaire
 « Joueur moyen ». Les courbes s'affichent dans le Laboratoire, page « Entraînement ».
 

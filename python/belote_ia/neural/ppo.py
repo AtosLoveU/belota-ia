@@ -56,6 +56,8 @@ class Config:
     value_weight: float = 0.5
     entropy_weight: float = 0.01
     human_partner_prob: float = 0.5    # probabilité d'avoir un faux humain comme partenaire
+    snapshot_prob: float = 0.4         # probabilité qu'un adversaire soit une ancienne version du réseau
+    strong_prob: float = 0.0           # sinon, probabilité que ce soit un faux humain « fort » (Règles, Bon)
     snapshot_every: int = 10           # une ancienne version rejoint le pool tous les N tours
     eval_every: int = 10
     eval_deals: int = 200
@@ -86,11 +88,12 @@ def collect(learner: BeloteNet, pool: list[BeloteNet], cfg: Config, rng: random.
     Avec `runner`, les donnes sont réparties entre ses processus ; sinon tout est joué ici."""
     learner.eval()
     if runner is not None:
-        return runner.collect(learner, pool, cfg.deals_per_iter, cfg.parallel, cfg.human_partner_prob, rng)
+        return runner.collect(learner, pool, cfg.deals_per_iter, cfg.parallel, cfg.human_partner_prob, rng,
+                              cfg.snapshot_prob, cfg.strong_prob)
     snapshots = [NumpyNet.from_torch(m) for m in pool]
     gen = np.random.default_rng(rng.getrandbits(63))
     return play_games(torch_policy(learner, device), snapshots, cfg.deals_per_iter, cfg.parallel,
-                      cfg.human_partner_prob, rng, gen)
+                      cfg.human_partner_prob, rng, gen, cfg.snapshot_prob, cfg.strong_prob)
 
 
 def ppo_update(model: BeloteNet, opt: torch.optim.Optimizer, batch: dict, cfg: Config, device: str) -> dict:
@@ -261,6 +264,10 @@ def main() -> None:
     parser.add_argument("--entropy", type=float, default=0.01, help="poids de l'exploration (entropie)")
     parser.add_argument("--human-partner", type=float, default=0.5, help="part des donnes avec un faux humain comme partenaire")
     parser.add_argument("--name", default=None, help="nom du réseau produit (models/<nom>.pt), par défaut « reseau_rl »")
+    parser.add_argument("--snapshots", type=float, default=0.4,
+                        help="probabilité qu'un adversaire soit une ancienne version du réseau")
+    parser.add_argument("--strong", type=float, default=0.0,
+                        help="parmi les autres adversaires, part de faux humains forts (Règles, Bon joueur)")
     parser.add_argument("--workers", type=int, default=None,
                         help="processus qui jouent les donnes en parallèle (par défaut : nombre de fils - 1)")
     parser.add_argument("--status", default=None)
@@ -269,6 +276,7 @@ def main() -> None:
     cfg = Config(iterations=args.iterations, deals_per_iter=args.deals, device=args.device, eval_every=args.eval_every,
                  eval_deals=args.eval_deals, lr=args.lr, entropy_weight=args.entropy,
                  human_partner_prob=args.human_partner,
+                 snapshot_prob=args.snapshots, strong_prob=args.strong,
                  workers=args.workers or max(1, (os.cpu_count() or 2) - 1))
 
     def show(r: dict) -> None:

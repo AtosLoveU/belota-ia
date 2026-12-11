@@ -194,11 +194,14 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
             "eval_every": _num(p, "eval_every", 1, 10_000),
             "eval_deals": _num(p, "eval_deals", 10, 5000),
             "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
+            "snapshots": _num(p, "snapshots", 0, 1, float) if p.get("snapshots") is not None else 0.4,
+            "strong": _num(p, "strong", 0, 1, float) if p.get("strong") is not None else 0.0,
             "name": _name(p, "name", "reseau_rl"),
         }
         args = ["--iterations", q["iterations"], "--deals", q["deals"], "--human-partner", q["human_partner"],
                 "--lr", q["lr"], "--entropy", q["entropy"], "--eval-every", q["eval_every"],
-                "--eval-deals", q["eval_deals"], "--workers", q["workers"], "--name", q["name"]]
+                "--eval-deals", q["eval_deals"], "--workers", q["workers"], "--snapshots", q["snapshots"], "--strong", q["strong"],
+                "--name", q["name"]]
         if start_path is not None:
             args += ["--start", str(start_path)]
         else:

@@ -115,3 +115,37 @@ def test_renforcement_sur_plusieurs_processus(tmp_path):
     out = train_rl(Config(iterations=2, deals_per_iter=16, parallel=8, eval_every=2, eval_deals=2, device="cpu",
                           workers=2), out=tmp_path / "rl.pt", log_path=tmp_path / "log.jsonl")
     assert out.exists() and "eval" in (tmp_path / "log.jsonl").read_text()
+
+
+def test_adversaires_forts():
+    """Le réglage « adversaires forts » ne fait jouer que Règles / Bon joueur quand il vaut 1,
+    et ne change rien aux donnes quand il vaut 0."""
+    import random
+
+    import numpy as np
+
+    from belote_ia.neural import workers
+    from belote_ia.neural.npnet import NumpyNet
+
+    net = NumpyNet.from_torch(BeloteNet(64))
+    import belote_ia.agents as agents_mod
+
+    seen = []
+
+    orig = agents_mod.make_bot
+
+    def spy(key, seed=None):
+        seen.append(key)
+        return orig(key, seed)
+
+    agents_mod.make_bot = spy
+    try:
+        workers.play_games(workers.numpy_policy(net), [], 6, 3, 0.0, random.Random(0), np.random.default_rng(0),
+                           snapshot_prob=0.0, strong_prob=1.0)
+    finally:
+        agents_mod.make_bot = orig
+    assert seen and set(seen) <= {"regles", "bon"}
+    a, _ = workers.play_games(workers.numpy_policy(net), [], 4, 2, 0.5, random.Random(1), np.random.default_rng(1))
+    b, _ = workers.play_games(workers.numpy_policy(net), [], 4, 2, 0.5, random.Random(1), np.random.default_rng(1),
+                              strong_prob=0.0)
+    assert np.array_equal(a["action"], b["action"])
