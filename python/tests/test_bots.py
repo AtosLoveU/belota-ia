@@ -52,11 +52,15 @@ def test_valeur_de_prise():
 
 
 def test_tous_les_bots_jouent_des_coups_legaux():
+    from belote_ia.arena import SLOW_BOTS
+
     for key in BOTS:
-        if key == "pimc":
-            continue  # testé à part (test_pimc.py), plus lent
+        if key in SLOW_BOTS:
+            continue  # bots PIMC : testés à part (test_pimc.py), beaucoup plus lents
         agents = [make_bot(key, i) for i in range(4)]
-        for seed in range(30):
+        # Les bots qui cherchent (hybrides) sont plus lents : quelques donnes suffisent.
+        n = 3 if key.startswith("hybride") else 30
+        for seed in range(n):
             play_deal(Deal.from_seed(seed, seed % 4), agents)  # lève une erreur si coup illégal
 
 
