@@ -88,19 +88,21 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         # Bot hybride (phase 6.3) : le meilleur réseau (renforcement, sinon imitation) + recherche.
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
-            def hybrid(pt, belief_bin=None):
+            def hybrid(pt, label, belief_bin=None, bidding="reseau"):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
-                    label = "Hybride + croyance" if belief_bin else "Hybride"
-                    return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label)
+                    return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label, bidding=bidding)
 
                 return make
 
-            bots["hybride"] = ("Hybride", hybrid(best))
+            bots["hybride"] = ("Hybride", hybrid(best, "Hybride"))
+            # Même jeu de la carte, mais prise et annonces par le bot à règles (comme le PIMC) :
+            # pour comparer seulement le jeu de la carte.
+            bots["hybride_regles"] = ("Hybride (prise Règles)", hybrid(best, "Hybride (prise Règles)", bidding="regles"))
             if belief.exists():
-                bots["hybride_croyance"] = ("Hybride + croyance", hybrid(best, str(belief)))
+                bots["hybride_croyance"] = ("Hybride + croyance", hybrid(best, "Hybride + croyance", str(belief)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

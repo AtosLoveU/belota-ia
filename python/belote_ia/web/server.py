@@ -39,6 +39,10 @@ EVENT_PAUSE = {"lent": 3.0, "normal": 2.5, "rapide": 1.8, "instantane": 0.0}
 BOT_EXTRA_DESCRIPTIONS = {
     "aleatoire": "Joue au hasard (pour tester).",
     "pimc": "Imagine les mains cachées et calcule plusieurs plis à l'avance. Le plus fort, plus lent.",
+    "pimc_croyance": "Le PIMC, avec le réseau de croyance pour imaginer des mains plus réalistes.",
+    "hybride": "Le meilleur réseau, qui vérifie chaque carte en faisant jouer la fin de la donne dans des mondes imaginés.",
+    "hybride_regles": "Comme Hybride, mais la prise et les annonces sont faites par le bot à règles (comme le PIMC).",
+    "hybride_croyance": "Hybride, avec le réseau de croyance pour imaginer des mains plus réalistes.",
 }
 
 #: Avancement du projet, affiché dans le Laboratoire.
@@ -51,7 +55,7 @@ ROADMAP = [
     ("3", "Arène : classement Elo des bots", "termine"),
     ("4", "Bot PIMC (recherche par échantillonnage)", "termine"),
     ("5", "Réseau de neurones : imitation du PIMC puis renforcement (self-play)", "termine"),
-    ("6", "IA hybride (niveau 5)", "a_venir"),
+    ("6", "IA hybride (niveau 5)", "en_cours"),
 ]
 
 
