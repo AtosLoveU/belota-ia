@@ -143,6 +143,7 @@
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
       </div>
       ${run ? `<div class="duel-progress">Tournoi en cours : ${run.done} / ${run.total || "…"} duels
+        ${run.cancelling ? `<span class="muted">· annulation…</span>` : `<button class="ghost small" id="arena-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
         value: (r) => r.elo, margin: (r) => r.margin, fmt: (v) => num(v, 0), ref: 1500, refLabel: `${a.anchor} (1500)`,
@@ -152,6 +153,12 @@
           par donne par rapport à cette équipe. C'est la mesure qui compte pour jouer avec des humains : un bot fort mais « incompris » de son
           partenaire y perd des points.</p>
         ${whiskerChart(a.partner, { value: (r) => r.mean_diff, margin: (r) => r.margin, fmt: signed, ref: 0, refLabel: "0" })}` : ""}`;
+    if ($("arena-cancel")) {
+      $("arena-cancel").onclick = async () => {
+        await api("/api/labo/arena/cancel", { method: "POST" });
+        renderArena();
+      };
+    }
     $("arena-go").onclick = async () => {
       try {
         await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -593,6 +600,7 @@
       </div>
       ${run ? `<div class="duel-progress">Duel en cours : ${esc(bots[run.bot_a])} contre ${esc(bots[run.bot_b])} ·
         ${run.done} / ${run.total} donnes
+        ${run.cancelling ? `<span class="muted">· annulation à la fin de la donne en cours…</span>` : `<button class="ghost small" id="duel-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${(100 * run.done) / run.total}%"></div></div></div>` : ""}
       <h2>Historique</h2>
       ${d.history.length ? `<table class="data">
@@ -603,6 +611,12 @@
           <td>${x.deals}</td><td>${x.mean_diff >= 0 ? "+" : ""}${num(x.mean_diff)} ± ${num(x.margin)}</td>
           <td class="l">${verdict(x)}</td><td>${pct(x.take_a)} / ${pct(x.take_b)}</td><td>${pct(x.made_a)} / ${pct(x.made_b)}</td></tr>`).join("")}
       </table>` : `<p class="hint">Aucun duel pour l'instant.</p>`}`;
+    if ($("duel-cancel")) {
+      $("duel-cancel").onclick = async () => {
+        await api("/api/labo/duels/cancel", { method: "POST" });
+        renderDuels();
+      };
+    }
     $("duel-go").onclick = async () => {
       try {
         await api("/api/labo/duels", {

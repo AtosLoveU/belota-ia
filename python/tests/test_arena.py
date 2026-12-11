@@ -51,3 +51,22 @@ def test_petit_tournoi_et_enregistrement(tmp_path):
     assert ranking[-1]["bot"] == "aleatoire"
     rec.clear_arena()
     assert rec.arena_pairs() == []
+
+
+def test_annulation_duel_et_tournoi():
+    """Un duel ou un tournoi s'arrête dès qu'on le demande, sans résultat."""
+    import pytest
+
+    from belote_ia.arena import run_tournament
+    from belote_ia.evaluation import Cancelled, duel
+
+    seen = []
+
+    def stop_after_3() -> bool:
+        return len(seen) >= 3
+
+    with pytest.raises(Cancelled):
+        duel("regles", "moyen", 1000, progress=lambda d, t: seen.append(d), should_stop=stop_after_3)
+    assert len(seen) == 3
+    with pytest.raises(Cancelled):
+        run_tournament(["regles", "moyen", "aleatoire"], deals_per_pair=500, workers=2, should_stop=lambda: True)

@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import arena, stats
 from ..agents import BOTS
-from ..evaluation import duel
+from ..evaluation import Cancelled, duel
 from ..heuristic import PROFILES
 from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
@@ -69,20 +69,28 @@ class DuelRunner:
             raise ValueError("bot inconnu")
         if not 10 <= n <= 20_000:
             raise ValueError("nombre de donnes entre 10 et 20 000")
-        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n}
+        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n, "cancelling": False}
+        state = self.running
 
         def progress(done: int, total: int) -> None:
-            if self.running is not None:
-                self.running["done"] = done
+            state["done"] = done
 
         def work() -> None:
             try:
-                result = duel(bot_a, bot_b, n, seed=random.getrandbits(32), progress=progress)
+                result = duel(bot_a, bot_b, n, seed=random.getrandbits(32), progress=progress,
+                              should_stop=lambda: state["cancelling"])
                 self.recorder.record_duel(result)
+            except Cancelled:
+                pass  # annulé : rien n'est enregistré
             finally:
                 self.running = None
 
         asyncio.get_running_loop().run_in_executor(None, work)
+
+    def cancel(self) -> None:
+        """Arrête le duel à la fin de la donne en cours ; il n'est pas enregistré."""
+        if self.running is not None:
+            self.running["cancelling"] = True
 
 
 class ArenaRunner:
@@ -97,21 +105,29 @@ class ArenaRunner:
             raise ValueError("un tournoi est déjà en cours")
         if not 10 <= deals <= 5000:
             raise ValueError("nombre de donnes par paire entre 10 et 5 000")
-        self.running = {"done": 0, "total": 0, "deals": deals}
+        self.running = {"done": 0, "total": 0, "deals": deals, "cancelling": False}
+        state = self.running
 
         def progress(done: int, total: int) -> None:
-            if self.running is not None:
-                self.running.update(done=done, total=total)
+            state.update(done=done, total=total)
 
         def work() -> None:
             try:
                 bots = arena.default_bots(with_slow, with_versions)
-                results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress)
+                results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress,
+                                               should_stop=lambda: state["cancelling"])
                 self.recorder.record_arena(results, deals)
+            except Cancelled:
+                pass  # annulé : rien n'est enregistré
             finally:
                 self.running = None
 
         asyncio.get_running_loop().run_in_executor(None, work)
+
+    def cancel(self) -> None:
+        """Arrête le tournoi (les duels en cours sont interrompus) ; rien n'est enregistré."""
+        if self.running is not None:
+            self.running["cancelling"] = True
 
 
 class Room:
@@ -332,6 +348,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                                      bool(body.get("with_versions", False)))
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/labo/duels/cancel")
+    async def labo_duel_cancel() -> dict:
+        runner.cancel()
+        return {"ok": True}
+
+    @app.post("/api/labo/arena/cancel")
+    async def labo_arena_cancel() -> dict:
+        db_path()
+        arena_runner.cancel()
         return {"ok": True}
 
     @app.post("/api/labo/arena/clear")

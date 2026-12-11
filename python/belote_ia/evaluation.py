@@ -55,6 +55,10 @@ class TeamDuelStats:
     made: tuple[int, int]       # contrats réussis de A et de B
 
 
+class Cancelled(Exception):
+    """Duel ou tournoi annulé avant la fin (bouton « Annuler »)."""
+
+
 def team_duel(
     team_a: tuple[str, str],
     team_b: tuple[str, str],
@@ -62,6 +66,7 @@ def team_duel(
     seed: int = 0,
     rules: Rules | None = None,
     progress: Callable[[int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> TeamDuelStats:
     """Duel en donnes dupliquées entre deux équipes.
 
@@ -76,6 +81,8 @@ def team_duel(
     takes = [0, 0]
     made = [0, 0]
     for i in range(n_deals):
+        if should_stop is not None and should_stop():
+            raise Cancelled
         deal_seed = rng.getrandbits(64)
         dealer = i % 4
         diff = 0.0
@@ -92,7 +99,7 @@ def team_duel(
                 takes[side] += 1
                 made[side] += o["contract_made"]
         diffs.append(diff / 2)
-        if progress is not None and (i + 1) % 10 == 0:
+        if progress is not None:
             progress(i + 1, n_deals)
     return TeamDuelStats(
         n_deals,
@@ -122,11 +129,13 @@ def duel(
     seed: int = 0,
     rules: Rules | None = None,
     progress: Callable[[int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> DuelResult:
     """Duel entre deux bots : chaque équipe est formée de deux exemplaires du même bot.
 
-    progress(fait, total) est appelé régulièrement (pour afficher l'avancement)."""
-    st = team_duel((bot_a, bot_a), (bot_b, bot_b), n_deals, seed, rules, progress)
+    progress(fait, total) est appelé après chaque donne (pour afficher l'avancement) ;
+    should_stop() est consulté avant chaque donne : s'il répond oui, le duel s'arrête (Cancelled)."""
+    st = team_duel((bot_a, bot_a), (bot_b, bot_b), n_deals, seed, rules, progress, should_stop)
     mean, margin = mean_and_margin(st.diffs)
     n = st.deals
     return DuelResult(

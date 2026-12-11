@@ -26,7 +26,7 @@ import math
 import os
 import random
 from collections.abc import Callable, Iterable
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -85,6 +85,15 @@ def _run_pair(job: tuple[str, str, str, int, int]) -> PairResult:
                       sum(st.diffs), sum(x * x for x in st.diffs))
 
 
+def _kill_pool(pool: ProcessPoolExecutor) -> None:
+    """Arrête tout de suite les processus de calcul (un duel avec le PIMC peut durer longtemps)."""
+    if hasattr(pool, "kill_workers"):  # Python 3.14 et plus
+        pool.kill_workers()
+        return
+    for p in list((getattr(pool, "_processes", None) or {}).values()):
+        p.kill()
+
+
 def run_tournament(
     bots: Iterable[str] | None = None,
     deals_per_pair: int = 200,
@@ -92,6 +101,7 @@ def run_tournament(
     include_partner: bool = True,
     seed: int | None = None,
     progress: Callable[[int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> list[PairResult]:
     """Fait jouer toutes les paires de bots (et le classement avec partenaire).
 
@@ -110,8 +120,13 @@ def run_tournament(
     results: list[PairResult] = []
     total = len(jobs)
 
+    from .evaluation import Cancelled
+
+    stop = should_stop or (lambda: False)
     if workers <= 1:
         for job in jobs:
+            if stop():
+                raise Cancelled
             results.append(_run_pair(job))
             if progress:
                 progress(len(results), total)
@@ -120,12 +135,20 @@ def run_tournament(
         from .neural.workers import single_thread_children
 
         single_thread_children()  # un seul fil de calcul (numpy, PyTorch) par processus
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(_run_pair, j) for j in jobs]
-            for f in as_completed(futures):
-                results.append(f.result())
-                if progress:
-                    progress(len(results), total)
+        pool = ProcessPoolExecutor(max_workers=workers)
+        try:
+            pending = {pool.submit(_run_pair, j) for j in jobs}
+            while pending:
+                done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+                for f in done:
+                    results.append(f.result())
+                    if progress:
+                        progress(len(results), total)
+                if stop():
+                    _kill_pool(pool)
+                    raise Cancelled
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
     except (OSError, RuntimeError):
         # Si les processus parallèles ne sont pas disponibles, on joue tout à la suite.
         results = []

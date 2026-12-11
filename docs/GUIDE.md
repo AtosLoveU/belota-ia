@@ -413,6 +413,8 @@ jouaient des humains. Il comporte cinq pages :
   humains. Le bot n'étant pas parfait, un écart n'est pas forcément une erreur.
 - **Duels** : un seul à la fois, lancé dans un fil d'exécution séparé (le jeu reste fluide).
   Le résultat est enregistré dans une troisième table de la base, `duels`.
+  Un bouton **Annuler** l'arrête à la fin de la donne en cours (rien n'est enregistré). Le
+  tournoi de l'arène a le même bouton : ses processus de calcul sont arrêtés tout de suite.
 
 ---
 
