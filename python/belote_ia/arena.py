@@ -60,7 +60,7 @@ class PairResult:
 
 
 #: Bots lents, exclus des tournois sauf demande explicite.
-SLOW_BOTS = {"pimc"}
+SLOW_BOTS = {"pimc", "pimc_croyance"}
 
 
 def is_version(bot: str) -> bool:

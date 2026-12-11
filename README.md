@@ -16,8 +16,8 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 2b | Onglet Laboratoire : statistiques, duels, relecture des donnes | ✅ terminé |
 | 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
 | 4 | Bot PIMC : solveur à cartes visibles en Rust + échantillonnage des mains | ✅ terminé |
-| 5 | Réseau de neurones : imitation du PIMC puis renforcement (self-play) | ✅ outils prêts · entraînement à lancer |
-| 6 | IA hybride (niveau 5) | à venir |
+| 5 | Réseau de neurones : imitation du PIMC puis renforcement (self-play) | ✅ terminé (2e de l'arène, derrière le PIMC) |
+| 6 | IA hybride (niveau 5) : réseau dans le moteur, réseau de croyance, recherche guidée | 🔧 en cours (6.1 et 6.2 faits) |
 
 ## Structure
 
@@ -147,6 +147,16 @@ python -m belote_ia.neural.datagen --deals 20000 --workers 8         # moins de 
 
 Chaque entraînement laisse une **copie datée** dans `models/versions/` ; `Ctrl+C` arrête le
 renforcement proprement (le réseau atteint est enregistré).
+
+### Réseau de croyance (phase 6)
+
+```powershell
+maturin develop --release                                   # le moteur a changé
+python -m belote_ia.neural.belief --generer 20000           # données (faux humains) + apprentissage
+```
+
+Le réseau est enregistré dans `models/croyance/` et active le bot « PIMC + croyance ». Aussi
+disponible dans le Laboratoire, page « Entraînement », carte 4.
 
 ### Utiliser le moteur depuis Python
 

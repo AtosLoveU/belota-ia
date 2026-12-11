@@ -149,3 +149,71 @@ def test_adversaires_forts():
     b, _ = workers.play_games(workers.numpy_policy(net), [], 4, 2, 0.5, random.Random(1), np.random.default_rng(1),
                               strong_prob=0.0)
     assert np.array_equal(a["action"], b["action"])
+
+
+def test_reseau_en_rust_identique_a_pytorch(tmp_path):
+    """Le réseau calculé par le moteur Rust donne les mêmes nombres que PyTorch."""
+    import numpy as np
+
+    from belote_ia import Deal
+    from belote_ia._moteur import RustNet
+    from belote_ia.neural.model import BeliefNet, save_model
+
+    for net in (BeloteNet(64), BeliefNet(32)):
+        net.eval()
+        save_model(net, tmp_path / "n.pt")
+        rust = RustNet(str(tmp_path / "n.bin"))
+        d = Deal.from_seed(3, 1)
+        while (s := d.current_player()) is not None:
+            o = d.observation(s)
+            with torch.no_grad():
+                ref = net(torch.tensor([o["features"]], dtype=torch.float32))
+            ref = [r.numpy().ravel() for r in (ref if isinstance(ref, tuple) else (ref,))]
+            got = rust.forward(o["features"])
+            assert all(np.allclose(a, b, atol=1e-5) for a, b in zip(ref, got))
+            assert np.allclose(rust.forward(d.observation(s, "bytes")["features"])[0], got[0])
+            d.apply(o["legal_actions"][-1])
+
+
+def test_reseau_de_croyance(tmp_path, monkeypatch):
+    """Données avec les vraies mains, apprentissage, et PIMC guidé par la croyance."""
+    import numpy as np
+
+    from belote_ia import Deal
+    from belote_ia._moteur import DECLARE_YES, pimc_sample_worlds, pimc_scores
+    from belote_ia.agents import BOTS, refresh_bots
+    from belote_ia.neural.belief import _gen_task, train_belief
+    from belote_ia.neural.datagen import _work
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path / "models"))
+    # Les données d'imitation contiennent maintenant aussi les vraies mains.
+    _work((1, 3, 2, str(tmp_path / "im" / "a.npz")))
+    with np.load(tmp_path / "im" / "a.npz") as z:
+        assert z["owner"].shape == (len(z["action"]), 32)
+        assert set(np.unique(z["owner"])) <= {-1, 0, 1, 2}
+    n = _gen_task((2, 20, str(tmp_path / "cr" / "b.npz")))
+    assert n > 300
+    res = train_belief([tmp_path / "cr", tmp_path / "im"], tmp_path / "models" / "croyance" / "croyance.pt",
+                       epochs=1, hidden=32, device="cpu")
+    belief = tmp_path / "models" / "croyance" / "croyance.bin"
+    assert belief.exists() and res["history"][0]["val_accuracy"] > 0.3
+    refresh_bots()
+    try:
+        assert "pimc_croyance" in BOTS
+    finally:
+        monkeypatch.undo()
+        refresh_bots()
+
+    d = Deal.from_seed(8, 0)
+    while (s := d.current_player()) is not None:
+        o = d.observation(s)
+        if o["phase"] == "jeu" and DECLARE_YES not in o["legal_actions"] and len(o["tricks"]) == 2:
+            worlds = pimc_sample_worlds(o, 20, 1, None, str(belief))
+            assert len(worlds) == 20
+            for w in worlds:
+                assert sorted(w[s]) == sorted(o["hand"])
+                assert [len(h) for h in w] == [len(d.hand(k)) for k in range(4)]
+            scores = pimc_scores(o, 4, 1, 1, None, str(belief))
+            assert sorted(c for c, _ in scores) == sorted(o["legal_actions"])
+            break
+        d.apply(o["legal_actions"][0])

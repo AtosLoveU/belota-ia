@@ -164,3 +164,8 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **numpy** : bibliothèque Python de calcul sur des tableaux de nombres (matrices), très rapide.
 - **Calibration** : petite mesure de vitesse faite sur le PC lui-même (≈ 45 s), pour que les durées
   estimées collent à la réalité.
+- **Réseau de croyance** : réseau de neurones qui estime, pour chaque carte cachée, la
+  probabilité que chaque autre joueur l'ait (« ce que je crois de leurs mains »).
+- **Export (.bin)** : copie des nombres appris par un réseau dans un format simple, lu par le
+  moteur Rust sans passer par Python.
+- **µs (microseconde)** : un millionième de seconde.

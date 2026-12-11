@@ -802,3 +802,73 @@ pendant une partie, et pendant le chargement des pages du Laboratoire.
 L'**IA hybride** (phase 6) : une recherche sur ce que le joueur sait vraiment, guidée par les
 réseaux. Ajouts prévus : un réseau qui estime où sont les cartes cachées, et la modélisation du
 partenaire.
+
+---
+
+## Phase 6 : l'IA hybride
+
+But : **dépasser le PIMC** en jouant chaque coup en moins de 0,3 seconde. Le plan complet
+(étapes 6.1 à 6.5) est dans le document de suivi. Principe : le réseau « sent » déjà les bons
+coups ; on lui ajoute une meilleure idée de qui a quelles cartes (6.2), puis la capacité de
+vérifier quelques coups à l'avance (6.3).
+
+### 6.1 Le réseau calculé par le moteur Rust (`engine/src/nn.rs`)
+
+La recherche de l'étape 6.3 interrogera le réseau des dizaines de milliers de fois par coup :
+un aller-retour vers Python et PyTorch à chaque fois serait beaucoup trop lent. Le moteur sait
+donc calculer lui-même un réseau :
+
+- l'entraînement se fait toujours avec PyTorch. À chaque enregistrement d'un réseau
+  (`save_model`), un fichier **`.bin`** est écrit à côté du `.pt` (`neural/export.py`) : la
+  liste des couches et de leurs nombres, dans un format très simple que Rust lit directement ;
+- le calcul est le même que celui de PyTorch, organisé pour aller vite : les poids sont rangés
+  « par entrée », et les entrées nulles (très nombreuses : cartes absentes, valeurs coupées par
+  le ReLU) sont sautées ;
+- un test vérifie que Rust et PyTorch donnent les mêmes nombres (écart inférieur à 0,000 001) ;
+- vitesse (`cargo run --release --example bench_reseau -- models/reseau_rl.bin`, un cœur du
+  serveur de référence) : **environ 42 µs** par appel pour le réseau de jeu, 11 µs pour le
+  réseau de croyance, soit plus de 20 000 appels par seconde et par cœur ;
+- depuis Python : `RustNet("models/reseau_rl.bin").forward(features)` (utile pour les tests).
+
+### 6.2 Le réseau de croyance (`neural/belief.py`)
+
+Le PIMC imagine des répartitions des cartes cachées (des « mondes »). Jusqu'ici, il les tirait
+au hasard parmi celles qui respectent les **déductions certaines** (un joueur qui n'a pas fourni
+n'a plus de la couleur…). Mais un joueur raisonne aussi avec des **indices** : celui qui a pris
+à pique a sûrement des gros atouts ; celui qui défausse une couleur en a sans doute peu…
+
+Le **réseau de croyance** apprend ces indices. Pour chaque carte cachée, il donne la probabilité
+que chacun des trois autres joueurs l'ait :
+
+- **entrée** : la même que le réseau de jeu (ce que voit le joueur, 484 nombres) ;
+- **sortie** : 32 cartes × 3 joueurs (couleurs canoniques, places relatives) ;
+- **données** : des parties où l'on connaît les vraies mains. Deux sources :
+  - `python -m belote_ia.neural.belief --generer 20000` : des faux humains jouent 20 000
+    donnes (très rapide, pas de PIMC) et chaque situation du jeu de la carte est enregistrée
+    avec les vraies mains (≈ 500 000 situations) dans le jeu de données `croyance` ;
+  - les données de l'étape 1 (imitation) contiennent aussi les vraies mains depuis la phase 6
+    (champ `owner`) : elles peuvent servir en plus ;
+- **apprentissage** : même principe que l'imitation ; le réseau est enregistré dans
+  `models/croyance/croyance.pt` (+ `.bin`). Mesure affichée : la « bonne réponse » (le joueur
+  jugé le plus probable a bien la carte), à comparer aux 33 % d'un tirage au hasard ;
+- **utilisation** : le bot **« PIMC + croyance »** tire ses mondes en tenant compte de la
+  croyance (moteur Rust, `pimc.rs`, `sample_world_with`). Chaque carte va chez un joueur avec
+  une chance proportionnelle à (places libres dans sa main) × (probabilité selon la croyance),
+  toujours parmi les joueurs permis par les déductions certaines : la croyance n'ajoute que
+  des indices, jamais d'impossibilités.
+
+Depuis l'interface : Laboratoire, page « Entraînement », carte **4. Réseau de croyance**.
+
+**Premiers résultats** (serveur de référence, réseau de croyance appris sur 20 000 donnes de
+faux humains, 10 époques) :
+
+| Mesure | Sans croyance | Avec croyance |
+|---|---|---|
+| Bonne réponse du réseau (carte chez le joueur jugé le plus probable) | 33 % (hasard) | 54 % |
+| Cartes cachées bien placées dans les mondes imaginés par le PIMC | 45,1 % | 47,8 % |
+| Duel « PIMC + croyance » contre « PIMC » (12 mondes, 1 000 donnes) | | **+2,1 ± 2,1** points par donne |
+
+Le gain est encore petit et à la limite de la marge d'erreur : à confirmer avec un duel plus
+long. Une partie de ce que sait le réseau était déjà connue du tirage (les déductions
+certaines) ; le reste, ce sont les indices. Le réseau de croyance servira surtout à l'étape 6.3,
+où la recherche aura besoin de mondes réalistes.

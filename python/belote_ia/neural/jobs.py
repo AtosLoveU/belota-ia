@@ -45,6 +45,9 @@ REFERENCE_TIMINGS = {
     "selfplay_parallel_overhead": 0.0001,
     # évaluation : par donne jouée (une donne dupliquée = 4 donnes jouées)
     "selfplay_eval_sec_per_deal": 0.0029,
+    # réseau de croyance : jouer une donne entre faux humains (un cœur), et apprendre
+    "belief_gen_sec_per_deal": 0.0015,
+    "belief_train_sec_per_sample_epoch_cpu": 1.1e-5,
     # temps de démarrage d'une tâche (chargement de Python, PyTorch, des données)
     "startup_sec": 5.0,
 }
@@ -74,6 +77,11 @@ def hardware_timings(gpu_name: str | None = None) -> dict:
         "selfplay_update_sec_per_deal": r["selfplay_update_sec_per_deal_cpu"] / (4.0 if gpu_name else cpu["speed"]),
         "selfplay_parallel_overhead": r["selfplay_parallel_overhead"],
         "selfplay_eval_sec_per_deal": r["selfplay_eval_sec_per_deal"] / cpu["speed"],
+        "belief_gen_sec_per_deal": r["belief_gen_sec_per_deal"] / cpu["speed"],
+        "belief_train_sec_per_sample_epoch_cpu": r["belief_train_sec_per_sample_epoch_cpu"]
+        / max(1.0, 0.5 * capacity(cpu["threads"], cpu) * cpu["speed"]),
+        # petit réseau : la carte graphique va environ 6 fois plus vite que le processeur de référence
+        "belief_train_sec_per_sample_epoch_cuda": r["belief_train_sec_per_sample_epoch_cpu"] / 6,
         "startup_sec": r["startup_sec"],
         "datagen_capacity_scale": 1.0,
     }
@@ -152,6 +160,11 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         evals = it // max(1, int(params.get("eval_every", 10))) + 1
         eval_time = evals * int(params.get("eval_deals", 200)) * 4 * t["selfplay_eval_sec_per_deal"] / cap
         return t["startup_sec"] + (2.0 if workers > 1 else 0.0) + it * int(params["deals"]) * per_deal + eval_time
+    if kind == "belief":
+        workers = max(1, int(params.get("workers") or 1))
+        gen = int(params.get("generate", 0)) * t["belief_gen_sec_per_deal"] / datagen_capacity(workers, t)
+        key = "belief_train_sec_per_sample_epoch_cuda" if cuda else "belief_train_sec_per_sample_epoch_cpu"
+        return t["startup_sec"] + gen + int(params.get("situations", 0)) * int(params["epochs"]) * t[key]
     if kind == "calibrate":
         return 45.0
     raise ValueError(kind)

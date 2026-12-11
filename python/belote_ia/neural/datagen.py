@@ -31,6 +31,19 @@ DATA_ROOT = Path("data") / "neural"
 DEFAULT_OUT = DATA_ROOT / "imitation"
 
 
+def owners(deal: Deal, seat: int, perm: list[int]) -> np.ndarray:
+    """Pour le réseau de croyance : qui a vraiment chaque carte cachée à ce moment.
+
+    32 nombres, un par carte en couleurs canoniques (comme l'entrée du réseau) : 0, 1 ou 2 pour
+    le joueur suivant, le partenaire ou le joueur précédent (places relatives, dans l'ordre du
+    jeu) ; -1 si la carte n'est pas cachée pour ce joueur (dans sa main, ou déjà jouée)."""
+    out = np.full(32, -1, dtype=np.int8)
+    for k in (1, 2, 3):
+        for c in deal.hand((seat + k) % 4):
+            out[perm[c // 8] * 8 + c % 8] = k - 1
+    return out
+
+
 def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
     """Joue `n` donnes et enregistre les décisions des bots PIMC dans un fichier .npz."""
     seed, n, worlds, path = job
@@ -39,7 +52,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
     from ..pimc import PimcAgent
 
     rng = random.Random(seed)
-    X, M, A, V, P = [], [], [], [], []
+    X, M, A, V, P, O = [], [], [], [], [], []
     for _ in range(n):
         seats_teacher = [rng.random() < 0.5 for _ in range(4)]
         if not any(seats_teacher):
@@ -63,6 +76,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
                 M.append(mask)
                 A.append(canonical_action(action, perm))
                 P.append({"prise1": 0, "prise2": 1, "jeu": 2}[obs["phase"]])
+                O.append(owners(deal, seat, perm))
                 teams.append(seat % 2)
             deal.apply(action)
         pts = deal.outcome()["points"]
@@ -77,6 +91,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
         action=np.asarray(A, dtype=np.int8),
         value=np.asarray(V, dtype=np.float32),
         phase=np.asarray(P, dtype=np.int8),
+        owner=np.stack(O) if O else np.zeros((0, 32), np.int8),
     )
     return path, len(A)
 

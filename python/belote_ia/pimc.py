@@ -32,13 +32,17 @@ class PimcAgent(Agent):
         threads: int | None = None,
         rules: Rules | None = None,
         name: str = "PIMC",
+        belief: str | None = None,
     ) -> None:
+        """belief : fichier .bin d'un réseau de croyance (phase 6.2) pour tirer des mondes plus
+        réalistes ; sans lui, les mondes sont tirés au hasard parmi les répartitions possibles."""
         self.rng = random.Random(seed)
         self.helper = HeuristicAgent("regles", self.rng.getrandbits(32))
         self.worlds = worlds
         self.threads = threads if threads is not None else default_threads()
         self.rules = rules
         self.name = name
+        self.belief = belief
 
     def choose(self, obs: dict) -> int:
         legal = obs["legal_actions"]
@@ -57,4 +61,4 @@ class PimcAgent(Agent):
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
         """Note PIMC de chaque carte jouable (écart moyen de points de donne)."""
-        return pimc_scores(obs, self.worlds, self.rng.getrandbits(63), self.threads, self.rules)
+        return pimc_scores(obs, self.worlds, self.rng.getrandbits(63), self.threads, self.rules, self.belief)

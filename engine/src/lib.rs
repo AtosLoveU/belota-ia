@@ -27,6 +27,7 @@ pub mod features;
 pub mod game;
 pub mod heuristic;
 pub mod legal;
+pub mod nn;
 pub mod observation;
 pub mod pimc;
 pub mod rng;

@@ -468,6 +468,48 @@ impl PyDeal {
 // ------------------------------------------------------------------ partie
 
 /// Une partie : suite de donnes jusqu'au score visé.
+/// Un réseau de neurones calculé par le moteur Rust (fichier .bin exporté depuis PyTorch).
+#[pyclass(name = "RustNet", module = "belote_ia._moteur")]
+struct PyRustNet {
+    net: std::sync::Arc<belote_engine::nn::Mlp>,
+}
+
+#[pymethods]
+impl PyRustNet {
+    #[new]
+    fn new(path: &str) -> PyResult<PyRustNet> {
+        let net = belote_engine::nn::Mlp::load_cached(std::path::Path::new(path))
+            .map_err(PyValueError::new_err)?;
+        Ok(PyRustNet { net })
+    }
+
+    #[getter]
+    fn input_size(&self) -> usize {
+        self.net.input_size()
+    }
+
+    /// Sorties de chaque tête pour une entrée (liste de nombres, ou octets float32).
+    fn forward(&self, py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f32>>> {
+        let v: Vec<f32> = if let Ok(b) = x.cast::<PyBytes>() {
+            b.as_bytes()
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().expect("4 octets")))
+                .collect()
+        } else {
+            x.extract()?
+        };
+        if v.len() != self.net.input_size() {
+            return Err(PyValueError::new_err(format!(
+                "entrée de {} nombres, le réseau en attend {}",
+                v.len(),
+                self.net.input_size()
+            )));
+        }
+        let net = self.net.clone();
+        Ok(py.detach(move || net.forward(&v)))
+    }
+}
+
 #[pyclass(name = "Match", module = "belote_ia._moteur")]
 struct PyMatch {
     inner: Match,
@@ -629,7 +671,7 @@ fn card_points(card: u8, trump: u8) -> PyResult<u32> {
 /// Renvoie une liste (carte, note) : note = écart moyen de points de donne (mon équipe −
 /// l'autre) sur `worlds` répartitions imaginées des cartes cachées.
 #[pyfunction]
-#[pyo3(signature = (obs, worlds = 24, seed = 0, threads = 1, rules = None))]
+#[pyo3(signature = (obs, worlds = 24, seed = 0, threads = 1, rules = None, belief = None))]
 fn pimc_scores(
     py: Python<'_>,
     obs: &Bound<'_, PyDict>,
@@ -637,7 +679,55 @@ fn pimc_scores(
     seed: u64,
     threads: usize,
     rules: Option<PyRef<'_, PyRules>>,
+    belief: Option<&str>,
 ) -> PyResult<Vec<(u32, f64)>> {
+    let input = pimc_input_from_obs(obs)?;
+    let belief = belief_from_obs(obs, belief, input.seat)?;
+    let rules = rules_or_default(rules);
+    let params = PimcParams {
+        worlds,
+        seed,
+        threads,
+        belief,
+    };
+    // Le calcul peut être long : on libère Python pendant ce temps.
+    let scores = py.detach(|| engine_pimc_scores(&input, &rules, &params));
+    Ok(scores
+        .into_iter()
+        .map(|(c, v)| (c.id() as u32, v))
+        .collect())
+}
+
+/// Répartitions des cartes imaginées par le PIMC (pour vérifier et mesurer le tirage des
+/// mondes, avec ou sans réseau de croyance). Renvoie, pour chaque monde, les 4 mains.
+#[pyfunction]
+#[pyo3(signature = (obs, n = 100, seed = 0, rules = None, belief = None))]
+fn pimc_sample_worlds(
+    obs: &Bound<'_, PyDict>,
+    n: usize,
+    seed: u64,
+    rules: Option<PyRef<'_, PyRules>>,
+    belief: Option<&str>,
+) -> PyResult<Vec<Vec<Vec<u32>>>> {
+    let input = pimc_input_from_obs(obs)?;
+    let belief = belief_from_obs(obs, belief, input.seat)?;
+    let rules = rules_or_default(rules);
+    let inf = belote_engine::pimc::infer(&input, &rules);
+    let mut rng = belote_engine::rng::Rng::new(seed);
+    Ok((0..n)
+        .filter_map(|_| {
+            belote_engine::pimc::sample_world_with(&input, &inf, belief.as_ref(), &mut rng)
+        })
+        .map(|w| {
+            w.iter()
+                .map(|h| h.iter().map(|c| c.id() as u32).collect())
+                .collect()
+        })
+        .collect())
+}
+
+/// Ce que sait le joueur (pour le PIMC), lu dans son observation.
+fn pimc_input_from_obs(obs: &Bound<'_, PyDict>) -> PyResult<PimcInput> {
     let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
         obs.get_item(k)?
             .ok_or_else(|| PyValueError::new_err(format!("observation incomplète : {k}")))
@@ -740,18 +830,48 @@ fn pimc_scores(
         announced_declarations: announced,
         belote,
     };
-    let rules = rules_or_default(rules);
-    let params = PimcParams {
-        worlds,
-        seed,
-        threads,
+    Ok(input)
+}
+
+/// Croyance donnée par le réseau de croyance `path` (fichier .bin), s'il est indiqué.
+fn belief_from_obs(
+    obs: &Bound<'_, PyDict>,
+    path: Option<&str>,
+    seat: u8,
+) -> PyResult<Option<belote_engine::pimc::Belief>> {
+    let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
+        obs.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("observation incomplète : {k}")))
     };
-    // Le calcul peut être long : on libère Python pendant ce temps.
-    let scores = py.detach(|| engine_pimc_scores(&input, &rules, &params));
-    Ok(scores
-        .into_iter()
-        .map(|(c, v)| (c.id() as u32, v))
-        .collect())
+    // Le réseau de croyance lit la même entrée que le réseau de jeu.
+    Ok(match path {
+        None => None,
+        Some(path) => {
+            let net = belote_engine::nn::Mlp::load_cached(std::path::Path::new(path))
+                .map_err(PyValueError::new_err)?;
+            let feats = get("features")?;
+            let feats: Vec<f32> = if let Ok(b) = feats.cast::<PyBytes>() {
+                b.as_bytes()
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes(c.try_into().expect("4 octets")))
+                    .collect()
+            } else {
+                feats.extract()?
+            };
+            let perm: Vec<u8> = get("suit_perm")?.extract()?;
+            let perm: [u8; 4] = perm
+                .try_into()
+                .map_err(|_| PyValueError::new_err("suit_perm : 4 nombres attendus"))?;
+            if feats.len() != net.input_size() {
+                return Err(PyValueError::new_err(
+                    "réseau de croyance : taille d'entrée incorrecte",
+                ));
+            }
+            Some(belote_engine::pimc::belief_from_net(
+                &net, &feats, &perm, seat,
+            ))
+        }
+    })
 }
 
 /// Numéro d'action « canonique » (couleurs renumérotées, atout = couleur 0) pour le réseau.
@@ -773,8 +893,10 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRules>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyMatch>()?;
+    m.add_class::<PyRustNet>()?;
     m.add_function(wrap_pyfunction!(card_name, m)?)?;
     m.add_function(wrap_pyfunction!(heuristic_card_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(pimc_sample_worlds, m)?)?;
     m.add_function(wrap_pyfunction!(parse_card, m)?)?;
     m.add_function(wrap_pyfunction!(action_name, m)?)?;
     m.add_function(wrap_pyfunction!(suit_name, m)?)?;

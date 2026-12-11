@@ -234,6 +234,14 @@
   let lastJobState = null;
   const estimateTimers = {};
 
+  /** Cases à cocher des jeux de données : pour l'imitation (décisions du PIMC) ou la croyance (vraies mains). */
+  function datasetChecks(kind) {
+    const list = (trainData ? trainData.datasets : []).filter((d) => (kind === "train" ? d.decisions : d.situations));
+    if (!list.length) return kind === "train" ? `<small>Aucun : lancer d'abord l'étape 1.</small>` : `<small>Aucun pour l'instant (la génération ci-dessus en crée un).</small>`;
+    return list.map((d) => `<label><input type="checkbox" value="${esc(d.name)}" ${kind === "train" || d.name === "croyance" ? "checked" : ""}> ${esc(d.name)}
+      <small>(${(kind === "train" ? d.decisions : d.situations).toLocaleString("fr-FR")} ${kind === "train" ? "décisions" : "situations"})</small></label>`).join("");
+  }
+
   /** Explications détaillées, affichées dans la bulle « i » à côté de chaque réglage. */
   const TIPS = {
     "dg-deals": `Nombre de donnes complètes que le bot PIMC va jouer. Chaque fois qu'un bot PIMC doit choisir (et qu'il a plus d'un choix
@@ -280,6 +288,13 @@
     "sp-workers": `Nombre de processus qui jouent les donnes en même temps. Le réseau s'ajuste ensuite dans le processus
       principal (sur la carte graphique si elle est là). Chaque processus prend environ 100 Mo de mémoire. Comme pour la
       génération, les premiers fils (cœurs P) rapportent le plus. 1 = tout dans un seul processus (plus lent).`,
+    "bl-generate": `Des faux humains jouent ce nombre de donnes, et chaque situation du jeu de la carte est enregistrée
+      avec les vraies mains (environ 25 situations par donne). C'est très rapide (pas de PIMC). Les nouvelles donnes s'ajoutent
+      au jeu de données « croyance ». 20 000 donnes ≈ 500 000 situations ; au-delà de ~100 000 donnes, le gain devient faible.`,
+    "bl-datasets": `Jeux de données qui contiennent les vraies mains : « croyance » (faux humains, ci-dessus) et ceux générés à
+      l'étape 1 depuis la phase 6 (parties du PIMC). Les mélanger apprend au réseau à deviner contre des styles de jeu variés.`,
+    "bl-epochs": `Passages sur toutes les données. La bonne réponse plafonne vite (vers 10 époques) : au-delà, peu de gain.`,
+    "bl-hidden": `Neurones par couche cachée (2 couches). 256 suffit pour ~500 000 situations.`,
     "sp-snapshots": `Chaque adversaire du réseau est soit une ancienne version de lui-même (enregistrée régulièrement
       pendant l'entraînement), soit un faux humain. Les anciennes versions le poussent à progresser contre un jeu qui
       ressemble au sien et l'empêchent d'oublier ce qu'il savait. 0 = jamais ; 1 = toujours (déconseillé : il ne
@@ -318,7 +333,7 @@
     const cpu = t.cpu_count;
     const hasRl = t.models.some((m) => m.stem === "reseau_rl");
     const startOptions = [
-      ...t.models.map((m) => `<option value="${esc(m.stem)}" ${m.stem === (hasRl ? "reseau_rl" : "reseau") ? "selected" : ""}>${esc(m.label)}</option>`),
+      ...t.models.filter((m) => !m.belief).map((m) => `<option value="${esc(m.stem)}" ${m.stem === (hasRl ? "reseau_rl" : "reseau") ? "selected" : ""}>${esc(m.label)}</option>`),
       ...t.versions.slice(0, 30).map((m) => `<option value="${esc(m.stem)}">${esc(m.label)}</option>`),
       `<option value="(nouveau)">Nouveau réseau (vide)</option>`,
     ].join("");
@@ -346,8 +361,7 @@
         <div class="train-card">
           <h3>2. Imitation</h3>
           <p class="explain">Le réseau apprend à reproduire les choix du PIMC. Utilise la carte graphique si elle est disponible.</p>
-          <div class="tf"><span>Jeux de données<span class="tip" tabindex="0">i<span class="tip-text">${esc(TIPS["tr-datasets"])}</span></span></span><div id="tr-datasets" class="checks">${t.datasets.map((d) =>
-            `<label><input type="checkbox" value="${esc(d.name)}" checked> ${esc(d.name)} <small>(${d.decisions.toLocaleString("fr-FR")} décisions)</small></label>`).join("") || `<small>Aucun : lancer d'abord l'étape 1.</small>`}</div></div>
+          <div class="tf"><span>Jeux de données<span class="tip" tabindex="0">i<span class="tip-text">${esc(TIPS["tr-datasets"])}</span></span></span><div id="tr-datasets" class="checks">${datasetChecks("train")}</div></div>
           ${field("tr-epochs", "Époques", numInput("tr-epochs", 15, 1, 500), "Nombre de passages sur toutes les données.")}
           ${field("tr-batch", "Taille des lots", numInput("tr-batch", 1024, 64, 16384, 64), "Décisions traitées ensemble à chaque pas.")}
           ${field("tr-lr", "Vitesse d'apprentissage", numInput("tr-lr", 0.001, 0.00001, 0.1, 0.0001), "Trop haute : instable ; trop basse : lent.")}
@@ -375,12 +389,23 @@
           <div class="est" id="est-selfplay"></div>
           <button class="primary" data-start="selfplay" ${t.torch ? "" : "disabled"}>Lancer le renforcement</button>
         </div>
+        <div class="train-card">
+          <h3>4. Réseau de croyance <small class="muted">(phase 6)</small></h3>
+          <p class="explain">Apprend qui a probablement chaque carte cachée. Le bot « PIMC + croyance » s'en sert pour imaginer des mondes plus réalistes.</p>
+          ${field("bl-generate", "Donnes à jouer (faux humains)", numInput("bl-generate", 20000, 0, 2000000, 1000), "Rapide : pas de PIMC. 0 = n'utiliser que les données existantes.")}
+          ${field("bl-workers", "Cœurs utilisés", numInput("bl-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          <div class="tf"><span>Jeux de données<span class="tip" tabindex="0">i<span class="tip-text">${esc(TIPS["bl-datasets"])}</span></span></span><div id="bl-datasets" class="checks">${datasetChecks("belief")}</div></div>
+          ${field("bl-epochs", "Époques", numInput("bl-epochs", 10, 1, 200), "")}
+          ${field("bl-hidden", "Taille du réseau", numInput("bl-hidden", 256, 32, 4096, 32), "Neurones par couche.")}
+          <div class="est" id="est-belief"></div>
+          <button class="primary" data-start="belief" ${t.torch ? "" : "disabled"}>Lancer</button>
+        </div>
       </div>
       <div id="train-lists"></div>
       <div id="train-charts"></div>`;
 
     for (const b of content().querySelectorAll("button[data-start]")) b.onclick = () => startJob(b.dataset.start);
-    for (const kind of ["datagen", "train", "selfplay"]) {
+    for (const kind of ["datagen", "train", "selfplay", "belief"]) {
       const card = content().querySelector(`button[data-start="${kind}"]`).closest(".train-card");
       for (const el of card.querySelectorAll("input, select")) el.addEventListener("input", () => scheduleEstimate(kind));
       scheduleEstimate(kind);
@@ -394,6 +419,7 @@
 
   function paramsFor(kind) {
     const v = (id) => $(id).value;
+    if (kind === "belief") return paramsBelief();
     if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset") };
     if (kind === "train") return {
       datasets: [...document.querySelectorAll("#tr-datasets input:checked")].map((x) => x.value),
@@ -403,6 +429,14 @@
       start: v("sp-start"), iterations: +v("sp-iterations"), deals: +v("sp-deals"), human_partner: +v("sp-human"),
       lr: +v("sp-lr"), entropy: +v("sp-entropy"), eval_every: +v("sp-eval-every"), eval_deals: +v("sp-eval-deals"), name: v("sp-name"),
       workers: +v("sp-workers"), snapshots: +v("sp-snapshots"), strong: +v("sp-strong"),
+    };
+  }
+
+  function paramsBelief() {
+    const v = (id) => $(id).value;
+    return {
+      generate: +v("bl-generate"), workers: +v("bl-workers"), epochs: +v("bl-epochs"), hidden: +v("bl-hidden"),
+      datasets: [...document.querySelectorAll("#bl-datasets input:checked")].map((x) => x.value),
     };
   }
 
@@ -486,13 +520,13 @@
     const del = (kind, name, what) =>
       `<button class="ghost small del" data-del-kind="${kind}" data-del-name="${esc(name)}" data-what="${esc(what)}">Supprimer</button>`;
     el.innerHTML = `<div class="train-lists">
-      <div><h2>Jeux de données</h2>${t.datasets.length ? `<table class="data"><tr><th>Nom</th><th>Décisions</th><th>Fichiers</th><th>Mis à jour</th><th></th></tr>
-        ${t.datasets.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.decisions.toLocaleString("fr-FR")}</td><td>${d.files}</td><td>${esc(d.updated)}</td>
+      <div><h2>Jeux de données</h2>${t.datasets.length ? `<table class="data"><tr><th>Nom</th><th>Décisions (imitation)</th><th>Situations (croyance)</th><th>Fichiers</th><th>Mis à jour</th><th></th></tr>
+        ${t.datasets.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.decisions.toLocaleString("fr-FR")}</td><td>${d.situations.toLocaleString("fr-FR")}</td><td>${d.files}</td><td>${esc(d.updated)}</td>
           <td>${del("dataset", d.name, `le jeu de données « ${d.name} »`)}</td></tr>`).join("")}</table>`
         : `<p class="hint">Aucun pour l'instant.</p>`}</div>
       <div><h2>Réseaux</h2>${t.models.length ? `<table class="data"><tr><th>Réseau</th><th>Taille</th><th>Mis à jour</th><th></th></tr>
         ${t.models.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.size_kb.toLocaleString("fr-FR")} Ko</td><td>${esc(m.updated)}</td>
-          <td>${del("model", m.stem, m.label)}</td></tr>`).join("")}</table>` : `<p class="hint">Aucun pour l'instant.</p>`}
+          <td>${del(m.belief ? "belief" : "model", m.stem, m.label)}</td></tr>`).join("")}</table>` : `<p class="hint">Aucun pour l'instant.</p>`}
         ${t.versions.length ? `<details class="versions"><summary>${t.versions.length} version(s) datée(s) (copies gardées à chaque entraînement, dans models/versions)</summary>
           <table class="data"><tr><th>Version</th><th>Taille</th><th></th></tr>
           ${t.versions.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.size_kb.toLocaleString("fr-FR")} Ko</td>
@@ -566,11 +600,10 @@
         // La tâche vient de finir : nouvelles données, nouveaux réseaux, nouvelles courbes.
         renderTrainLists();
         renderTrainCharts();
-        const dsBox = $("tr-datasets");
-        if (dsBox) dsBox.innerHTML = trainData.datasets.map((d) =>
-          `<label><input type="checkbox" value="${esc(d.name)}" checked> ${esc(d.name)} <small>(${d.decisions.toLocaleString("fr-FR")} décisions)</small></label>`).join("");
+        if ($("tr-datasets")) $("tr-datasets").innerHTML = datasetChecks("train");
+        if ($("bl-datasets")) $("bl-datasets").innerHTML = datasetChecks("belief");
         renderCalibLine();
-        for (const kind of ["datagen", "train", "selfplay"]) scheduleEstimate(kind);
+        for (const kind of ["datagen", "train", "selfplay", "belief"]) scheduleEstimate(kind);
       }
       lastJobState = state;
       if (job && job.running) pollTimer = setTimeout(tick, 1500);

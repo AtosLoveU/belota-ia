@@ -53,7 +53,14 @@ pub struct PimcParams {
     pub seed: u64,
     /// Nombre de fils d'exécution en parallèle (1 = aucun parallélisme).
     pub threads: usize,
+    /// Croyance (phase 6.2) : belief[carte][place] = probabilité que cette place ait cette
+    /// carte, donnée par le réseau de croyance. Sans croyance, les mondes sont tirés au hasard
+    /// parmi ceux qui respectent les déductions certaines.
+    pub belief: Option<Belief>,
 }
+
+/// Probabilités « qui a quelle carte » : [numéro de carte][place].
+pub type Belief = [[f32; 4]; 32];
 
 impl Default for PimcParams {
     fn default() -> PimcParams {
@@ -61,6 +68,7 @@ impl Default for PimcParams {
             worlds: 24,
             seed: 0,
             threads: 1,
+            belief: None,
         }
     }
 }
@@ -135,6 +143,19 @@ pub fn infer(input: &PimcInput, rules: &Rules) -> Inference {
 /// Tire une répartition des cartes cachées cohérente avec ce qu'on sait.
 /// Renvoie les 4 mains (la mienne comprise), ou None si on n'a pas trouvé (très rare).
 pub fn sample_world(input: &PimcInput, inf: &Inference, rng: &mut Rng) -> Option<[CardSet; 4]> {
+    sample_world_with(input, inf, None, rng)
+}
+
+/// Comme `sample_world`, en tenant compte d'une croyance si elle est donnée : chaque carte va
+/// chez un joueur avec une chance proportionnelle à (places libres dans sa main) × (probabilité
+/// qu'il l'ait selon le réseau de croyance), toujours parmi les joueurs autorisés par les
+/// déductions certaines.
+pub fn sample_world_with(
+    input: &PimcInput,
+    inf: &Inference,
+    belief: Option<&Belief>,
+    rng: &mut Rng,
+) -> Option<[CardSet; 4]> {
     let trump = input.trump;
     let me = input.seat as usize;
     let mut base = input.known;
@@ -181,6 +202,33 @@ pub fn sample_world(input: &PimcInput, inf: &Inference, rng: &mut Rng) -> Option
                 ok = false;
                 break;
             }
+            if let Some(b) = belief {
+                let p = &b[c.id() as usize];
+                let weight = |s: usize| -> f64 {
+                    if left[s] > 0 && (relaxed && s != me || allowed(s, c)) {
+                        left[s] as f64 * (p[s] as f64).max(1e-4)
+                    } else {
+                        0.0
+                    }
+                };
+                let sum: f64 = (0..4).map(weight).sum();
+                let mut r = rng.next_f64() * sum;
+                let mut chosen = None;
+                for s in 0..4 {
+                    let w = weight(s);
+                    if w > 0.0 {
+                        chosen = Some(s);
+                        if r < w {
+                            break;
+                        }
+                        r -= w;
+                    }
+                }
+                let s = chosen.expect("au moins un joueur possible");
+                hands[s].insert(c);
+                left[s] -= 1;
+                continue;
+            }
             let mut r = rng.below(total as u64) as i32;
             for s in 0..4 {
                 if left[s] > 0 && (relaxed && s != me || allowed(s, c)) {
@@ -200,6 +248,24 @@ pub fn sample_world(input: &PimcInput, inf: &Inference, rng: &mut Rng) -> Option
     None
 }
 
+/// Croyance donnée par le réseau de croyance (models/croyance/*.bin) pour le joueur `seat`.
+///
+/// `features` et `perm` : l'entrée du réseau et la correspondance des couleurs canoniques
+/// (voir features.rs). La sortie du réseau donne, pour chaque carte en couleurs canoniques,
+/// 3 notes (joueur suivant, partenaire, joueur précédent), transformées en probabilités.
+pub fn belief_from_net(net: &crate::nn::Mlp, features: &[f32], perm: &[u8; 4], seat: u8) -> Belief {
+    let out = &net.forward(features)[0];
+    let mut b = [[0.0f32; 4]; 32];
+    for c in Card::all() {
+        let k = perm[c.suit().index() as usize] as usize * 8 + c.rank().index() as usize;
+        let p = crate::nn::softmax(&out[k * 3..k * 3 + 3]);
+        for (r, &pr) in p.iter().enumerate() {
+            b[c.id() as usize][((seat as usize) + 1 + r) % 4] = pr;
+        }
+    }
+    b
+}
+
 /// Note de chaque carte jouable : écart moyen de points de donne (mon équipe − l'autre).
 pub fn pimc_scores(input: &PimcInput, rules: &Rules, params: &PimcParams) -> Vec<(Card, f64)> {
     let legal = legal_cards_in(input.hand, &input.current, input.trump, input.seat, rules);
@@ -209,7 +275,7 @@ pub fn pimc_scores(input: &PimcInput, rules: &Rules, params: &PimcParams) -> Vec
     let inf = infer(input, rules);
     let mut rng = Rng::new(params.seed);
     let worlds: Vec<[CardSet; 4]> = (0..params.worlds)
-        .filter_map(|_| sample_world(input, &inf, &mut rng))
+        .filter_map(|_| sample_world_with(input, &inf, params.belief.as_ref(), &mut rng))
         .collect();
     if worlds.is_empty() {
         return legal.iter().map(|c| (c, 0.0)).collect();
@@ -406,17 +472,29 @@ mod tests {
             let seat = d.current_player().unwrap();
             let input = input_from_deal(&d, seat);
             let inf = infer(&input, &rules);
-            let world = sample_world(&input, &inf, &mut rng).expect("monde");
-            // Ma main est la vraie ; chaque main a la bonne taille ; aucune carte jouée.
-            assert_eq!(world[seat as usize], d.hand(seat));
-            for s in 0..4u8 {
-                assert_eq!(world[s as usize].len(), d.hand(s).len(), "taille de main");
-                assert!(world[s as usize].intersection(inf.played).is_empty());
-                for c in world[s as usize].iter() {
-                    assert!(
-                        !inf.voids[s as usize][c.suit().index() as usize],
-                        "couleur coupée respectée"
-                    );
+            let plain = sample_world(&input, &inf, &mut rng).expect("monde");
+            // Même vérification avec une croyance (quelconque) : les déductions certaines
+            // restent respectées.
+            let mut belief = [[0.0f32; 4]; 32];
+            for row in belief.iter_mut() {
+                for p in row.iter_mut() {
+                    *p = rng.next_f64() as f32;
+                }
+            }
+            let with_belief =
+                sample_world_with(&input, &inf, Some(&belief), &mut rng).expect("monde");
+            for world in [plain, with_belief] {
+                // Ma main est la vraie ; chaque main a la bonne taille ; aucune carte jouée.
+                assert_eq!(world[seat as usize], d.hand(seat));
+                for s in 0..4u8 {
+                    assert_eq!(world[s as usize].len(), d.hand(s).len(), "taille de main");
+                    assert!(world[s as usize].intersection(inf.played).is_empty());
+                    for c in world[s as usize].iter() {
+                        assert!(
+                            !inf.voids[s as usize][c.suit().index() as usize],
+                            "couleur coupée respectée"
+                        );
+                    }
                 }
             }
             // La vraie répartition est compatible avec les déductions.
@@ -447,8 +525,41 @@ mod tests {
                 worlds: 4,
                 seed: 1,
                 threads: 2,
+                belief: None,
             },
         );
         assert_eq!(scores.len() as u32, d.legal_cards().len());
+    }
+
+    #[test]
+    fn la_croyance_oriente_le_tirage() {
+        let rules = Rules::default();
+        let d = deal_in_play(3);
+        let seat = d.current_player().unwrap();
+        let input = input_from_deal(&d, seat);
+        let inf = infer(&input, &rules);
+        // Croyance : chaque carte cachée est presque sûrement chez son vrai propriétaire.
+        let mut belief = [[0.001f32; 4]; 32];
+        for s in 0..4u8 {
+            for c in d.hand(s).iter() {
+                belief[c.id() as usize][s as usize] = 1.0;
+            }
+        }
+        let mut rng = Rng::new(9);
+        let (mut good_plain, mut good_belief, mut total) = (0, 0, 0);
+        for _ in 0..200 {
+            let a = sample_world(&input, &inf, &mut rng).unwrap();
+            let b = sample_world_with(&input, &inf, Some(&belief), &mut rng).unwrap();
+            for s in 0..4u8 {
+                if s != seat {
+                    good_plain += a[s as usize].intersection(d.hand(s)).len();
+                    good_belief += b[s as usize].intersection(d.hand(s)).len();
+                    total += d.hand(s).len();
+                }
+            }
+        }
+        // Sans croyance : environ un tiers des cartes bien placées ; avec : presque toutes.
+        assert!(good_plain * 2 < total, "{good_plain}/{total}");
+        assert!(good_belief * 10 > total * 9, "{good_belief}/{total}");
     }
 }

@@ -61,6 +61,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
     # Réseau de neurones entraîné (si PyTorch est installé et qu'un réseau existe).
     from .neural import models_dir, torch_available
 
+    # PIMC guidé par le réseau de croyance (calculé par le moteur Rust : PyTorch n'est pas utile).
+    belief = models_dir() / "croyance" / "croyance.bin"
+    if belief.exists():
+        bots["pimc_croyance"] = ("PIMC + croyance",
+                                 lambda seed: PimcAgent(seed, belief=str(belief), name="PIMC + croyance"))
+
     if torch_available():
         from .neural import model_label, version_label, versions_dir
 

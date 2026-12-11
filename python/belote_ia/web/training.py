@@ -31,12 +31,13 @@ MODULES = {
     "train": "belote_ia.neural.train",
     "selfplay": "belote_ia.neural.selfplay",
     "calibrate": "belote_ia.neural.calibrate",
+    "belief": "belote_ia.neural.belief",
 }
 LABELS = {"datagen": "Génération des données", "train": "Imitation", "selfplay": "Renforcement",
-          "calibrate": "Mesure de la vitesse du PC"}
+          "calibrate": "Mesure de la vitesse du PC", "belief": "Réseau de croyance"}
 
 _gpu_cache: dict | None = None
-_count_cache: dict[tuple[str, float], int] = {}
+_count_cache: dict[tuple[str, float], tuple[int, int]] = {}
 
 
 def gpu_info() -> dict:
@@ -58,16 +59,19 @@ def gpu_info() -> dict:
     return _gpu_cache
 
 
-def _count_decisions(path: Path) -> int:
+def _count_rows(path: Path) -> tuple[int, int]:
+    """(décisions pour l'imitation, situations avec les vraies mains pour le réseau de croyance)."""
     key = (str(path), path.stat().st_mtime)
     if key not in _count_cache:
         import numpy as np
 
         try:
             with np.load(path) as z:
-                _count_cache[key] = int(z["action"].shape[0])
+                dec = int(z["action"].shape[0]) if "action" in z.files else 0
+                sit = int(z["owner"].shape[0]) if "owner" in z.files else 0
+                _count_cache[key] = (dec, sit)
         except Exception:
-            _count_cache[key] = 0
+            _count_cache[key] = (0, 0)
     return _count_cache[key]
 
 
@@ -78,10 +82,13 @@ def list_datasets() -> list[dict]:
             files = sorted(d.glob("*.npz"))
             if not files:
                 continue
+            counts = [_count_rows(f) for f in files]
             out.append({
                 "name": d.name,
                 "files": len(files),
-                "decisions": sum(_count_decisions(f) for f in files),
+                # décisions du PIMC (imitation) ; situations avec les vraies mains (croyance)
+                "decisions": sum(c[0] for c in counts),
+                "situations": sum(c[1] for c in counts),
                 "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(max(f.stat().st_mtime for f in files))),
             })
     return out
@@ -93,6 +100,12 @@ def list_models() -> tuple[list[dict], list[dict]]:
                 "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(p.stat().st_mtime))}
 
     models = [info(p, model_label(p.stem)) for p in sorted(models_dir().glob("*.pt"))] if models_dir().exists() else []
+    # Réseaux de croyance (dossier models/croyance) : ils ne jouent pas, ils aident le PIMC.
+    bdir = models_dir() / "croyance"
+    for p in sorted(bdir.glob("*.pt")) if bdir.exists() else []:
+        m = info(p, f"Réseau de croyance « {p.stem} »")
+        m["belief"] = True
+        models.append(m)
     versions = [info(p, version_label(p.stem)) for p in sorted(versions_dir().glob("*.pt"), reverse=True)] \
         if versions_dir().exists() else []
     return models, versions
@@ -110,6 +123,8 @@ def delete_item(kind: str, name: str, running_job: dict | None = None) -> str:
         path = models_dir() / f"{name}.pt"
     elif kind == "version":
         path = versions_dir() / f"{name}.pt"
+    elif kind == "belief":
+        path = models_dir() / "croyance" / f"{name}.pt"
     elif kind == "dataset":
         path = DATA_ROOT / name
     else:
@@ -123,7 +138,8 @@ def delete_item(kind: str, name: str, running_job: dict | None = None) -> str:
             path.rmdir()
     else:
         path.unlink()
-    if kind == "model":
+        path.with_suffix(".bin").unlink(missing_ok=True)  # copie pour le moteur Rust
+    if kind in ("model", "belief"):
         refresh_bots()  # le bot correspondant disparaît des listes
     return str(path)
 
@@ -158,7 +174,7 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         args = ["--deals", q["deals"], "--workers", q["workers"], "--worlds", q["worlds"], "--dataset", q["dataset"]]
     elif kind == "train":
         names = [n for n in (p.get("datasets") or []) if NAME_RE.match(str(n))]
-        known = {d["name"]: d for d in list_datasets()}
+        known = {d["name"]: d for d in list_datasets() if d["decisions"]}
         names = [n for n in names if n in known]
         if not names:
             raise ValueError("choisir au moins un jeu de données existant")
@@ -176,6 +192,23 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
                 "--hidden", q["hidden"], "--name", q["name"]]
         if q["device"] != "auto":
             args += ["--device", q["device"]]
+    elif kind == "belief":
+        known = {d["name"]: d for d in list_datasets() if d["situations"]}
+        names = [n for n in (p.get("datasets") or []) if NAME_RE.match(str(n)) and n in known]
+        q = {
+            "generate": _num(p, "generate", 0, 2_000_000),
+            "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
+            "datasets": names,
+            "epochs": _num(p, "epochs", 1, 200),
+            "hidden": _num(p, "hidden", 32, 4096),
+        }
+        if not q["generate"] and not names:
+            raise ValueError("générer des donnes ou choisir au moins un jeu de données avec les vraies mains")
+        # Les donnes générées vont dans « croyance » ; on apprend sur ce jeu et ceux cochés.
+        sets = (["croyance"] if q["generate"] or "croyance" in names else []) + [n for n in names if n != "croyance"]
+        q["situations"] = sum(known[n]["situations"] for n in sets if n in known) + q["generate"] * 24
+        args = ["--generer", q["generate"], "--workers", q["workers"], "--dataset", ",".join(sets),
+                "--epochs", q["epochs"], "--hidden", q["hidden"]]
     elif kind == "selfplay":
         start = str(p.get("start") or "")
         start_path = None
@@ -271,7 +304,7 @@ class TrainingRunner:
     def start(self, kind: str, params: dict) -> None:
         if self.running():
             raise ValueError("une tâche est déjà en cours")
-        if kind in ("train", "selfplay") and not torch_available():
+        if kind in ("train", "selfplay", "belief") and not torch_available():
             raise ValueError("PyTorch n'est pas installé (voir le guide)")
         args, q = build_command(kind, params)
         jobs_dir().mkdir(parents=True, exist_ok=True)
