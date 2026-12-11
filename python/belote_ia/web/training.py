@@ -1,0 +1,292 @@
+"""Lancer, suivre et arrêter les entraînements depuis l'interface web.
+
+Chaque tâche (génération de données, imitation, renforcement) tourne dans un **processus
+séparé** : exactement la même commande que dans le terminal, avec deux options en plus :
+- `--status` : le fichier où la tâche écrit son avancement (lu par l'interface) ;
+- `--stop-file` : le fichier dont la présence lui demande de s'arrêter proprement.
+
+Ainsi, le serveur web reste fluide, et une tâche lancée depuis l'interface se comporte comme
+une tâche lancée à la main. Une seule tâche à la fois.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from ..agents import refresh_bots
+from ..neural import model_label, models_dir, torch_available, version_label, versions_dir
+from ..neural.datagen import DATA_ROOT
+from ..neural.hardware import cpu_info, describe
+from ..neural.jobs import datagen_capacity, estimate, jobs_dir, load_timings
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+MODULES = {
+    "datagen": "belote_ia.neural.datagen",
+    "train": "belote_ia.neural.train",
+    "selfplay": "belote_ia.neural.selfplay",
+    "calibrate": "belote_ia.neural.calibrate",
+}
+LABELS = {"datagen": "Génération des données", "train": "Imitation", "selfplay": "Renforcement",
+          "calibrate": "Mesure de la vitesse du PC"}
+
+_gpu_cache: dict | None = None
+_count_cache: dict[tuple[str, float], int] = {}
+
+
+def gpu_info() -> dict:
+    """Carte graphique utilisable par PyTorch (calculé une seule fois : charger PyTorch prend du temps)."""
+    global _gpu_cache
+    if _gpu_cache is None:
+        info = {"torch": torch_available(), "cuda": False, "gpu": None, "torch_version": None}
+        if info["torch"]:
+            try:
+                import torch
+
+                info["torch_version"] = torch.__version__
+                info["cuda"] = bool(torch.cuda.is_available())
+                if info["cuda"]:
+                    info["gpu"] = torch.cuda.get_device_name(0)
+            except Exception as e:  # PyTorch mal installé : on l'indique sans planter
+                info["error"] = str(e)
+        _gpu_cache = info
+    return _gpu_cache
+
+
+def _count_decisions(path: Path) -> int:
+    key = (str(path), path.stat().st_mtime)
+    if key not in _count_cache:
+        import numpy as np
+
+        try:
+            with np.load(path) as z:
+                _count_cache[key] = int(z["action"].shape[0])
+        except Exception:
+            _count_cache[key] = 0
+    return _count_cache[key]
+
+
+def list_datasets() -> list[dict]:
+    out = []
+    if DATA_ROOT.exists():
+        for d in sorted(p for p in DATA_ROOT.iterdir() if p.is_dir()):
+            files = sorted(d.glob("*.npz"))
+            if not files:
+                continue
+            out.append({
+                "name": d.name,
+                "files": len(files),
+                "decisions": sum(_count_decisions(f) for f in files),
+                "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(max(f.stat().st_mtime for f in files))),
+            })
+    return out
+
+
+def list_models() -> tuple[list[dict], list[dict]]:
+    def info(p: Path, label: str) -> dict:
+        return {"stem": p.stem, "label": label, "size_kb": round(p.stat().st_size / 1024),
+                "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(p.stat().st_mtime))}
+
+    models = [info(p, model_label(p.stem)) for p in sorted(models_dir().glob("*.pt"))] if models_dir().exists() else []
+    versions = [info(p, version_label(p.stem)) for p in sorted(versions_dir().glob("*.pt"), reverse=True)] \
+        if versions_dir().exists() else []
+    return models, versions
+
+
+def _num(params: dict, key: str, lo: float, hi: float, cast=int):
+    try:
+        v = cast(params[key])
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError(f"paramètre manquant ou invalide : {key}") from e
+    if not lo <= v <= hi:
+        raise ValueError(f"{key} doit être entre {lo} et {hi}")
+    return v
+
+
+def _name(params: dict, key: str, default: str) -> str:
+    v = str(params.get(key) or default)
+    if not NAME_RE.match(v):
+        raise ValueError(f"nom invalide « {v} » : lettres, chiffres, - et _ uniquement")
+    return v
+
+
+def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
+    """Vérifie les paramètres et construit la ligne de commande. Renvoie (arguments, paramètres retenus)."""
+    cpu = os.cpu_count() or 2
+    if kind == "datagen":
+        q = {
+            "deals": _num(p, "deals", 10, 2_000_000),
+            "workers": _num(p, "workers", 1, cpu),
+            "worlds": _num(p, "worlds", 2, 256),
+            "dataset": _name(p, "dataset", "imitation"),
+        }
+        args = ["--deals", q["deals"], "--workers", q["workers"], "--worlds", q["worlds"], "--dataset", q["dataset"]]
+    elif kind == "train":
+        names = [n for n in (p.get("datasets") or []) if NAME_RE.match(str(n))]
+        known = {d["name"]: d for d in list_datasets()}
+        names = [n for n in names if n in known]
+        if not names:
+            raise ValueError("choisir au moins un jeu de données existant")
+        q = {
+            "datasets": names,
+            "epochs": _num(p, "epochs", 1, 500),
+            "batch": _num(p, "batch", 64, 16384),
+            "lr": _num(p, "lr", 1e-5, 0.1, float),
+            "hidden": _num(p, "hidden", 64, 4096),
+            "device": p.get("device") if p.get("device") in ("cuda", "cpu") else "auto",
+            "name": _name(p, "name", "reseau"),
+            "samples": sum(known[n]["decisions"] for n in names),
+        }
+        args = ["--dataset", ",".join(names), "--epochs", q["epochs"], "--batch", q["batch"], "--lr", q["lr"],
+                "--hidden", q["hidden"], "--name", q["name"]]
+        if q["device"] != "auto":
+            args += ["--device", q["device"]]
+    elif kind == "selfplay":
+        start = str(p.get("start") or "")
+        start_path = None
+        if start and start != "(nouveau)":
+            cand = [models_dir() / f"{start}.pt", versions_dir() / f"{start}.pt"]
+            start_path = next((c for c in cand if c.exists()), None)
+            if start_path is None:
+                raise ValueError(f"réseau de départ introuvable : {start}")
+        q = {
+            "start": start or "(nouveau)",
+            "iterations": _num(p, "iterations", 1, 100_000),
+            "deals": _num(p, "deals", 32, 8192),
+            "human_partner": _num(p, "human_partner", 0, 1, float),
+            "lr": _num(p, "lr", 1e-6, 0.01, float),
+            "entropy": _num(p, "entropy", 0, 0.2, float),
+            "eval_every": _num(p, "eval_every", 1, 10_000),
+            "eval_deals": _num(p, "eval_deals", 10, 5000),
+            "name": _name(p, "name", "reseau_rl"),
+        }
+        args = ["--iterations", q["iterations"], "--deals", q["deals"], "--human-partner", q["human_partner"],
+                "--lr", q["lr"], "--entropy", q["entropy"], "--eval-every", q["eval_every"],
+                "--eval-deals", q["eval_deals"], "--name", q["name"]]
+        if start_path is not None:
+            args += ["--start", str(start_path)]
+        else:
+            args += ["--start", str(jobs_dir() / "aucun.pt")]  # fichier absent : on part d'un réseau neuf
+    elif kind == "calibrate":
+        q, args = {}, []
+    else:
+        raise ValueError(f"tâche inconnue : {kind}")
+    return [str(a) for a in args], q
+
+
+def timings_summary(gpu_name: str | None) -> dict:
+    """Sur quoi reposent les durées estimées (affiché dans l'interface)."""
+    t = load_timings(gpu_name)
+    workers = max(1, (os.cpu_count() or 2) - 1)
+    return {
+        "source": t["source"],
+        "calibrated_at": t.get("calibrated_at"),
+        "speed": t.get("calib_speed"),
+        "workers": workers,
+        "capacity": round(datagen_capacity(workers, t), 1),
+    }
+
+
+class TrainingRunner:
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+        self.kind: str | None = None
+        self.params: dict | None = None
+        self.estimate: float | None = None
+        self.started: float | None = None
+        self._refreshed = True
+
+    @property
+    def status_file(self) -> Path:
+        return jobs_dir() / "status.json"
+
+    @property
+    def stop_file(self) -> Path:
+        return jobs_dir() / "stop"
+
+    @property
+    def log_file(self) -> Path:
+        return jobs_dir() / "derniere_tache.log"
+
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def estimate_for(self, kind: str, params: dict) -> float:
+        _, q = build_command(kind, params)
+        g = gpu_info()
+        return estimate(kind, q, g["cuda"], g["gpu"])
+
+    def start(self, kind: str, params: dict) -> None:
+        if self.running():
+            raise ValueError("une tâche est déjà en cours")
+        if kind in ("train", "selfplay") and not torch_available():
+            raise ValueError("PyTorch n'est pas installé (voir le guide)")
+        args, q = build_command(kind, params)
+        jobs_dir().mkdir(parents=True, exist_ok=True)
+        for f in (self.stop_file, self.status_file):
+            f.unlink(missing_ok=True)
+        log = open(self.log_file, "w", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", MODULES[kind], *args, "--status", str(self.status_file), "--stop-file", str(self.stop_file)],
+            stdout=log, stderr=subprocess.STDOUT, cwd=os.getcwd(), env=env,
+        )
+        self.kind, self.params = kind, q
+        g = gpu_info()
+        self.estimate = estimate(kind, q, g["cuda"], g["gpu"])
+        self.started = time.time()
+        self._refreshed = False
+
+    def stop(self, force: bool = False) -> None:
+        if not self.running():
+            return
+        if force:
+            self.proc.terminate()
+        else:
+            self.stop_file.parent.mkdir(parents=True, exist_ok=True)
+            self.stop_file.touch()
+
+    def status(self) -> dict | None:
+        if self.proc is None:
+            return None
+        try:
+            st = json.loads(self.status_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = {"phase": "Démarrage…", "done": 0, "total": 0, "state": "running"}
+        code = self.proc.poll()
+        st.update({"kind": self.kind, "label": LABELS.get(self.kind, self.kind), "params": self.params,
+                   "estimate": self.estimate, "running": code is None, "since": round(time.time() - (self.started or 0), 1)})
+        if code is not None:
+            if st.get("state") == "running":
+                st["state"] = "error" if code != 0 else "done"
+            if st["state"] == "error" or code != 0:
+                try:
+                    st["log_tail"] = self.log_file.read_text(encoding="utf-8", errors="replace")[-1500:]
+                except OSError:
+                    pass
+            if not self._refreshed:
+                refresh_bots()  # le nouveau réseau devient disponible comme bot
+                self._refreshed = True
+        return st
+
+    def overview(self) -> dict:
+        models, versions = list_models()
+        g = gpu_info()
+        return {
+            **g,
+            "cpu_count": os.cpu_count() or 2,
+            "models": models,
+            "versions": versions,
+            "datasets": list_datasets(),
+            "cpu": describe(),
+            "cpu_known": cpu_info()["known"],
+            "p_cores": cpu_info()["p_cores"],
+            "e_cores": cpu_info()["e_cores"],
+            "timings": timings_summary(g["gpu"]),
+            "job": self.status(),
+        }

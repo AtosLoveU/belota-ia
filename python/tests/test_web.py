@@ -4,7 +4,10 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from fastapi.testclient import TestClient  # noqa: E402
+try:
+    from fastapi.testclient import TestClient
+except (ImportError, RuntimeError) as e:  # le client de test demande httpx ou httpx2 selon la version
+    pytest.skip(f"client de test web indisponible ({e}) : python -m pip install httpx2", allow_module_level=True)
 
 from belote_ia.web.server import create_app  # noqa: E402
 from belote_ia.web.session import BOT, HUMAN, SeatConfig, TableSession  # noqa: E402
@@ -159,3 +162,54 @@ def test_api_arene(tmp_path):
         assert len(a["elo"]) >= 2 and a["info"]["runs"] == 1
         assert client.post("/api/labo/arena/clear").status_code == 200
         assert client.get("/api/labo/arena").json()["elo"] == []
+
+
+def test_pilotage_des_entrainements(tmp_path, monkeypatch):
+    """Lance depuis l'API les trois étapes (en tout petit) et vérifie leur suivi."""
+    pytest.importorskip("torch")
+    import time
+
+    from belote_ia.agents import BOTS
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("BELOTA_MODELS", raising=False)
+    app = create_app(None)
+
+    def wait(client):
+        for _ in range(600):
+            job = client.get("/api/labo/neural").json()["job"]
+            if job and not job["running"]:
+                return job
+            time.sleep(0.2)
+        raise AssertionError("tâche trop longue")
+
+    with TestClient(app) as client:
+        info = client.get("/api/labo/neural").json()
+        assert info["job"] is None and info["datasets"] == []
+        dg = {"deals": 10, "workers": 1, "worlds": 2, "dataset": "essai"}
+        assert client.post("/api/labo/neural/estimate", json={"kind": "datagen", "params": dg}).json()["seconds"] > 0
+        assert client.post("/api/labo/neural/start", json={"kind": "datagen", "params": {**dg, "dataset": "x y"}}).status_code == 400
+        assert client.post("/api/labo/neural/start", json={"kind": "datagen", "params": dg}).status_code == 200
+        job = wait(client)
+        assert job["state"] == "done", job
+        ds = client.get("/api/labo/neural").json()["datasets"]
+        assert ds[0]["name"] == "essai" and ds[0]["decisions"] > 0
+
+        tr = {"datasets": ["essai"], "epochs": 1, "batch": 64, "lr": 0.001, "hidden": 64, "device": "cpu", "name": "essai"}
+        assert client.post("/api/labo/neural/start", json={"kind": "train", "params": tr}).status_code == 200
+        job = wait(client)
+        assert job["state"] == "done", job
+
+        sp = {"start": "essai", "iterations": 2, "deals": 32, "human_partner": 0.5, "lr": 0.0003, "entropy": 0.01,
+              "eval_every": 2, "eval_deals": 10, "name": "essai_rl"}
+        assert client.post("/api/labo/neural/start", json={"kind": "selfplay", "params": sp}).status_code == 200
+        job = wait(client)
+        assert job["state"] == "done", job
+        stems = {m["stem"] for m in client.get("/api/labo/neural").json()["models"]}
+        assert {"essai", "essai_rl"} <= stems
+        assert "net_essai_rl" in BOTS  # le nouveau réseau est devenu un bot
+        assert (tmp_path / "models" / "jobs" / "timings.json").exists()
+    from belote_ia.agents import refresh_bots
+
+    monkeypatch.undo()
+    refresh_bots()  # on remet le catalogue normal pour les autres tests

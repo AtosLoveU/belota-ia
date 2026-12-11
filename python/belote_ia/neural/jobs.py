@@ -1,0 +1,190 @@
+"""Suivi des tâches longues (génération de données, entraînements).
+
+Chaque tâche écrit régulièrement son état dans un petit fichier JSON (« fichier de statut ») :
+étape en cours, avancement, temps écoulé, temps restant estimé. L'interface web lit ce fichier
+pour afficher une barre de progression.
+
+Pour arrêter proprement une tâche, l'interface crée un « fichier d'arrêt » : la tâche le
+remarque à la prochaine étape (entre deux paquets de donnes, deux époques ou deux itérations),
+enregistre ce qu'elle a fait et s'arrête.
+
+Les durées mesurées sont gardées dans models/jobs/timings.json pour estimer la durée des
+prochaines tâches. Tant que rien n'a été mesuré, l'estimation part des composants du PC
+(hardware.py) ; une calibration d'environ 45 secondes (calibrate.py) la rend précise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+from . import models_dir
+
+
+def jobs_dir() -> Path:
+    return models_dir() / "jobs"
+
+
+def timings_path() -> Path:
+    return jobs_dir() / "timings.json"
+
+
+#: Vitesses du serveur de référence (2 cœurs) où les premiers essais ont été chronométrés.
+#: Elles sont adaptées aux composants du PC (hardware.py) tant que rien n'a été mesuré ici.
+REFERENCE_TIMINGS = {
+    # secondes pour 1 donne × 1 monde du PIMC, sur un cœur de référence
+    "datagen_sec_per_deal_world": 0.10,
+    # secondes par décision et par époque (imitation), sur le processeur de référence (2 cœurs)
+    "train_sec_per_sample_epoch_cpu": 3e-5,
+    # secondes par donne jouée pendant le renforcement, et par donne d'évaluation
+    "selfplay_sec_per_deal": 0.005,
+    "selfplay_sec_per_eval_deal": 0.012,
+    # temps de démarrage d'une tâche (chargement de Python, PyTorch, des données)
+    "startup_sec": 8.0,
+}
+
+MEASURED_KEYS = ("datagen_sec_per_deal_world", "train_sec_per_sample_epoch_cpu", "train_sec_per_sample_epoch_cuda",
+                 "selfplay_sec_per_deal", "selfplay_sec_per_eval_deal")
+
+
+def hardware_timings(gpu_name: str | None = None) -> dict:
+    """Vitesses attendues d'après les composants du PC (sans aucune mesure)."""
+    from .hardware import capacity, cpu_info, gpu_train_speed
+
+    cpu = cpu_info()
+    r = REFERENCE_TIMINGS
+    return {
+        # sur UN cœur P de ce PC
+        "datagen_sec_per_deal_world": r["datagen_sec_per_deal_world"] / cpu["speed"],
+        # PyTorch répartit les calculs sur les cœurs, avec un rendement d'environ 50 %
+        "train_sec_per_sample_epoch_cpu": r["train_sec_per_sample_epoch_cpu"]
+        / max(1.0, 0.5 * capacity(cpu["threads"], cpu) * cpu["speed"]),
+        "train_sec_per_sample_epoch_cuda": gpu_train_speed(gpu_name),
+        "selfplay_sec_per_deal": r["selfplay_sec_per_deal"] / cpu["speed"],
+        "selfplay_sec_per_eval_deal": r["selfplay_sec_per_eval_deal"] / cpu["speed"],
+        "startup_sec": r["startup_sec"],
+        "datagen_capacity_scale": 1.0,
+    }
+
+
+def _read_saved() -> dict:
+    try:
+        return json.loads(timings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def load_timings(gpu_name: str | None = None) -> dict:
+    """Vitesses à utiliser : celles mesurées sur ce PC, sinon celles déduites des composants.
+
+    "source" vaut "calibration" (mesure rapide lancée depuis l'interface), "taches" (mesurées
+    pendant de vraies tâches) ou "composants" (rien de mesuré)."""
+    t = hardware_timings(gpu_name)
+    saved = _read_saved()
+    t.update({k: v for k, v in saved.items() if isinstance(v, (int, float))})
+    if saved.get("calibrated_at"):
+        t["source"] = "calibration"
+        t["calibrated_at"] = saved["calibrated_at"]
+    elif any(k in saved for k in MEASURED_KEYS):
+        t["source"] = "taches"
+    else:
+        t["source"] = "composants"
+    t["measured"] = t["source"] != "composants"
+    return t
+
+
+def save_timing(key: str, value: float) -> None:
+    """Enregistre une vitesse mesurée (moyenne avec la précédente pour lisser)."""
+    data = _read_saved()
+    old = data.get(key)
+    data[key] = value if old is None else 0.5 * old + 0.5 * value
+    _write_saved(data)
+
+
+def _write_saved(data: dict) -> None:
+    path = timings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
+def datagen_capacity(workers: int, timings: dict | None = None) -> float:
+    """Puissance réelle de `workers` processus de génération, en cœurs P de ce PC.
+
+    Le modèle des composants (hardware.capacity) est corrigé par la calibration si elle a eu lieu."""
+    from .hardware import capacity
+
+    t = timings or load_timings()
+    return capacity(workers) * float(t.get("datagen_capacity_scale", 1.0))
+
+
+def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -> float:
+    """Durée estimée (en secondes) d'une tâche."""
+    t = load_timings(gpu_name)
+    if kind == "datagen":
+        workers = max(1, int(params.get("workers") or max(1, (os.cpu_count() or 2) - 1)))
+        work = int(params["deals"]) * int(params["worlds"]) * t["datagen_sec_per_deal_world"]
+        return t["startup_sec"] + work / datagen_capacity(workers, t)
+    if kind == "train":
+        key = "train_sec_per_sample_epoch_cuda" if cuda and params.get("device") != "cpu" else "train_sec_per_sample_epoch_cpu"
+        return t["startup_sec"] + int(params.get("samples", 0)) * int(params["epochs"]) * t[key]
+    if kind == "selfplay":
+        it = int(params["iterations"])
+        evals = it // max(1, int(params.get("eval_every", 10))) + 1
+        return (t["startup_sec"] + it * int(params["deals"]) * t["selfplay_sec_per_deal"]
+                + evals * int(params.get("eval_deals", 200)) * 4 * t["selfplay_sec_per_eval_deal"])
+    if kind == "calibrate":
+        return 45.0
+    raise ValueError(kind)
+
+
+class Progress:
+    """Écrit l'état d'une tâche dans un fichier JSON et surveille la demande d'arrêt."""
+
+    def __init__(self, status_file: str | Path | None, stop_file: str | Path | None, kind: str) -> None:
+        self.status_file = Path(status_file) if status_file else None
+        self.stop_file = Path(stop_file) if stop_file else None
+        self.kind = kind
+        self.t0 = time.time()
+        self.data: dict = {"kind": kind, "state": "running", "phase": "Démarrage…", "done": 0, "total": 0}
+        self._last_write = 0.0
+        self.write(force=True)
+
+    def update(self, phase: str | None = None, done: float | None = None, total: float | None = None,
+               force: bool = False, **extra) -> None:
+        if phase is not None:
+            self.data["phase"] = phase
+        if done is not None:
+            self.data["done"] = done
+        if total is not None:
+            self.data["total"] = total
+        self.data.update(extra)
+        self.write(force)
+
+    def write(self, force: bool = False) -> None:
+        now = time.time()
+        if not self.status_file or (not force and now - self._last_write < 0.5):
+            return
+        self._last_write = now
+        d = self.data
+        d["elapsed"] = round(now - self.t0, 1)
+        done, total = d.get("done") or 0, d.get("total") or 0
+        d["eta"] = round(d["elapsed"] / done * (total - done), 1) if done and total else None
+        d["pid"] = os.getpid()
+        self.status_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.status_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.status_file)
+
+    def should_stop(self) -> bool:
+        return bool(self.stop_file and self.stop_file.exists())
+
+    def finish(self, state: str = "done", **extra) -> None:
+        self.data.update(extra)
+        self.data["state"] = state
+        self.write(force=True)
+
+    @property
+    def elapsed(self) -> float:
+        return time.time() - self.t0

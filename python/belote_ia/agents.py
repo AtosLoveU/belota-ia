@@ -62,26 +62,39 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
     from .neural import models_dir, torch_available
 
     if torch_available():
-        for key, file, label in [("reseau", "reseau.pt", "Réseau (imitation)"),
-                                 ("reseau_rl", "reseau_rl.pt", "Réseau (renforcement)")]:
-            path = models_dir() / file
-            if path.exists():
+        from .neural import model_label, version_label, versions_dir
+
+        def neural(path, label):
+            # PyTorch n'est chargé qu'au moment où on crée réellement un bot réseau.
+            def make(seed):
                 from .neural.agent import NeuralAgent
 
-                bots[key] = (label, lambda seed, p=path, n=label: NeuralAgent(p, seed, name=n))
+                return NeuralAgent(path, seed, name=label)
+
+            return make
+
+        # Tous les réseaux du dossier models/ (reseau.pt, reseau_rl.pt, et ceux nommés dans l'interface).
+        if models_dir().exists():
+            for path in sorted(models_dir().glob("*.pt")):
+                key = path.stem if path.stem in ("reseau", "reseau_rl") else "net_" + path.stem
+                label = model_label(path.stem)
+                bots[key] = (label, neural(path, label))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
-        from .neural import version_label, versions_dir
-
         if versions_dir().exists():
-            from .neural.agent import NeuralAgent
-
             for path in sorted(versions_dir().glob("*.pt")):
                 label = version_label(path.stem)
-                bots["v_" + path.stem] = (label, lambda seed, p=path, n=label: NeuralAgent(p, seed, name=n))
+                bots["v_" + path.stem] = (label, neural(path, label))
     return bots
 
 
 BOTS = _catalog()
+
+
+def refresh_bots() -> None:
+    """Relit le catalogue (par exemple après l'entraînement d'un nouveau réseau)."""
+    new = _catalog()
+    BOTS.clear()
+    BOTS.update(new)
 
 
 def make_bot(kind: str, seed: int | None = None) -> Agent:

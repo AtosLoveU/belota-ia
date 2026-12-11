@@ -32,6 +32,8 @@
     sub = name;
     for (const b of document.querySelectorAll(".labo-nav .sub")) b.classList.toggle("active", b.dataset.sub === name);
     clearTimeout(pollTimer);
+    // Indicateur de chargement si la page met du temps à arriver.
+    const loading = setTimeout(() => { content().innerHTML = `<p class="hint"><span class="spinner"></span> Chargement…</p>`; }, 250);
     try {
       if (name === "resume") await renderSummary();
       else if (name === "joueurs") await renderPlayers();
@@ -42,6 +44,8 @@
       else if (name === "avancement") await renderRoadmap();
     } catch (e) {
       content().innerHTML = `<p class="hint">${esc(e.message)}</p>`;
+    } finally {
+      clearTimeout(loading);
     }
   }
 
@@ -199,16 +203,215 @@
     return svg + "</svg>";
   }
 
+  // ---------------------------------------------------------------- entraînement (pilotage)
+
+  const fmtDuration = (s) => {
+    if (s === null || s === undefined || !isFinite(s)) return "—";
+    s = Math.max(0, Math.round(s));
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    return `${h} h ${String(m).padStart(2, "0")}`;
+  };
+  const STATE_TEXT = { running: "en cours", done: "terminée", stopped: "arrêtée", error: "erreur" };
+  let trainData = null;
+  let lastJobState = null;
+  const estimateTimers = {};
+
+  /** Champ de formulaire avec étiquette et aide. */
+  function field(id, label, input, help) {
+    return `<label class="tf" title="${esc(help || "")}"><span>${label}</span>${input}${help ? `<small>${esc(help)}</small>` : ""}</label>`;
+  }
+  const numInput = (id, value, min, max, step) =>
+    `<input type="number" id="${id}" value="${value}" min="${min}" max="${max}" step="${step || 1}">`;
+
   async function renderTraining() {
+    trainData = await api("/api/labo/neural");
+    const t = trainData;
+    const cpu = t.cpu_count;
+    const hasRl = t.models.some((m) => m.stem === "reseau_rl");
+    const startOptions = [
+      ...t.models.map((m) => `<option value="${esc(m.stem)}" ${m.stem === (hasRl ? "reseau_rl" : "reseau") ? "selected" : ""}>${esc(m.label)}</option>`),
+      ...t.versions.slice(0, 30).map((m) => `<option value="${esc(m.stem)}">${esc(m.label)}</option>`),
+      `<option value="(nouveau)">Nouveau réseau (vide)</option>`,
+    ].join("");
+    const hw = `Processeur : <b>${esc(t.cpu)}</b> · ` + (t.torch
+      ? `${t.cuda ? `carte graphique : <b>${esc(t.gpu)}</b>` : "<b>aucune carte graphique détectée</b> (calcul sur le processeur)"} · PyTorch ${esc(t.torch_version || "")}`
+      : `<b>PyTorch n'est pas installé</b> : seule la génération des données est possible (voir le guide).`);
+    const coresHelp = t.cpu_known
+      ? `Ce PC : ${t.p_cores} cœurs P (rapides) + ${t.e_cores} cœurs E (plus lents) = ${cpu} fils. Au-delà de ${t.p_cores + t.e_cores}, chaque fil en plus n'apporte qu'environ 20 %. Pour jouer en même temps, laisser 2 ou 3 fils libres.`
+      : "Moins de cœurs = PC plus utilisable pendant ce temps, mais plus lent.";
+
+    content().innerHTML = `
+      <h2>Entraîner les réseaux de neurones</h2>
+      <p class="explain">${hw}</p>
+      <div class="calib" id="calib-line"></div>
+      <div id="job-panel"></div>
+      <div class="train-steps">
+        <div class="train-card">
+          <h3>1. Générer des données</h3>
+          <p class="explain">Le bot PIMC joue et on enregistre ses décisions : c'est la matière de l'imitation. Le plus long : utilise plusieurs cœurs.</p>
+          ${field("dg-deals", "Nombre de donnes", numInput("dg-deals", 20000, 10, 2000000, 1000), "Plus il y en a, mieux le réseau imite (rendement décroissant après ~50 000).")}
+          ${field("dg-workers", "Cœurs utilisés", numInput("dg-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          ${field("dg-worlds", "Mondes du PIMC", numInput("dg-worlds", 24, 2, 256), "Qualité du professeur : plus = meilleur mais plus lent.")}
+          ${field("dg-dataset", "Nom du jeu de données", `<input id="dg-dataset" value="imitation" maxlength="40">`, "Un même nom ajoute les nouvelles donnes aux anciennes.")}
+          <div class="est" id="est-datagen"></div>
+          <button class="primary" data-start="datagen">Lancer la génération</button>
+        </div>
+        <div class="train-card">
+          <h3>2. Imitation</h3>
+          <p class="explain">Le réseau apprend à reproduire les choix du PIMC. Utilise la carte graphique si elle est disponible.</p>
+          <div class="tf"><span>Jeux de données</span><div id="tr-datasets" class="checks">${t.datasets.map((d) =>
+            `<label><input type="checkbox" value="${esc(d.name)}" checked> ${esc(d.name)} <small>(${d.decisions.toLocaleString("fr-FR")} décisions)</small></label>`).join("") || `<small>Aucun : lancer d'abord l'étape 1.</small>`}</div></div>
+          ${field("tr-epochs", "Époques", numInput("tr-epochs", 15, 1, 500), "Nombre de passages sur toutes les données.")}
+          ${field("tr-batch", "Taille des lots", numInput("tr-batch", 1024, 64, 16384, 64), "Décisions traitées ensemble à chaque pas.")}
+          ${field("tr-lr", "Vitesse d'apprentissage", numInput("tr-lr", 0.001, 0.00001, 0.1, 0.0001), "Trop haute : instable ; trop basse : lent.")}
+          ${field("tr-hidden", "Taille du réseau", numInput("tr-hidden", 512, 64, 4096, 64), "Neurones par couche. Plus grand = plus de capacité, plus lent.")}
+          ${field("tr-device", "Appareil", `<select id="tr-device"><option value="auto">automatique</option><option value="cuda">carte graphique</option><option value="cpu">processeur</option></select>`, "")}
+          ${field("tr-name", "Nom du réseau produit", `<input id="tr-name" value="reseau" maxlength="40">`, "« reseau » = Réseau (imitation). Un autre nom crée un nouveau bot.")}
+          <div class="est" id="est-train"></div>
+          <button class="primary" data-start="train" ${t.torch ? "" : "disabled"}>Lancer l'imitation</button>
+        </div>
+        <div class="train-card">
+          <h3>3. Renforcement</h3>
+          <p class="explain">Le réseau progresse en jouant, avec et contre des faux humains et ses anciennes versions.</p>
+          ${field("sp-start", "Réseau de départ", `<select id="sp-start">${startOptions}</select>`, "Choisir le dernier réseau de renforcement pour continuer un entraînement.")}
+          ${field("sp-iterations", "Itérations", numInput("sp-iterations", 300, 1, 100000, 10), "Chaque itération = jouer un paquet de donnes puis s'ajuster.")}
+          ${field("sp-deals", "Donnes par itération", numInput("sp-deals", 512, 32, 8192, 32), "")}
+          ${field("sp-human", "Part avec partenaire faux humain", numInput("sp-human", 0.5, 0, 1, 0.05), "0,5 = une donne sur deux avec un faux humain comme partenaire.")}
+          ${field("sp-lr", "Vitesse d'apprentissage", numInput("sp-lr", 0.0003, 0.000001, 0.01, 0.0001), "")}
+          ${field("sp-entropy", "Exploration", numInput("sp-entropy", 0.01, 0, 0.2, 0.005), "Plus haut = le réseau essaie davantage de coups différents.")}
+          ${field("sp-eval-every", "Évaluer toutes les … itérations", numInput("sp-eval-every", 10, 1, 10000), "")}
+          ${field("sp-eval-deals", "Donnes par évaluation", numInput("sp-eval-deals", 200, 10, 5000, 10), "Plus = évaluation plus précise mais plus longue.")}
+          ${field("sp-name", "Nom du réseau produit", `<input id="sp-name" value="reseau_rl" maxlength="40">`, "« reseau_rl » = Réseau (renforcement).")}
+          <div class="est" id="est-selfplay"></div>
+          <button class="primary" data-start="selfplay" ${t.torch ? "" : "disabled"}>Lancer le renforcement</button>
+        </div>
+      </div>
+      <div id="train-lists"></div>
+      <div id="train-charts"></div>`;
+
+    for (const b of content().querySelectorAll("button[data-start]")) b.onclick = () => startJob(b.dataset.start);
+    for (const kind of ["datagen", "train", "selfplay"]) {
+      const card = content().querySelector(`button[data-start="${kind}"]`).closest(".train-card");
+      for (const el of card.querySelectorAll("input, select")) el.addEventListener("input", () => scheduleEstimate(kind));
+      scheduleEstimate(kind);
+    }
+    renderTrainLists();
+    renderCalibLine();
+    renderJobPanel(t.job);
+    await renderTrainCharts();
+    pollTraining();
+  }
+
+  function paramsFor(kind) {
+    const v = (id) => $(id).value;
+    if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset") };
+    if (kind === "train") return {
+      datasets: [...document.querySelectorAll("#tr-datasets input:checked")].map((x) => x.value),
+      epochs: +v("tr-epochs"), batch: +v("tr-batch"), lr: +v("tr-lr"), hidden: +v("tr-hidden"), device: v("tr-device"), name: v("tr-name"),
+    };
+    return {
+      start: v("sp-start"), iterations: +v("sp-iterations"), deals: +v("sp-deals"), human_partner: +v("sp-human"),
+      lr: +v("sp-lr"), entropy: +v("sp-entropy"), eval_every: +v("sp-eval-every"), eval_deals: +v("sp-eval-deals"), name: v("sp-name"),
+    };
+  }
+
+  const fr = (v, d) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+
+  function renderCalibLine() {
+    const el = $("calib-line");
+    if (!el || !trainData) return;
+    const tm = trainData.timings;
+    let text;
+    if (tm.source === "calibration") {
+      text = `Durées estimées d'après la <b>mesure de ce PC</b> du ${esc(tm.calibrated_at)} : un cœur P va ${fr(tm.speed, 2)} fois
+        la vitesse de référence${tm.workers > 1 ? `, et ${tm.workers} processus en même temps valent ${fr(tm.capacity, 1)} cœurs P` : ""}.`;
+    } else if (tm.source === "taches") {
+      text = `Durées estimées d'après les tâches déjà faites sur ce PC.`;
+    } else {
+      text = `Durées estimées d'après les <b>composants</b> du PC (précision d'environ ± 40 %).
+        La mesure rapide les rend précises.`;
+    }
+    el.innerHTML = `<span>${text}</span>
+      <button id="calib-start" ${trainData.job && trainData.job.running ? "disabled" : ""}>${tm.source === "calibration" ? "Refaire la mesure" : "Mesurer la vitesse de ce PC"} (~45 s)</button>`;
+    $("calib-start").onclick = () => startJob("calibrate");
+  }
+
+  function scheduleEstimate(kind) {
+    clearTimeout(estimateTimers[kind]);
+    estimateTimers[kind] = setTimeout(async () => {
+      const el = $(`est-${kind}`);
+      if (!el) return;
+      try {
+        const r = await api("/api/labo/neural/estimate", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind, params: paramsFor(kind) }) });
+        el.innerHTML = `Durée estimée : <b>~${fmtDuration(r.seconds)}</b>${trainData && trainData.timings.source === "composants"
+          ? ` <small>(d'après les composants)</small>` : ""}`;
+      } catch (e) {
+        el.innerHTML = `<span class="verdict-bad">${esc(e.message)}</span>`;
+      }
+    }, 300);
+  }
+
+  async function startJob(kind) {
+    try {
+      await api("/api/labo/neural/start", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, params: kind === "calibrate" ? {} : paramsFor(kind) }) });
+      lastJobState = "running";
+      pollTraining(true);
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderJobPanel(job) {
+    const panel = $("job-panel");
+    if (!panel) return;
+    const running = job && job.running;
+    for (const b of content().querySelectorAll("button[data-start]")) {
+      b.disabled = running || (b.dataset.start !== "datagen" && trainData && !trainData.torch);
+    }
+    if ($("calib-start")) $("calib-start").disabled = running;
+    if (!job) { panel.innerHTML = ""; return; }
+    const pct = job.total ? Math.min(100, (100 * job.done) / job.total) : 0;
+    const eta = job.eta !== null && job.eta !== undefined ? job.eta : (job.estimate ? job.estimate - job.since : null);
+    const state = running ? "running" : job.state;
+    panel.innerHTML = `<div class="job ${state}">
+      <div class="job-head"><b>${esc(job.label)}</b> · ${STATE_TEXT[state] || esc(state)}
+        ${running ? `<span class="spinner"></span>` : ""}</div>
+      <div class="job-phase">${esc(job.phase || "")}</div>
+      <div class="track"><div class="fill ${running && !job.total ? "indeterminate" : ""}" style="width:${running && !job.total ? 100 : pct}%"></div></div>
+      <div class="job-times">${job.total ? `${Math.round(pct)} % · ` : ""}écoulé ${fmtDuration(job.elapsed ?? job.since)}
+        ${running ? ` · reste ~${fmtDuration(eta)}` : ""}${job.estimate ? ` · estimé au départ ${fmtDuration(job.estimate)}` : ""}</div>
+      ${running ? `<div class="job-buttons"><button id="job-stop">Arrêter proprement</button>
+        <button class="ghost" id="job-kill" title="À utiliser seulement si l'arrêt propre ne répond pas">Forcer l'arrêt</button></div>` : ""}
+      ${job.log_tail ? `<details><summary>Voir le message d'erreur</summary><pre>${esc(job.log_tail)}</pre></details>` : ""}
+    </div>`;
+    if ($("job-stop")) $("job-stop").onclick = () => api("/api/labo/neural/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if ($("job-kill")) $("job-kill").onclick = () => api("/api/labo/neural/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) });
+  }
+
+  function renderTrainLists() {
+    const t = trainData;
+    const el = $("train-lists");
+    if (!el) return;
+    el.innerHTML = `<div class="train-lists">
+      <div><h2>Jeux de données</h2>${t.datasets.length ? `<table class="data"><tr><th>Nom</th><th>Décisions</th><th>Fichiers</th><th>Mis à jour</th></tr>
+        ${t.datasets.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.decisions.toLocaleString("fr-FR")}</td><td>${d.files}</td><td>${esc(d.updated)}</td></tr>`).join("")}</table>`
+        : `<p class="hint">Aucun pour l'instant.</p>`}</div>
+      <div><h2>Réseaux</h2>${t.models.length ? `<table class="data"><tr><th>Réseau</th><th>Mis à jour</th></tr>
+        ${t.models.map((m) => `<tr><td>${esc(m.label)}</td><td>${esc(m.updated)}</td></tr>`).join("")}</table>
+        <p class="explain">${t.versions.length} version(s) datée(s) gardée(s) dans models/versions.</p>` : `<p class="hint">Aucun pour l'instant.</p>`}</div>
+    </div>`;
+  }
+
+  async function renderTrainCharts() {
+    const el = $("train-charts");
+    if (!el) return;
     const t = await api("/api/labo/training");
     const imi = t.imitation, sp = t.selfplay;
-    const models = t.models.map((m) => `<li><b>${esc(m.label)}</b> : ${m.exists ? `entraîné le ${esc(m.updated)}` : "pas encore entraîné"}</li>`).join("");
-    let html = `<h2>Entraînement des réseaux de neurones</h2>
-      <p class="explain">${t.torch ? "" : "<b>PyTorch n'est pas installé</b> : voir le guide (phase 5). "}Les entraînements se lancent dans le terminal
-        (commandes dans le guide). Cette page affiche le dernier entraînement de chaque sorte.</p>
-      <ul class="explain">${models}</ul>`;
+    let html = "";
     if (imi.length) {
-      html += `<h2>Imitation du bot PIMC</h2>
+      html += `<h2>Dernière imitation</h2>
         <p class="explain">Précision = part des décisions où le réseau choisit la même action que le bot PIMC, sur des situations qu'il
           n'a jamais vues pendant l'apprentissage (${imi[0].samples.toLocaleString("fr-FR")} décisions d'apprentissage${imi[0].run ? `, entraînement du ${esc(imi[0].run)}` : ""}).</p>
         <div class="chart-box">${lineChart([
@@ -217,21 +420,48 @@
     }
     if (sp.length) {
       const ev = sp.filter((r) => r.eval);
-      html += `<h2>Renforcement (self-play)</h2>
+      html += `<h2>Dernier renforcement</h2>
         <p class="explain">Régulièrement, le réseau est évalué en donnes dupliquées : contre deux bots « Règles », et avec un partenaire
           « Joueur moyen » contre deux « Joueurs moyens ». Valeur = points gagnés par donne (au-dessus de 0 : le réseau fait mieux).
           ${sp[0].run ? `Entraînement du ${esc(sp[0].run)}.` : ""}</p>
-        <div class="chart-box">${lineChart([
+        ${ev.length ? `<div class="chart-box">${lineChart([
           { name: "Contre Règles", color: "#4c9fe0", points: ev.map((r) => [r.iteration, r.eval.vs_regles.mean]) },
           { name: "Avec partenaire moyen", color: "#e07a4f", points: ev.map((r) => [r.iteration, r.eval.avec_moyen.mean]) },
-        ], { xLabel: "itération", yFmt: (v) => (v >= 0 ? "+" : "") + num(v, 1), zero: true })}</div>
+        ], { xLabel: "itération", yFmt: (v) => (v >= 0 ? "+" : "") + num(v, 1), zero: true })}</div>` : ""}
         <div class="chart-box">${lineChart([
           { name: "Gain moyen à l'entraînement", color: "#4c9fe0", points: sp.map((r) => [r.iteration, 100 * r.reward]) },
         ], { xLabel: "itération", yFmt: (v) => (v >= 0 ? "+" : "") + num(v, 1), zero: true })}</div>`;
     }
-    if (!imi.length && !sp.length) html += `<p class="hint">Aucun entraînement enregistré pour l'instant.</p>`;
-    content().innerHTML = html;
+    el.innerHTML = html;
   }
+
+  async function pollTraining(immediate) {
+    clearTimeout(pollTimer);
+    const tick = async () => {
+      if (sub !== "entrainement" || currentView !== "labo") return;
+      try {
+        trainData = await api("/api/labo/neural");
+      } catch (e) { return; }
+      const job = trainData.job;
+      renderJobPanel(job);
+      const state = job ? (job.running ? "running" : job.state) : null;
+      if (job && job.running && job.kind === "selfplay") renderTrainCharts();
+      if (lastJobState === "running" && state !== "running") {
+        // La tâche vient de finir : nouvelles données, nouveaux réseaux, nouvelles courbes.
+        renderTrainLists();
+        renderTrainCharts();
+        const dsBox = $("tr-datasets");
+        if (dsBox) dsBox.innerHTML = trainData.datasets.map((d) =>
+          `<label><input type="checkbox" value="${esc(d.name)}" checked> ${esc(d.name)} <small>(${d.decisions.toLocaleString("fr-FR")} décisions)</small></label>`).join("");
+        renderCalibLine();
+        for (const kind of ["datagen", "train", "selfplay"]) scheduleEstimate(kind);
+      }
+      lastJobState = state;
+      if (job && job.running) pollTimer = setTimeout(tick, 1500);
+    };
+    if (immediate) await tick(); else pollTimer = setTimeout(tick, 1500);
+  }
+
 
   // ---------------------------------------------------------------- duels
 

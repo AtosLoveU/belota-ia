@@ -310,6 +310,43 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); mi
 .line-chart .zero { stroke: #6b7787; stroke-width: 1; }
 .line-chart .tick { fill: var(--muted); font-size: 11px; }
 .line-chart .label { fill: var(--text); font-size: 12px; }
+/* Indicateur d'attente (petit cercle qui tourne) */
+.spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(255,255,255,.25); border-top-color: var(--gold);
+  border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin: 0 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Pilotage de l'entraînement */
+.train-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+.train-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+.train-card h3 { margin: 0; font-size: 15px; }
+.train-card .explain { margin: 0 0 4px; }
+.tf { display: flex; flex-direction: column; align-items: stretch; gap: 2px; font-size: 13px; }
+.tf > span { color: var(--text); font-weight: 600; font-size: 12.5px; }
+.tf small { color: var(--muted); font-size: 11.5px; }
+.tf input, .tf select { padding: 5px 8px; width: 100%; }
+.checks { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.checks label { gap: 6px; }
+.checks input { width: auto; }
+.est { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 2px; }
+.est b { color: var(--gold); }
+.train-card button { margin-top: auto; }
+.calib { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: var(--muted); margin: -4px 0 12px; }
+.calib button { padding: 5px 12px; font-size: 13px; }
+.job { background: var(--panel); border: 1px solid var(--gold); border-radius: 12px; padding: 12px 14px; max-width: 900px; }
+.job.done { border-color: var(--ok); }
+.job.error { border-color: var(--bad); }
+.job.stopped { border-color: var(--line); }
+.job-head { font-size: 14px; }
+.job-phase { font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+.job .track { height: 12px; background: #11161d; border-radius: 6px; overflow: hidden; }
+.job .fill { height: 12px; background: var(--gold); transition: width .5s; }
+.job .fill.indeterminate { background: repeating-linear-gradient(90deg, var(--gold) 0 30px, #8a6d2c 30px 60px); animation: slide 1s linear infinite; }
+@keyframes slide { from { background-position: 0 0; } to { background-position: 60px 0; } }
+.job-times { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
+.job-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.job pre { white-space: pre-wrap; font-size: 11.5px; max-height: 220px; overflow: auto; background: #0b0f14; padding: 8px; border-radius: 6px; }
+.train-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+
 .roadmap { list-style: none; padding: 0; margin: 0; max-width: 700px; }
 .roadmap li { display: flex; gap: 12px; align-items: center; padding: 9px 12px; background: var(--panel); border: 1px solid var(--line);
   border-radius: 10px; margin-bottom: 6px; }

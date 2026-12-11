@@ -27,7 +27,8 @@ import numpy as np
 from .._moteur import NUM_ACTIONS, Deal, canonical_action
 
 HUMAN_LIKE = ["regles", "bon", "moyen", "debutant", "prudent", "audacieux", "distrait"]
-DEFAULT_OUT = Path("data") / "neural" / "imitation"
+DATA_ROOT = Path("data") / "neural"
+DEFAULT_OUT = DATA_ROOT / "imitation"
 
 
 def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
@@ -81,12 +82,20 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
 
 
 def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | None = None,
-             worlds: int = 24, deals_per_shard: int = 200, seed: int | None = None, progress=None) -> int:
-    """Génère les données en parallèle. Renvoie le nombre de décisions enregistrées."""
+             worlds: int = 24, deals_per_shard: int | None = None, seed: int | None = None, progress=None,
+             should_stop=None) -> int:
+    """Génère les données en parallèle. Renvoie le nombre de décisions enregistrées.
+
+    should_stop() est consulté régulièrement : s'il renvoie vrai, les paquets pas encore commencés
+    sont annulés (ceux déjà terminés sont gardés)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
+    if deals_per_shard is None:
+        # Des paquets assez petits pour une barre de progression fluide (au moins ~4 par cœur).
+        deals_per_shard = max(10, min(200, n_deals // (workers * 4) or 10))
     jobs = []
     k = 0
     remaining = n_deals
@@ -95,16 +104,21 @@ def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | Non
         jobs.append((rng.getrandbits(32), n, worlds, str(out_dir / f"{stamp}-{k:04d}.npz")))
         remaining -= n
         k += 1
-    workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
     total = 0
     done = 0
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        for f in as_completed([pool.submit(_work, j) for j in jobs]):
+        futures = [pool.submit(_work, j) for j in jobs]
+        for f in as_completed(futures):
+            if f.cancelled():
+                continue
             _, count = f.result()
             total += count
             done += 1
             if progress:
                 progress(done, len(jobs), total)
+            if should_stop and should_stop():
+                for other in futures:
+                    other.cancel()
     return total
 
 
@@ -113,19 +127,39 @@ def main() -> None:
     parser.add_argument("--deals", type=int, default=20000)
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--worlds", type=int, default=24, help="mondes du PIMC professeur")
-    parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument("--out", default=None, help="dossier de sortie (prioritaire sur --dataset)")
+    parser.add_argument("--dataset", default="imitation", help="nom du jeu de données (data/neural/<nom>)")
+    parser.add_argument("--status", default=None, help="fichier de statut (utilisé par l'interface)")
+    parser.add_argument("--stop-file", default=None, help="fichier dont la présence demande l'arrêt")
     args = parser.parse_args()
+    from .jobs import Progress, datagen_capacity, save_timing
+
+    out = Path(args.out) if args.out else DATA_ROOT / args.dataset
+    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    prog = Progress(args.status, args.stop_file, "datagen")
+    prog.update(phase=f"Le bot PIMC joue {args.deals} donnes sur {workers} cœurs", done=0, total=args.deals, force=True)
     t0 = time.time()
+    deals_done = [0]
+    shard = max(10, min(200, args.deals // (workers * 4) or 10))
 
     def show(done: int, total: int, samples: int) -> None:
         el = time.time() - t0
         eta = el / done * (total - done)
+        deals_done[0] = min(args.deals, done * shard)
+        prog.update(done=deals_done[0], samples=samples)
         print(f"\r  {done}/{total} paquets · {samples} décisions · {el / 60:.1f} min (reste ~{eta / 60:.0f} min)",
               end="", flush=True)
 
-    print(f"Génération de {args.deals} donnes…")
-    n = generate(args.deals, args.out, args.workers, args.worlds, progress=show)
-    print(f"\n{n} décisions enregistrées dans {args.out}")
+    print(f"Génération de {args.deals} donnes dans {out}…")
+    n = generate(args.deals, out, workers, args.worlds, deals_per_shard=shard, progress=show,
+                 should_stop=prog.should_stop)
+    elapsed = time.time() - t0
+    if deals_done[0] > 0:
+        # ramené à UN cœur P de ce PC (voir jobs.datagen_capacity)
+        save_timing("datagen_sec_per_deal_world", elapsed * datagen_capacity(workers) / (deals_done[0] * args.worlds))
+    stopped = prog.should_stop()
+    prog.finish("stopped" if stopped else "done", phase=f"{n} décisions enregistrées", samples=n)
+    print(f"\n{n} décisions enregistrées dans {out}")
 
 
 if __name__ == "__main__":

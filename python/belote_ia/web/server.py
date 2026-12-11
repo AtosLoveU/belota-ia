@@ -26,6 +26,7 @@ from ..evaluation import duel
 from ..heuristic import PROFILES
 from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
+from .training import TrainingRunner
 
 STATIC = Path(__file__).parent / "static"
 
@@ -368,6 +369,33 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                            "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(p.stat().st_mtime)) if p.exists() else None})
         return {"torch": torch_available(), "models": models,
                 "imitation": last_run("imitation"), "selfplay": last_run("selfplay")}
+
+    trainer = TrainingRunner()
+    app.state.trainer = trainer
+
+    @app.get("/api/labo/neural")
+    async def labo_neural() -> dict:
+        return await asyncio.to_thread(trainer.overview)
+
+    @app.post("/api/labo/neural/estimate")
+    async def labo_neural_estimate(body: dict) -> dict:
+        try:
+            return {"seconds": trainer.estimate_for(str(body.get("kind")), body.get("params") or {})}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/labo/neural/start")
+    async def labo_neural_start(body: dict) -> dict:
+        try:
+            trainer.start(str(body.get("kind")), body.get("params") or {})
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/labo/neural/stop")
+    async def labo_neural_stop(body: dict) -> dict:
+        trainer.stop(bool(body.get("force", False)))
+        return {"ok": True}
 
     @app.get("/api/labo/roadmap")
     async def labo_roadmap() -> list:

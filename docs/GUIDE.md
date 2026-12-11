@@ -638,6 +638,62 @@ Avec très peu de données (800 donnes, soit 8 700 décisions) :
 C'est encourageant, mais ce ne sont que des essais de vérification. Les vrais entraînements,
 avec 20 000 donnes d'imitation et des centaines d'itérations, se font sur le PC de Loris.
 
+### Piloter l'entraînement depuis l'interface
+
+Le Laboratoire, page **« Entraînement »**, permet de tout faire sans terminal :
+
+- **trois cartes**, une par étape (générer des données, imitation, renforcement), avec tous les
+  réglages : nombre de donnes, cœurs utilisés, mondes du PIMC, jeux de données à utiliser,
+  époques, taille du réseau, appareil, réseau de départ, itérations, part de partenaires faux
+  humains, exploration, fréquence des évaluations, nom du réseau produit… Chaque réglage a une
+  courte explication ;
+- une **durée estimée**, recalculée à chaque modification d'un réglage (voir ci-dessous) ;
+- pendant une tâche : une **barre de progression**, l'étape en cours, le temps écoulé et le temps
+  restant (calculé d'après l'avancement réel), et deux boutons : **Arrêter proprement** (la
+  tâche enregistre ce qu'elle a fait, à la fin du paquet, de l'époque ou de l'itération en cours)
+  et **Forcer l'arrêt** (en dernier recours) ;
+- la liste des **jeux de données** (avec leur nombre de décisions) et des **réseaux** ;
+- les courbes du dernier entraînement, mises à jour en direct pendant le renforcement.
+
+Comment ça marche : le serveur lance exactement les mêmes commandes que dans le terminal, dans
+un **processus séparé**, avec deux options en plus. `--status` désigne un fichier où la tâche
+écrit son avancement, que l'interface lit toutes les 1,5 seconde. `--stop-file` désigne un
+fichier dont la présence lui demande de s'arrêter. Le jeu reste donc fluide pendant
+l'entraînement. Une seule tâche à la fois ; le journal de la dernière tâche est dans
+`models/jobs/derniere_tache.log`.
+
+#### D'où viennent les durées estimées
+
+Il y a trois niveaux de précision, affichés au-dessus des cartes :
+
+1. **D'après les composants** (rien de mesuré) : le programme lit le nom du processeur
+   (`neural/hardware.py`). Pour les modèles connus, il sait combien il y a de **cœurs P**
+   (rapides) et de **cœurs E** (environ deux fois plus lents) et à quelle vitesse va un cœur P.
+   Exemple, l'i5-13450HX : 6 cœurs P + 4 cœurs E, mais Windows annonce 16 « cœurs » car chaque cœur
+   P fait tourner deux **fils**, et le second fil n'apporte qu'environ 20 %. 15 processus de
+   génération valent donc environ 8 cœurs P, pas 15. La carte graphique est reconnue par son nom.
+   Précision : environ ± 40 %.
+2. **Mesure rapide** (bouton « Mesurer la vitesse de ce PC », ≈ 45 s, `neural/calibrate.py`) : on
+   chronomètre en vrai, en petit, chaque étape. Pour la génération, les mêmes donnes de test sont
+   jouées sur un cœur seul puis sur tous les cœurs en même temps : on obtient la vitesse d'un cœur
+   et ce que rapportent vraiment les cœurs en plus (refroidissement et mode d'alimentation
+   compris). Pour l'imitation, quelques passages sur des données factices, sur la carte graphique
+   puis sur le processeur. Pour le renforcement, un paquet de donnes et une petite évaluation.
+3. **Après de vraies tâches** : chaque tâche met à jour la vitesse mesurée (moyenne avec la
+   précédente).
+
+À refaire si le PC change de mode d'alimentation (sur secteur ou non, mode « performance »), car
+la vitesse d'un portable en dépend beaucoup. La durée réelle des donnes varie énormément (une donne
+peut coûter dix fois plus qu'une autre) : sur une petite tâche, l'écart avec l'estimation peut
+donc être grand ; sur une grosse tâche, il se lisse. Pendant la tâche, le temps restant est
+recalculé d'après l'avancement réel.
+
+Un réseau produit sous un autre nom que `reseau` ou `reseau_rl` devient un bot à part
+(« Réseau « essai » »), disponible dès la fin de la tâche, sans relancer le serveur.
+
+Des indicateurs d'attente (petit cercle qui tourne) s'affichent aussi quand un bot réfléchit
+pendant une partie, et pendant le chargement des pages du Laboratoire.
+
 ### Reprendre, garder et comparer les versions
 
 - Chaque entraînement (imitation ou renforcement) enregistre une **copie datée** dans

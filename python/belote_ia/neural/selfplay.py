@@ -246,7 +246,7 @@ def evaluate(model_path: Path, deals: int, seed: int) -> dict:
 
 
 def train(cfg: Config, start: Path | None = None, out: Path | None = None, log_path: Path | None = None,
-          progress=None, keep_version: bool = True) -> Path:
+          progress=None, keep_version: bool = True, job=None) -> Path:
     """Entraîne le réseau. Ctrl+C arrête proprement : le réseau atteint est enregistré."""
     device = cfg.device or ("cuda" if torch.cuda.is_available() else "cpu")
     out = out or models_dir() / "reseau_rl.pt"
@@ -262,20 +262,30 @@ def train(cfg: Config, start: Path | None = None, out: Path | None = None, log_p
     pool: list[BeloteNet] = [copy.deepcopy(model).cpu().eval()]
     t0 = time.time()
     run_id = time.strftime("%Y-%m-%d %H:%M:%S")
+    done = [0]
     try:
-        _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t0)
+        _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t0, job, done)
     except KeyboardInterrupt:
         print("\nArrêt demandé : enregistrement du réseau atteint…")
-    save_model(model.cpu(), out, {"kind": "selfplay", "start": str(start), "run": run_id})
+    save_model(model.cpu(), out, {"kind": "selfplay", "start": str(start), "run": run_id, "iterations": done[0]})
     if keep_version:
-        print(f"Copie datée : {save_version(out, 'reseau_rl')}")
+        kind = "reseau_rl" if out.stem == "reseau_rl" else out.stem
+        print(f"Copie datée : {save_version(out, kind)}")
     return out
 
 
-def _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t0) -> None:
+def _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t0, job=None, done=None) -> None:
+    from .jobs import save_timing
+
     for it in range(1, cfg.iterations + 1):
+        if job is not None and job.should_stop():
+            print("\nArrêt demandé depuis l'interface.")
+            return
+        t_iter = time.time()
         batch, stats = collect(model, pool, cfg, rng, device)
         info = ppo_update(model, opt, batch, cfg, device)
+        if it == 3:  # chronométrage (les premières itérations incluent des temps de démarrage)
+            save_timing("selfplay_sec_per_deal", (time.time() - t_iter) / cfg.deals_per_iter)
         row = {
             "kind": "selfplay", "run": run_id, "iteration": it, "time": round(time.time() - t0, 1),
             "decisions": len(batch.action), "reward": float(np.mean(stats["reward"])),
@@ -287,10 +297,22 @@ def _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t
             pool.append(copy.deepcopy(model).cpu().eval())
             del pool[:-8]
         if it % cfg.eval_every == 0 or it == cfg.iterations:
+            if job is not None:
+                job.update(phase=f"Itération {it}/{cfg.iterations} · évaluation en cours…", force=True)
+            t_eval = time.time()
             save_model(copy.deepcopy(model).cpu(), out, {"kind": "selfplay", "iteration": it})
             row["eval"] = evaluate(out, cfg.eval_deals, cfg.seed + it)
+            if it == cfg.eval_every:
+                save_timing("selfplay_sec_per_eval_deal", (time.time() - t_eval) / (cfg.eval_deals * 4))
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
+        if done is not None:
+            done[0] = it
+        if job is not None:
+            ev = row.get("eval")
+            last = f" · dernière évaluation contre Règles {ev['vs_regles']['mean']:+.1f}" if ev else ""
+            job.update(phase=f"Itération {it}/{cfg.iterations} · gain moyen {row['reward'] * 100:+.1f} pts/donne{last}",
+                       done=it, total=cfg.iterations, force=True)
         if progress:
             progress(row)
 
@@ -305,8 +327,17 @@ def main() -> None:
     parser.add_argument("--out", default=None)
     parser.add_argument("--device", default=None)
     parser.add_argument("--eval-every", type=int, default=10)
+    parser.add_argument("--eval-deals", type=int, default=200, help="donnes dupliquées par évaluation")
+    parser.add_argument("--lr", type=float, default=3e-4, help="vitesse d'apprentissage")
+    parser.add_argument("--entropy", type=float, default=0.01, help="poids de l'exploration (entropie)")
+    parser.add_argument("--human-partner", type=float, default=0.5, help="part des donnes avec un faux humain comme partenaire")
+    parser.add_argument("--name", default=None, help="nom du réseau produit (models/<nom>.pt), par défaut « reseau_rl »")
+    parser.add_argument("--status", default=None)
+    parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
-    cfg = Config(iterations=args.iterations, deals_per_iter=args.deals, device=args.device, eval_every=args.eval_every)
+    cfg = Config(iterations=args.iterations, deals_per_iter=args.deals, device=args.device, eval_every=args.eval_every,
+                 eval_deals=args.eval_deals, lr=args.lr, entropy_weight=args.entropy,
+                 human_partner_prob=args.human_partner)
 
     def show(r: dict) -> None:
         line = (f"  tour {r['iteration']:>4} · gain moyen {r['reward'] * 100:+6.1f} pts/donne · "
@@ -322,7 +353,17 @@ def main() -> None:
         rl = models_dir() / "reseau_rl.pt"
         start = rl if rl.exists() else None
         print(f"Reprise depuis : {start or models_dir() / 'reseau.pt'}")
-    out = train(cfg, start, Path(args.out) if args.out else None, progress=show)
+    from .jobs import Progress
+
+    job = Progress(args.status, args.stop_file, "selfplay")
+    job.update(phase="Préparation…", done=0, total=cfg.iterations, force=True)
+    out_path = Path(args.out) if args.out else (models_dir() / f"{args.name}.pt" if args.name else None)
+    try:
+        out = train(cfg, start, out_path, progress=show, job=job)
+    except Exception as e:
+        job.finish("error", phase=f"Erreur : {e}")
+        raise
+    job.finish("stopped" if job.should_stop() else "done", phase=f"Réseau enregistré : {out.name}")
     print(f"Réseau enregistré : {out}")
 
 

@@ -30,6 +30,15 @@ def save_version(path: str | Path, kind: str) -> Path:
     return dest
 
 
+def model_label(stem: str) -> str:
+    """Nom affiché d'un réseau du dossier models/."""
+    if stem == "reseau":
+        return "Réseau (imitation)"
+    if stem == "reseau_rl":
+        return "Réseau (renforcement)"
+    return f"Réseau « {stem} »"
+
+
 def version_label(stem: str) -> str:
     """« reseau_rl_20261210-234012 » → « Réseau RL du 10/12 23:40 »."""
     kind, _, stamp = stem.rpartition("_")
@@ -40,8 +49,7 @@ def version_label(stem: str) -> str:
 
 
 def torch_available() -> bool:
-    try:
-        import torch  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    """PyTorch est-il installé ? (vérifié sans le charger : le charger prend du temps)"""
+    import importlib.util
+
+    return importlib.util.find_spec("torch") is not None

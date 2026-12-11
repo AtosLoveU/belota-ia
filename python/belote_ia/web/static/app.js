@@ -433,15 +433,15 @@ function renderStatus(st, myTurn) {
     text = st.match.winner !== null && st.match.winner !== undefined ? "Partie terminée !" : "Donne terminée : voir le résultat.";
   } else if (deal.phase === "prise1") {
     step += " · prise, 1er tour";
-    text = myTurn ? `<b>À vous :</b> prenez-vous à ${SUITS[suitOf(deal.turned)]} ${SUIT_NAMES[suitOf(deal.turned)]} ?` : `${who} décide s'il prend…`;
+    text = myTurn ? `<b>À vous :</b> prenez-vous à ${SUITS[suitOf(deal.turned)]} ${SUIT_NAMES[suitOf(deal.turned)]} ?` : `<span class="spinner"></span>${who} décide s'il prend…`;
   } else if (deal.phase === "prise2") {
     step += " · prise, 2e tour";
-    text = myTurn ? "<b>À vous :</b> choisissez une autre couleur d'atout, ou passez." : `${who} décide s'il prend dans une autre couleur…`;
+    text = myTurn ? "<b>À vous :</b> choisissez une autre couleur d'atout, ou passez." : `<span class="spinner"></span>${who} décide s'il prend dans une autre couleur…`;
   } else if (deal.phase === "jeu") {
     step += ` · pli ${Math.min(deal.tricks.length + 1, 8)}/8`;
     if (myTurn && deal.legal_actions.includes(DECL_YES)) text = "<b>À vous :</b> annoncez-vous vos combinaisons ?";
     else if (myTurn) text = "<b>À vous de jouer :</b> cliquez sur une carte mise en avant.";
-    else text = `${who} joue…`;
+    else text = `<span class="spinner"></span>${who} réfléchit…`;
   }
   el.innerHTML = `<span class="step">${step}</span>${text}`;
   el.classList.toggle("mine", myTurn);

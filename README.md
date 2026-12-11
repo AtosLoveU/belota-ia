@@ -119,7 +119,12 @@ python -m pip install numpy
 python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
-Puis, dans l'ordre :
+Le plus simple : le **Laboratoire, page « Entraînement »**, permet de lancer les trois étapes
+ci-dessous avec tous leurs réglages, affiche une estimation de la durée, une barre de progression
+et permet de les arrêter proprement. L'estimation part des composants du PC ; le bouton « Mesurer
+la vitesse de ce PC » (≈ 45 s) la rend précise.
+
+Ou, dans un terminal, dans l'ordre :
 
 ```powershell
 maturin develop --release                                  # moteur à jour

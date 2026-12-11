@@ -148,3 +148,10 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Réseau de croyance** : réseau qui devine où sont les cartes cachées.
 - **Valeur / politique** : la valeur estime combien une position va rapporter ; la politique indique
   quels coups ont l'air bons.
+- **Cœurs P et cœurs E** : les processeurs Intel récents ont des cœurs « performance » (rapides) et
+  des cœurs « efficacité » (environ deux fois plus lents). Un i5-13450HX en a 6 P et 4 E.
+- **Hyperthreading (second fil)** : un cœur P peut faire tourner deux fils d'exécution à la fois,
+  mais le second n'apporte qu'environ 20 % de vitesse en plus. Windows compte les fils, pas les
+  cœurs : il annonce 16 « processeurs » pour 6 cœurs P + 4 cœurs E.
+- **Calibration** : petite mesure de vitesse faite sur le PC lui-même (≈ 45 s), pour que les durées
+  estimées collent à la réalité.

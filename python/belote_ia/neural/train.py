@@ -21,12 +21,14 @@ import torch
 import torch.nn.functional as F
 
 from . import models_dir, save_version
-from .datagen import DEFAULT_OUT
+from .datagen import DATA_ROOT, DEFAULT_OUT
 from .model import BeloteNet, masked_logits, save_model
 
 
-def load_dataset(data_dir: str | Path) -> dict[str, np.ndarray]:
-    files = sorted(Path(data_dir).glob("*.npz"))
+def load_dataset(data_dir: str | Path | list) -> dict[str, np.ndarray]:
+    """Charge un ou plusieurs dossiers de données (tous les fichiers .npz qu'ils contiennent)."""
+    dirs = data_dir if isinstance(data_dir, list) else [data_dir]
+    files = sorted(f for d in dirs for f in Path(d).glob("*.npz"))
     if not files:
         raise FileNotFoundError(f"aucune donnée dans {data_dir} (lancer d'abord neural.datagen)")
     parts = [np.load(f) for f in files]
@@ -51,7 +53,9 @@ def train(
     log_path: str | Path | None = None,
     seed: int = 0,
     progress=None,
+    job=None,
 ) -> dict:
+    """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif."""
     device = device or pick_device()
     out = Path(out) if out else models_dir() / "reseau.pt"
     log_path = Path(log_path) if log_path else out.with_name("train_log.jsonl")
@@ -72,12 +76,16 @@ def train(
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
 
-    def run(indices: np.ndarray, training: bool) -> tuple[float, float, float]:
+    steps_per_epoch = (len(tr_idx) + batch - 1) // batch
+
+    def run(indices: np.ndarray, training: bool, ep: int = 0) -> tuple[float, float, float]:
         model.train(training)
         tot_p = tot_v = correct = 0.0
         count = 0
         order = rng.permutation(indices) if training else indices
-        for i in range(0, len(order), batch):
+        for step, i in enumerate(range(0, len(order), batch)):
+            if training and job is not None and step % 20 == 0:
+                job.update(done=(ep - 1) * steps_per_epoch + step, total=epochs * steps_per_epoch)
             b = torch.as_tensor(order[i:i + batch])
             x, m, a, v = X[b].to(device), M[b].to(device), A[b].to(device), V[b].to(device)
             with torch.set_grad_enabled(training):
@@ -101,8 +109,12 @@ def train(
     history = []
     t0 = time.time()
     run_id = time.strftime("%Y-%m-%d %H:%M:%S")
+    if job is not None:
+        job.update(phase=f"Apprentissage sur {len(tr_idx):,} décisions ({device})".replace(",", " "), force=True)
     for ep in range(1, epochs + 1):
-        tp, tv, ta = run(tr_idx, True)
+        if job is not None and job.should_stop():
+            break
+        tp, tv, ta = run(tr_idx, True, ep)
         vp, vv, va = run(val_idx, False)
         sched.step()
         row = {
@@ -115,16 +127,30 @@ def train(
             f.write(json.dumps(row) + "\n")
         if progress:
             progress(row)
+        if job is not None:
+            job.update(phase=f"Époque {ep}/{epochs} · précision {va:.1%}", done=ep * steps_per_epoch,
+                       total=epochs * steps_per_epoch, force=True)
+    if not history:
+        raise RuntimeError("arrêt avant la fin de la première époque : aucun réseau enregistré")
     save_model(model.cpu(), out, {"kind": "imitation", "samples": int(n), "epochs": epochs,
                                    "val_accuracy": history[-1]["val_accuracy"]})
     version = save_version(out, "reseau")
+    from .jobs import save_timing
+
+    key = "train_sec_per_sample_epoch_cuda" if device == "cuda" else "train_sec_per_sample_epoch_cpu"
+    save_timing(key, (time.time() - t0) / (len(tr_idx) * len(history)))
     return {"model": str(out), "version": str(version), "history": history, "device": device}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Entraîner le réseau par imitation du bot PIMC")
-    parser.add_argument("--data", default=str(DEFAULT_OUT))
+    parser.add_argument("--data", default=None, help="dossier(s) de données, séparés par des virgules")
+    parser.add_argument("--dataset", default="imitation", help="nom(s) de jeux de données (data/neural/<nom>), séparés par des virgules")
     parser.add_argument("--out", default=None)
+    parser.add_argument("--name", default=None, help="nom du réseau (models/<nom>.pt), par défaut « reseau »")
+    parser.add_argument("--hidden", type=int, default=512, help="neurones par couche cachée")
+    parser.add_argument("--status", default=None)
+    parser.add_argument("--stop-file", default=None)
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -135,8 +161,21 @@ def main() -> None:
         print(f"  époque {r['epoch']:>3} · précision {r['val_accuracy']:.1%} · "
               f"erreur politique {r['val_policy_loss']:.3f} · erreur valeur {r['val_value_loss']:.3f} · {r['time']:.0f} s")
 
+    from .jobs import Progress
+
+    data = [Path(x) for x in args.data.split(",")] if args.data else [DATA_ROOT / x for x in args.dataset.split(",")]
+    out = Path(args.out) if args.out else models_dir() / f"{args.name or 'reseau'}.pt"
+    job = Progress(args.status, args.stop_file, "train")
+    job.update(phase="Chargement des données…", force=True)
     print(f"Appareil : {args.device or pick_device()}")
-    res = train(args.data, args.out, args.epochs, args.batch, args.lr, device=args.device, progress=show)
+    try:
+        res = train(data, out, args.epochs, args.batch, args.lr, hidden=args.hidden, device=args.device,
+                    progress=show, job=job)
+    except Exception as e:
+        job.finish("error", phase=f"Erreur : {e}")
+        raise
+    job.finish("stopped" if job.should_stop() else "done",
+               phase=f"Réseau enregistré : {Path(res['model']).name} · précision {res['history'][-1]['val_accuracy']:.1%}")
     print(f"Réseau enregistré : {res['model']} (copie datée : {res['version']})")
 
 
