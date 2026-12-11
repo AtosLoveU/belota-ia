@@ -28,7 +28,7 @@ class PimcAgent(Agent):
     def __init__(
         self,
         seed: int | None = None,
-        worlds: int = 24,
+        worlds: int = 64,
         threads: int | None = None,
         rules: Rules | None = None,
         name: str = "PIMC",

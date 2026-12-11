@@ -130,6 +130,21 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Self-play** : l'IA s'entraîne en jouant contre elle-même.
 - **Distillation** : un réseau apprend à imiter un autre bot (ex. le bot PIMC) pour démarrer avec un
   bon niveau.
+- **Couche, neurone** : un réseau est fait de couches successives ; chaque neurone calcule une
+  somme pondérée de ses entrées puis la transforme. Les « poids » sont les paramètres appris.
+- **Époque** : un passage complet sur toutes les données d'apprentissage.
+- **Précision** : part des décisions où le réseau choisit la même action que le professeur.
+- **Logit** : la note brute donnée par le réseau à une action, avant transformation en probabilité.
+- **PyTorch** : bibliothèque Python pour créer et entraîner des réseaux de neurones, sur le
+  processeur ou la carte graphique (CUDA).
+- **CUDA** : la technologie de NVIDIA qui permet de calculer sur la carte graphique.
+- **PPO** (*Proximal Policy Optimization*) : méthode d'apprentissage par renforcement qui ajuste
+  les probabilités par petits pas pour rester stable.
+- **Avantage** : à quel point le résultat d'une action a été meilleur (ou pire) que ce que le
+  réseau prévoyait.
+- **Entropie** : mesure de l'hésitation du réseau ; élevée = il essaie beaucoup d'actions, basse =
+  il est sûr de lui.
+- **Pool d'adversaires** : ensemble varié de joueurs contre et avec lesquels le réseau s'entraîne.
 - **Réseau de croyance** : réseau qui devine où sont les cartes cachées.
 - **Valeur / politique** : la valeur estime combien une position va rapporter ; la politique indique
   quels coups ont l'air bons.

@@ -57,6 +57,27 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
     from .pimc import PimcAgent
 
     bots["pimc"] = ("PIMC", lambda seed: PimcAgent(seed))
+
+    # Réseau de neurones entraîné (si PyTorch est installé et qu'un réseau existe).
+    from .neural import models_dir, torch_available
+
+    if torch_available():
+        for key, file, label in [("reseau", "reseau.pt", "Réseau (imitation)"),
+                                 ("reseau_rl", "reseau_rl.pt", "Réseau (renforcement)")]:
+            path = models_dir() / file
+            if path.exists():
+                from .neural.agent import NeuralAgent
+
+                bots[key] = (label, lambda seed, p=path, n=label: NeuralAgent(p, seed, name=n))
+        # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
+        from .neural import version_label, versions_dir
+
+        if versions_dir().exists():
+            from .neural.agent import NeuralAgent
+
+            for path in sorted(versions_dir().glob("*.pt")):
+                label = version_label(path.stem)
+                bots["v_" + path.stem] = (label, lambda seed, p=path, n=label: NeuralAgent(p, seed, name=n))
     return bots
 
 

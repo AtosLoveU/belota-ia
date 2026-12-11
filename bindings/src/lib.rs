@@ -14,6 +14,7 @@
 //! - une action est un entier de 0 à 39 (voir `Action::to_id` dans le moteur) ;
 //! - les observations et résultats sont des dictionnaires Python.
 
+use belote_engine::features::{self, FEATURE_SIZE};
 use belote_engine::pimc::{pimc_scores as engine_pimc_scores, PimcInput, PimcParams};
 use belote_engine::scoring::OutcomeKind;
 use belote_engine::{
@@ -425,6 +426,13 @@ impl PyDeal {
         d.set_item("my_declarations", mine)?;
         let legal: Vec<u32> = o.legal_actions.iter().map(|a| a.to_id() as u32).collect();
         d.set_item("legal_actions", legal)?;
+        // Entrée du réseau de neurones (voir engine/src/features.rs).
+        let (feats, perm) = features::encode(&o);
+        d.set_item("features", feats)?;
+        d.set_item(
+            "suit_perm",
+            perm.iter().map(|&x| x as u32).collect::<Vec<u32>>(),
+        )?;
         Ok(d)
     }
 
@@ -669,6 +677,20 @@ fn pimc_scores(
         .collect())
 }
 
+/// Numéro d'action « canonique » (couleurs renumérotées, atout = couleur 0) pour le réseau.
+#[pyfunction]
+fn canonical_action(action: u8, suit_perm: [u8; 4]) -> PyResult<u32> {
+    Ok(features::canonical_action(action_from_id(action)?, &suit_perm) as u32)
+}
+
+/// Inverse de canonical_action.
+#[pyfunction]
+fn action_from_canonical(action: u8, suit_perm: [u8; 4]) -> PyResult<u32> {
+    features::action_from_canonical(action, &suit_perm)
+        .map(|a| a.to_id() as u32)
+        .ok_or_else(|| PyValueError::new_err("action canonique invalide"))
+}
+
 #[pymodule]
 fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRules>()?;
@@ -682,6 +704,9 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(card_points, m)?)?;
     m.add_function(wrap_pyfunction!(pimc_scores, m)?)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
+    m.add("FEATURE_SIZE", FEATURE_SIZE)?;
+    m.add_function(wrap_pyfunction!(canonical_action, m)?)?;
+    m.add_function(wrap_pyfunction!(action_from_canonical, m)?)?;
     m.add("PASS", Action::Pass.to_id())?;
     m.add("TAKE", Action::Take.to_id())?;
     m.add("TAKE_SUIT_BASE", Action::TakeSuit(Suit::Spades).to_id())?;

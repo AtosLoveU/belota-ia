@@ -12,6 +12,9 @@ Conventions :
 """
 
 from ._moteur import (
+    FEATURE_SIZE,
+    action_from_canonical,
+    canonical_action,
     DECLARE_NO,
     DECLARE_YES,
     NUM_ACTIONS,
@@ -39,6 +42,9 @@ def pimc_scores_available() -> bool:
     return callable(pimc_scores)
 
 __all__ = [
+    "FEATURE_SIZE",
+    "action_from_canonical",
+    "canonical_action",
     "BOTS",
     "HeuristicAgent",
     "PROFILES",

@@ -23,6 +23,7 @@ pub mod agent;
 pub mod cards;
 pub mod deal;
 pub mod declarations;
+pub mod features;
 pub mod game;
 pub mod legal;
 pub mod observation;

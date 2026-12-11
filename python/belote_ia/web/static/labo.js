@@ -36,6 +36,7 @@
       if (name === "resume") await renderSummary();
       else if (name === "joueurs") await renderPlayers();
       else if (name === "classement") await renderArena();
+      else if (name === "entrainement") await renderTraining();
       else if (name === "duels") await renderDuels();
       else if (name === "donnes") await renderDeals();
       else if (name === "avancement") await renderRoadmap();
@@ -130,6 +131,7 @@
         <select id="arena-deals">${[50, 100, 200, 500, 1000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
         donnes par paire
         <label style="font-size:13px"><input type="checkbox" id="arena-slow"> inclure PIMC (beaucoup plus lent)</label>
+        <label style="font-size:13px"><input type="checkbox" id="arena-versions"> inclure les anciennes versions des réseaux</label>
         <button class="primary" id="arena-go" ${run ? "disabled" : ""}>Lancer</button>
         <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
@@ -147,7 +149,7 @@
     $("arena-go").onclick = async () => {
       try {
         await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10), with_slow: $("arena-slow").checked }) });
+          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10), with_slow: $("arena-slow").checked, with_versions: $("arena-versions").checked }) });
         renderArena();
       } catch (e) { toast(e.message); }
     };
@@ -156,6 +158,79 @@
       try { await api("/api/labo/arena/clear", { method: "POST" }); renderArena(); } catch (e) { toast(e.message); }
     };
     if (run) pollTimer = setTimeout(() => { if (sub === "classement" && currentView === "labo") renderArena(); }, 1000);
+  }
+
+  // ---------------------------------------------------------------- entraînement
+
+  /** Graphique en lignes simple (SVG) : plusieurs séries sur un même axe des x. */
+  function lineChart(series, { xLabel, yFmt, zero }) {
+    const pts = series.flatMap((s) => s.points);
+    if (!pts.length) return "";
+    const W = 760, H = 260, L = 52, R = 200, T = 14, B = 34;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs);
+    let y0 = Math.min(...ys, zero ? 0 : Infinity), y1 = Math.max(...ys, zero ? 0 : -Infinity);
+    if (x0 === x1) x1 = x0 + 1;
+    const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad;
+    const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
+    const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => y0 + f * (y1 - y0));
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="line-chart" role="img">`;
+    for (const t of ticks) {
+      svg += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" class="grid"/>
+        <text x="${L - 6}" y="${Y(t) + 4}" class="tick" text-anchor="end">${yFmt(t)}</text>`;
+    }
+    if (zero && y0 < 0 && y1 > 0) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="zero"/>`;
+    svg += `<text x="${(L + W - R) / 2}" y="${H - 6}" class="tick" text-anchor="middle">${esc(xLabel)}</text>
+      <text x="${L}" y="${H - 6}" class="tick">${x0}</text><text x="${W - R}" y="${H - 6}" class="tick" text-anchor="end">${x1}</text>`;
+    // Étiquettes en bout de ligne, écartées si elles se chevauchent.
+    const labels = series.filter((s) => s.points.length).map((s) => {
+      const last = s.points[s.points.length - 1];
+      return { s, x: X(last[0]) + 8, y: Y(last[1]) + 4, text: `${s.name} ${yFmt(last[1])}` };
+    }).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 15);
+    series.forEach((s) => {
+      if (!s.points.length) return;
+      const d = s.points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+      svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
+      for (const p of s.points) svg += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${s.points.length > 40 ? 0 : 4}" fill="${s.color}"><title>${esc(s.name)} : ${yFmt(p[1])} (${p[0]})</title></circle>`;
+    });
+    for (const l of labels) svg += `<text x="${l.x}" y="${l.y}" class="label">${esc(l.text)}</text>`;
+    return svg + "</svg>";
+  }
+
+  async function renderTraining() {
+    const t = await api("/api/labo/training");
+    const imi = t.imitation, sp = t.selfplay;
+    const models = t.models.map((m) => `<li><b>${esc(m.label)}</b> : ${m.exists ? `entraîné le ${esc(m.updated)}` : "pas encore entraîné"}</li>`).join("");
+    let html = `<h2>Entraînement des réseaux de neurones</h2>
+      <p class="explain">${t.torch ? "" : "<b>PyTorch n'est pas installé</b> : voir le guide (phase 5). "}Les entraînements se lancent dans le terminal
+        (commandes dans le guide). Cette page affiche le dernier entraînement de chaque sorte.</p>
+      <ul class="explain">${models}</ul>`;
+    if (imi.length) {
+      html += `<h2>Imitation du bot PIMC</h2>
+        <p class="explain">Précision = part des décisions où le réseau choisit la même action que le bot PIMC, sur des situations qu'il
+          n'a jamais vues pendant l'apprentissage (${imi[0].samples.toLocaleString("fr-FR")} décisions d'apprentissage${imi[0].run ? `, entraînement du ${esc(imi[0].run)}` : ""}).</p>
+        <div class="chart-box">${lineChart([
+          { name: "Précision", color: "#4c9fe0", points: imi.map((r) => [r.epoch, 100 * r.val_accuracy]) },
+        ], { xLabel: "époque", yFmt: (v) => `${num(v, 0)} %` })}</div>`;
+    }
+    if (sp.length) {
+      const ev = sp.filter((r) => r.eval);
+      html += `<h2>Renforcement (self-play)</h2>
+        <p class="explain">Régulièrement, le réseau est évalué en donnes dupliquées : contre deux bots « Règles », et avec un partenaire
+          « Joueur moyen » contre deux « Joueurs moyens ». Valeur = points gagnés par donne (au-dessus de 0 : le réseau fait mieux).
+          ${sp[0].run ? `Entraînement du ${esc(sp[0].run)}.` : ""}</p>
+        <div class="chart-box">${lineChart([
+          { name: "Contre Règles", color: "#4c9fe0", points: ev.map((r) => [r.iteration, r.eval.vs_regles.mean]) },
+          { name: "Avec partenaire moyen", color: "#e07a4f", points: ev.map((r) => [r.iteration, r.eval.avec_moyen.mean]) },
+        ], { xLabel: "itération", yFmt: (v) => (v >= 0 ? "+" : "") + num(v, 1), zero: true })}</div>
+        <div class="chart-box">${lineChart([
+          { name: "Gain moyen à l'entraînement", color: "#4c9fe0", points: sp.map((r) => [r.iteration, 100 * r.reward]) },
+        ], { xLabel: "itération", yFmt: (v) => (v >= 0 ? "+" : "") + num(v, 1), zero: true })}</div>`;
+    }
+    if (!imi.length && !sp.length) html += `<p class="hint">Aucun entraînement enregistré pour l'instant.</p>`;
+    content().innerHTML = html;
   }
 
   // ---------------------------------------------------------------- duels

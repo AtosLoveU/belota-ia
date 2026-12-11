@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import time
 from pathlib import Path
 
 import random
@@ -47,7 +49,7 @@ ROADMAP = [
     ("2b", "Laboratoire : statistiques, duels, relecture des donnes", "termine"),
     ("3", "Arène : classement Elo des bots", "termine"),
     ("4", "Bot PIMC (recherche par échantillonnage)", "termine"),
-    ("5", "Apprentissage par renforcement (self-play)", "a_venir"),
+    ("5", "Réseau de neurones : imitation du PIMC puis renforcement (self-play)", "termine"),
     ("6", "IA hybride (niveau 5)", "a_venir"),
 ]
 
@@ -89,7 +91,7 @@ class ArenaRunner:
         self.recorder = recorder
         self.running: dict | None = None
 
-    async def start(self, deals: int, with_slow: bool = False) -> None:
+    async def start(self, deals: int, with_slow: bool = False, with_versions: bool = False) -> None:
         if self.running is not None:
             raise ValueError("un tournoi est déjà en cours")
         if not 10 <= deals <= 5000:
@@ -102,7 +104,7 @@ class ArenaRunner:
 
         def work() -> None:
             try:
-                bots = [b for b in BOTS if with_slow or b not in arena.SLOW_BOTS]
+                bots = arena.default_bots(with_slow, with_versions)
                 results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress)
                 self.recorder.record_arena(results, deals)
             finally:
@@ -325,7 +327,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def labo_arena_start(body: dict) -> dict:
         db_path()
         try:
-            await arena_runner.start(int(body.get("deals", 200)), bool(body.get("with_slow", False)))
+            await arena_runner.start(int(body.get("deals", 200)), bool(body.get("with_slow", False)),
+                                     bool(body.get("with_versions", False)))
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}
@@ -337,6 +340,34 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(400, "un tournoi est en cours")
         room.recorder.clear_arena()
         return {"ok": True}
+
+    @app.get("/api/labo/training")
+    async def labo_training() -> dict:
+        from ..neural import models_dir, torch_available
+
+        log = models_dir() / "train_log.jsonl"
+        rows = []
+        if log.exists():
+            for line in log.read_text(encoding="utf-8").splitlines():
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+
+        def last_run(kind: str) -> list:
+            mine = [r for r in rows if r.get("kind") == kind]
+            if not mine:
+                return []
+            run = mine[-1].get("run")
+            return [r for r in mine if r.get("run") == run]
+
+        models = []
+        for key, file, label in [("reseau", "reseau.pt", "Réseau (imitation)"), ("reseau_rl", "reseau_rl.pt", "Réseau (renforcement)")]:
+            p = models_dir() / file
+            models.append({"key": key, "label": label, "exists": p.exists(),
+                           "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(p.stat().st_mtime)) if p.exists() else None})
+        return {"torch": torch_available(), "models": models,
+                "imitation": last_run("imitation"), "selfplay": last_run("selfplay")}
 
     @app.get("/api/labo/roadmap")
     async def labo_roadmap() -> list:

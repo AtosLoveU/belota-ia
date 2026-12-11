@@ -516,6 +516,24 @@ demanderait de jouer des donnes entières dans chaque monde, ce qui est trop len
 Contre le bot « Règles », en donnes dupliquées (PIMC avec 12 mondes, 200 donnes) :
 **+24 ± 6 points par donne**. Pour comparaison, « Règles » contre « Aléatoire » donnait +72.
 
+### Nombre de mondes : 64 par défaut
+
+Analyse de 97 décisions du bot PIMC dans de vraies parties (10 décembre 2026, avec 24 mondes) :
+chaque décision a été recalculée avec 160 mondes (la « référence »).
+
+- 78 % des cartes jouées étaient celles de la référence ; l'écart moyen était de 0,8 point par
+  décision, avec 7 décisions à plus de 5 points d'écart.
+- Avec 24 mondes, le même calcul refait avec 4 tirages différents ne donnait la même carte que
+  dans 59 % des cas : le hasard des tirages fait varier les décisions serrées.
+
+Le bot utilise donc désormais **64 mondes** par défaut. Sur un processeur à nombreux cœurs, cela
+reste rapide (les mondes sont calculés en parallèle).
+
+Dans la même analyse, sur 15 situations où le preneur avait la main avec des atouts encore chez
+l'adversaire, la référence à 160 mondes préférait elle aussi, le plus souvent, **ne pas** faire
+tomber les atouts. Ce n'est donc pas le hasard : c'est l'effet de la fusion de stratégies
+expliquée plus bas.
+
 ### Limite connue : la « fusion de stratégies »
 
 Dans chaque monde, le solveur suppose que le bot connaîtra les cartes des autres pour la suite
@@ -531,8 +549,123 @@ connu de cette méthode, que les phases suivantes (apprentissage) aideront à co
   l'inclure avec la case « inclure PIMC » ou `python -m belote_ia.arena --avec-pimc`. Dans
   l'arène, chaque bot PIMC n'utilise qu'un cœur, puisque les duels tournent déjà en parallèle.
 
+---
+
+## Phase 5 : le réseau de neurones
+
+Code : `engine/src/features.rs` (entrée du réseau, en Rust), `python/belote_ia/neural/`
+(modèle, bot, génération de données, entraînements). Nécessite PyTorch (voir le README).
+
+### Ce que voit le réseau : 484 nombres
+
+Le moteur transforme chaque observation en une liste de 484 nombres (`features`), ajoutée à
+chaque observation :
+
+| Bloc | Taille | Contenu |
+|---|---|---|
+| Ma main | 32 | 1 si la carte est dans ma main |
+| Plis terminés | 4 × 32 | qui a joué quelle carte |
+| Pli en cours | 4 × 32 | qui a posé quelle carte |
+| Cartes connues chez les autres | 3 × 32 | annonces dévoilées, carte retournée, belote |
+| Carte retournée | 32 | |
+| Phase, donneur, preneur, entame | 15 | |
+| Prise | 8 | qui a passé au 1er et au 2e tour |
+| Annonces faites | 16 | par joueur et par type |
+| Belote, mes annonces, avancement | 13 | points et plis déjà gagnés… |
+| Couleurs coupées déduites | 16 | par joueur et par couleur |
+
+Deux astuces facilitent l'apprentissage :
+
+- les joueurs sont décrits **par rapport à moi** (moi, à droite, partenaire, à gauche) ;
+- les couleurs sont **canoniques** : l'atout (ou la couleur retournée pendant la prise) est
+  toujours la couleur n° 0. « Jouer le valet d'atout » s'apprend ainsi une seule fois, quel que
+  soit l'atout. Les actions sont renumérotées de la même façon, puis retraduites avant d'être
+  jouées.
+
+### Le modèle
+
+Un réseau à trois couches (512, 512 et 256 neurones), puis deux « têtes » :
+
+- la **politique** : une probabilité pour chacune des 40 actions (les actions interdites
+  reçoivent une probabilité nulle) ;
+- la **valeur** : l'écart de points de la donne que le réseau pense obtenir.
+
+Il calcule une décision en une fraction de milliseconde, beaucoup plus vite que le PIMC.
+
+### Étape 1 : imitation (distillation)
+
+1. `python -m belote_ia.neural.datagen --deals 20000` : des bots PIMC jouent (avec des faux
+   humains aux autres places, pour varier les situations), et on enregistre chacune de leurs
+   décisions, avec le résultat final de la donne. C'est le plus long (sur tous les cœurs sauf
+   un).
+2. `python -m belote_ia.neural.train --epochs 15` : le réseau apprend à prédire l'action du
+   PIMC et le résultat de la donne. 5 % des données sont mises de côté pour mesurer la
+   **précision** sur des situations jamais vues. La carte graphique est utilisée si elle est
+   disponible.
+
+### Étape 2 : renforcement (self-play, algorithme PPO)
+
+`python -m belote_ia.neural.selfplay --iterations 300` repart du réseau d'imitation. À chaque
+itération :
+
+1. le réseau joue 512 donnes en tirant ses actions selon ses probabilités (pour explorer) ;
+2. il est récompensé par l'écart de points de la donne ;
+3. il renforce les actions dont le résultat a été **meilleur que prévu** par sa tête
+   « valeur » (l'**avantage**), sans changer ses probabilités de plus de 20 % à la fois (c'est
+   le principe de PPO).
+
+Pour éviter les « conventions privées », il joue avec un **pool** :
+
+- son partenaire est la moitié du temps un faux humain (Joueur moyen, Débutant, Bon…) ;
+- ses adversaires sont des faux humains, le bot à règles ou d'anciennes versions de lui-même.
+
+Régulièrement, il est évalué en donnes dupliquées contre « Règles » et avec un partenaire
+« Joueur moyen ». Les courbes s'affichent dans le Laboratoire, page « Entraînement ».
+
+Les 128 donnes en cours sont jouées « en parallèle » : à chaque étape, le réseau décide pour
+toutes celles qui l'attendent en un seul calcul groupé. Le temps est surtout passé à faire jouer
+les faux humains (en Python), donc la carte graphique aide peu à cette étape.
+
+### Premiers essais (machine de développement, sans carte graphique)
+
+Avec très peu de données (800 donnes, soit 8 700 décisions) :
+
+- imitation : 56 % de précision ; −27 points par donne contre « Règles ». Ce réseau ne prenait
+  presque jamais, faute d'exemples ;
+- après 60 itérations de renforcement (2 minutes) : **−1,5 ± 8** contre « Règles » et **+0,5 ± 8**
+  avec un partenaire moyen. La prise est réapprise : 44 % des donnes.
+
+C'est encourageant, mais ce ne sont que des essais de vérification. Les vrais entraînements,
+avec 20 000 donnes d'imitation et des centaines d'itérations, se font sur le PC de Loris.
+
+### Reprendre, garder et comparer les versions
+
+- Chaque entraînement (imitation ou renforcement) enregistre une **copie datée** dans
+  `models/versions/` (par exemple `reseau_rl_20261211-214500.pt`). Rien n'est perdu si un
+  entraînement plus long donne un réseau moins bon.
+- `--continuer` reprend le renforcement à partir du dernier réseau de renforcement
+  (`models/reseau_rl.pt`) au lieu de repartir du réseau d'imitation.
+- `Ctrl+C` pendant le renforcement l'arrête proprement : le réseau atteint est enregistré, avec
+  sa copie datée.
+- Les versions datées sont des bots à part entière (« Réseau RL du 11/12 21:45 »). Elles sont
+  exclues des tournois par défaut ; on les inclut avec la case « inclure les anciennes versions »
+  du Laboratoire, ou `python -m belote_ia.arena --avec-versions`. Relancer le serveur web pour
+  qu'il voie les nouvelles versions.
+- Rendement attendu : plus de renforcement est utile tant que les courbes d'évaluation montent ;
+  plus de données d'imitation n'aide plus beaucoup au-delà d'environ 50 000 donnes (le réseau ne
+  peut pas dépasser le PIMC en l'imitant).
+- Pour garder le PC utilisable pendant la génération des données : `--workers 8` (moins de cœurs,
+  mais plus lent).
+
+### Ce qu'il faut surveiller
+
+- **Le taux de prise** : s'il reste très bas après l'imitation, il faut plus de données ;
+  s'il monte trop pendant le renforcement, le réseau prend des risques.
+- **Les deux évaluations** doivent monter ensemble. Si « contre Règles » monte mais « avec
+  partenaire moyen » baisse, le réseau apprend des habitudes que les humains ne suivent pas.
+
 ### Prochaine étape
 
-L'**apprentissage par renforcement** (phase 5) : un réseau de neurones qui apprend en jouant des
-millions de donnes, d'abord en imitant le bot PIMC (distillation), puis en jouant contre
-lui-même et avec les faux humains.
+L'**IA hybride** (phase 6) : une recherche sur ce que le joueur sait vraiment, guidée par les
+réseaux. Ajouts prévus : un réseau qui estime où sont les cartes cachées, et la modélisation du
+partenaire.

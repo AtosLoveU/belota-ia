@@ -1,0 +1,66 @@
+"""Le réseau de neurones.
+
+Architecture : un « tronc » commun de trois couches (perceptron multicouche), puis deux têtes :
+- la **politique** : une note (logit) pour chacune des 40 actions possibles ; on ne garde que les
+  actions autorisées et on les transforme en probabilités ;
+- la **valeur** : une estimation de l'écart de points de la donne (mon équipe − l'autre), divisé
+  par 100.
+
+Les entrées sont les 484 nombres calculés par le moteur (engine/src/features.rs), avec les
+couleurs « canoniques » (atout = couleur 0).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+from torch import nn
+
+from .._moteur import FEATURE_SIZE, NUM_ACTIONS
+
+MODEL_VERSION = 1
+
+
+class BeloteNet(nn.Module):
+    def __init__(self, hidden: int = 512) -> None:
+        super().__init__()
+        self.hidden = hidden
+        self.trunk = nn.Sequential(
+            nn.Linear(FEATURE_SIZE, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, 256),
+            nn.ReLU(),
+        )
+        self.policy = nn.Linear(256, NUM_ACTIONS)
+        self.value = nn.Linear(256, 1)
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        h = self.trunk(x)
+        return self.policy(h), self.value(h).squeeze(-1)
+
+
+def masked_logits(logits: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Met une note très basse aux actions interdites (elles auront une probabilité nulle)."""
+    return logits.masked_fill(~mask, -1e9)
+
+
+def save_model(model: BeloteNet, path: str | Path, meta: dict | None = None) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {"version": MODEL_VERSION, "hidden": model.hidden, "state": model.state_dict(), "meta": meta or {}},
+        path,
+    )
+
+
+def load_model(path: str | Path, device: str = "cpu") -> tuple[BeloteNet, dict]:
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    if ckpt.get("version") != MODEL_VERSION:
+        raise ValueError(f"version de modèle incompatible : {ckpt.get('version')}")
+    model = BeloteNet(ckpt["hidden"]).to(device)
+    model.load_state_dict(ckpt["state"])
+    model.eval()
+    return model, ckpt.get("meta", {})

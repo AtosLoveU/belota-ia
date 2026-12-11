@@ -62,6 +62,16 @@ class PairResult:
 SLOW_BOTS = {"pimc"}
 
 
+def is_version(bot: str) -> bool:
+    """Anciennes versions datées des réseaux (« v_… »), exclues des tournois sauf demande."""
+    return bot.startswith("v_")
+
+
+def default_bots(with_slow: bool = False, with_versions: bool = False) -> list[str]:
+    return [b for b in BOTS
+            if (with_slow or b not in SLOW_BOTS) and (with_versions or not is_version(b))]
+
+
 def _run_pair(job: tuple[str, str, str, int, int]) -> PairResult:
     """Joue un duel (fonction séparée pour pouvoir tourner dans un autre processus)."""
     mode, a, b, n, seed = job
@@ -88,7 +98,7 @@ def run_tournament(
     workers : nombre de processus en parallèle (par défaut : tous les cœurs sauf un).
     Chaque cœur du processeur joue un duel différent en même temps.
     """
-    bots = list(bots) if bots is not None else [b for b in BOTS if b not in SLOW_BOTS]
+    bots = list(bots) if bots is not None else default_bots()
     for b in bots:
         if b not in BOTS:
             raise ValueError(f"bot inconnu : {b}")
@@ -228,13 +238,12 @@ def _main() -> None:
     parser.add_argument("--workers", type=int, default=None, help="processus en parallèle")
     parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : tous sauf les lents)")
     parser.add_argument("--avec-pimc", action="store_true", help="inclure le bot PIMC (beaucoup plus lent)")
+    parser.add_argument("--avec-versions", action="store_true", help="inclure les anciennes versions des réseaux")
     parser.add_argument("--db", default=str(DEFAULT_PATH))
     parser.add_argument("--no-save", action="store_true", help="ne pas enregistrer dans la base")
     args = parser.parse_args()
 
-    bots = args.bots.split(",") if args.bots else None
-    if args.avec_pimc:
-        bots = (bots or [b for b in BOTS if b not in SLOW_BOTS]) + ["pimc"]
+    bots = args.bots.split(",") if args.bots else default_bots(args.avec_pimc, args.avec_versions)
 
     def show(done: int, total: int) -> None:
         print(f"\r  {done}/{total} duels", end="", flush=True)

@@ -16,7 +16,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 2b | Onglet Laboratoire : statistiques, duels, relecture des donnes | ✅ terminé |
 | 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
 | 4 | Bot PIMC : solveur à cartes visibles en Rust + échantillonnage des mains | ✅ terminé |
-| 5 | Apprentissage par renforcement (self-play) | à venir |
+| 5 | Réseau de neurones : imitation du PIMC puis renforcement (self-play) | ✅ outils prêts · entraînement à lancer |
 | 6 | IA hybride (niveau 5) | à venir |
 
 ## Structure
@@ -106,6 +106,42 @@ python -m belote_ia.arena --deals 200
 
 Fait jouer toutes les paires de bots en parallèle (un duel par cœur du processeur) et affiche le
 classement Elo. Aussi disponible dans le Laboratoire, page « Classement des bots ».
+
+### Entraîner le réseau de neurones (phase 5)
+
+Une seule fois : installer PyTorch avec la prise en charge de la carte graphique. Prendre la
+commande sur [pytorch.org](https://pytorch.org/get-started/locally/) (Windows · Pip · Python ·
+la version CUDA la plus récente), par exemple :
+
+```powershell
+python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+python -m pip install numpy
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+Puis, dans l'ordre :
+
+```powershell
+maturin develop --release                                  # moteur à jour
+python -m belote_ia.neural.datagen --deals 20000           # 1. le bot PIMC joue, on enregistre ses choix
+python -m belote_ia.neural.train --epochs 15               # 2. le réseau apprend à l'imiter
+python -m belote_ia.neural.selfplay --iterations 300       # 3. il progresse en jouant (self-play)
+```
+
+Les réseaux sont enregistrés dans `models/` (non envoyé sur GitHub) et apparaissent comme bots
+« Réseau (imitation) » et « Réseau (renforcement) ». Les courbes sont dans le Laboratoire, page
+« Entraînement ».
+
+Pour aller plus loin :
+
+```powershell
+python -m belote_ia.neural.selfplay --iterations 300 --continuer   # reprend le dernier réseau de renforcement
+python -m belote_ia.arena --avec-versions                            # compare toutes les versions datées
+python -m belote_ia.neural.datagen --deals 20000 --workers 8         # moins de cœurs (pour garder le PC utilisable)
+```
+
+Chaque entraînement laisse une **copie datée** dans `models/versions/` ; `Ctrl+C` arrête le
+renforcement proprement (le réseau atteint est enregistré).
 
 ### Utiliser le moteur depuis Python
 
