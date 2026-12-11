@@ -146,8 +146,10 @@
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
       </div>
       ${run ? `<div class="duel-progress">Tournoi en cours${run.with_slow ? " (avec PIMC)" : ""} : ${run.done} / ${run.total || "…"} duels
+        ${run.deals_total ? `· ${run.deals_done.toLocaleString("fr-FR")} / ${run.deals_total.toLocaleString("fr-FR")} donnes
+          · écoulé ${fmtDuration(run.elapsed)} · ${run.eta == null ? "temps restant : calcul…" : `reste ≈ ${fmtDuration(run.eta)}`}` : ""}
         ${run.cancelling ? `<span class="muted">· annulation…</span>` : `<button class="ghost small" id="arena-cancel">Annuler</button>`}
-        <div class="track"><div class="fill" style="width:${run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
+        <div class="track"><div class="fill" style="width:${run.deals_total ? (100 * run.deals_done) / run.deals_total : run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
         value: (r) => r.elo, margin: (r) => r.margin, fmt: (v) => num(v, 0), ref: 1500, refLabel: `${a.anchor} (1500)`,
       })}` : `<p class="hint">Aucun tournoi pour l'instant : lancez-en un (200 donnes par paire prennent environ une minute).</p>`}

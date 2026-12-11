@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
@@ -72,15 +73,45 @@ def default_bots(with_slow: bool = False, with_versions: bool = False) -> list[s
             if (with_slow or b not in SLOW_BOTS) and (with_versions or not is_version(b))]
 
 
+#: Compteur des donnes jouées (rapides, avec un bot lent), partagé entre les processus de calcul
+#: pour afficher l'avancement donne par donne.
+_counter = None
+
+
+def _init_counter(counter) -> None:
+    global _counter
+    _counter = counter
+
+
+def _count(slow: bool) -> None:
+    if _counter is None:
+        return
+    lock = getattr(_counter, "get_lock", None)
+    if lock is None:
+        _counter[int(slow)] += 1
+    else:
+        with lock():
+            _counter[int(slow)] += 1
+
+
+def is_slow_pair(job: tuple) -> bool:
+    return job[1] in SLOW_BOTS or job[2] in SLOW_BOTS
+
+
 def _run_pair(job: tuple[str, str, str, int, int], should_stop: Callable[[], bool] | None = None) -> PairResult:
     """Joue un duel (fonction séparée pour pouvoir tourner dans un autre processus)."""
     mode, a, b, n, seed = job
     # Les duels tournent déjà en parallèle : chaque bot PIMC n'utilise qu'un cœur.
     os.environ["BELOTA_PIMC_THREADS"] = "1"
+    slow = is_slow_pair(job)
+
+    def tick(done: int, total: int) -> None:
+        _count(slow)
+
     if mode == MODE_ELO:
-        st = team_duel((a, a), (b, b), n, seed, should_stop=should_stop)
+        st = team_duel((a, a), (b, b), n, seed, progress=tick, should_stop=should_stop)
     else:
-        st = team_duel((a, REFERENCE_PARTNER), REFERENCE_TEAM, n, seed, should_stop=should_stop)
+        st = team_duel((a, REFERENCE_PARTNER), REFERENCE_TEAM, n, seed, progress=tick, should_stop=should_stop)
     return PairResult(mode, a, b, st.deals, st.wins_a, st.ties, st.wins_b,
                       sum(st.diffs), sum(x * x for x in st.diffs))
 
@@ -102,11 +133,14 @@ def run_tournament(
     seed: int | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    status: Callable[[dict], None] | None = None,
 ) -> list[PairResult]:
     """Fait jouer toutes les paires de bots (et le classement avec partenaire).
 
     workers : nombre de processus en parallèle (par défaut : tous les cœurs sauf un).
     Chaque cœur du processeur joue un duel différent en même temps.
+    progress(duels faits, duels en tout) ; status(dict) : avancement détaillé, donne par donne,
+    avec une estimation du temps restant (environ deux fois par seconde).
     """
     bots = list(bots) if bots is not None else default_bots()
     for b in bots:
@@ -116,26 +150,71 @@ def run_tournament(
     jobs = [(MODE_ELO, a, b, deals_per_pair, rng.getrandbits(32)) for a, b in combinations(bots, 2)]
     if include_partner:
         jobs += [(MODE_PARTNER, a, "reference", deals_per_pair, rng.getrandbits(32)) for a in bots]
+    # Les duels les plus longs (avec le PIMC) d'abord : ils tournent en même temps dès le début,
+    # au lieu de finir seuls à la fin pendant que les autres cœurs attendent.
+    jobs.sort(key=lambda j: not is_slow_pair(j))
     workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
     results: list[PairResult] = []
     total = len(jobs)
+    totals = [0, 0]  # donnes à jouer : rapides, avec un bot lent
+    for j in jobs:
+        totals[int(is_slow_pair(j))] += j[3]
+    t0 = time.time()
+
+    def report(counter, parallel: bool = True) -> None:
+        if status is None:
+            return
+        done = [counter[0], counter[1]]
+        elapsed = time.time() - t0
+        # Durée moyenne d'une donne, par catégorie (rapide / avec un bot lent). Pour une catégorie
+        # pas encore commencée, on prend celle de l'autre (estimation prudente).
+        per = [elapsed / d if d else None for d in done]
+        if per[0] is None:
+            per[0] = per[1]
+        if per[1] is None:
+            per[1] = per[0]
+        if per[0] is None:
+            eta = None
+        else:
+            rem = [(totals[k] - done[k]) * per[k] for k in (0, 1)]
+            # en parallèle les deux catégories avancent en même temps ; en série, l'une après l'autre
+            eta = max(rem) if parallel else sum(rem)
+        status({"done": len(results), "total": total, "deals_done": done[0] + done[1],
+                "deals_total": totals[0] + totals[1], "elapsed": round(elapsed), "eta": None if eta is None else round(eta)})
 
     from .evaluation import Cancelled
 
     stop = should_stop or (lambda: False)
     if workers <= 1:
-        for job in jobs:
-            if stop():
-                raise Cancelled
-            results.append(_run_pair(job, stop))  # (en série : l'arrêt est vérifié à chaque donne)
-            if progress:
-                progress(len(results), total)
+        local = [0, 0]
+        _init_counter(local)
+        last = [0.0]
+
+        def stop_and_report() -> bool:
+            if time.time() - last[0] > 0.5:
+                last[0] = time.time()
+                report(local, parallel=False)
+            return stop()
+
+        try:
+            for job in jobs:
+                if stop():
+                    raise Cancelled
+                results.append(_run_pair(job, stop_and_report))  # (l'arrêt est vérifié à chaque donne)
+                if progress:
+                    progress(len(results), total)
+                report(local, parallel=False)
+        finally:
+            _init_counter(None)
         return results
     try:
         from .neural.workers import single_thread_children
 
         single_thread_children()  # un seul fil de calcul (numpy, PyTorch) par processus
-        pool = ProcessPoolExecutor(max_workers=workers)
+        import multiprocessing as mp
+
+        counter = mp.Array("i", 2)  # partagé avec les processus de calcul
+        pool = ProcessPoolExecutor(max_workers=workers, initializer=_init_counter, initargs=(counter,))
         try:
             pending = {pool.submit(_run_pair, j) for j in jobs}
             while pending:
@@ -144,6 +223,7 @@ def run_tournament(
                     results.append(f.result())
                     if progress:
                         progress(len(results), total)
+                report(counter)
                 if stop():
                     _kill_pool(pool)
                     raise Cancelled

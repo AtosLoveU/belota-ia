@@ -415,6 +415,10 @@ jouaient des humains. Il comporte cinq pages :
   Le résultat est enregistré dans une troisième table de la base, `duels`.
   Un bouton **Annuler** l'arrête à la fin de la donne en cours (rien n'est enregistré). Le
   tournoi de l'arène a le même bouton : ses processus de calcul sont arrêtés tout de suite.
+  Pendant un tournoi, l'avancement est compté donne par donne (un petit compteur partagé entre
+  les processus de calcul), avec une estimation du temps restant. Les duels avec le PIMC, les
+  plus longs, sont lancés en premier : ils tournent en même temps dès le début au lieu de finir
+  seuls à la fin.
 
 ---
 

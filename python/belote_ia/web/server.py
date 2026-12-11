@@ -116,7 +116,7 @@ class ArenaRunner:
             try:
                 bots = arena.default_bots(with_slow, with_versions)
                 results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress,
-                                               should_stop=lambda: state["cancelling"])
+                                               should_stop=lambda: state["cancelling"], status=state.update)
                 self.recorder.record_arena(results, deals)
             except Cancelled:
                 pass  # annulé : rien n'est enregistré
