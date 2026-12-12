@@ -969,6 +969,17 @@ bot sans fin calculée) :
 | 6 cartes | non mesuré | 0,66 s |
 | 8 cartes (toute la donne) | non mesuré | 4,0 s |
 
+Résultat chez Loris, « Hybride (prise Règles) » contre « PIMC », 1 000 donnes : −6,8 ± 2,3
+avant, **−2,0 ± 2,2** avec la fin calculée, puis **−0,8 ± 2,1** après 3 tours d'itération
+experte : l'hybride fait désormais jeu égal avec le PIMC, en jouant environ 10 fois plus vite.
+
+La prise par la recherche, elle, ne fait pas mieux que les règles : avec la fin calculée, le
+camp qui prend joue parfaitement la fin des donnes imaginées, ce qui rend la prise encore plus
+flatteuse (60 % de prises contre 25 % pour le PIMC). Même avec une marge de 40 points, elle
+prend 43 % plus souvent que les règles (−2,2 ± 3,9 contre elles). Pour l'instant, la meilleure
+prise est donc celle des règles ; le bot « Hybride (prise Règles) + croyance » combine ce
+réglage avec la croyance.
+
 5 cartes est le réglage par défaut de tous les bots hybrides (et du professeur de
 l'itération experte) : c'est le meilleur, sans ralentir.
 
@@ -990,7 +1001,9 @@ environ 2,5 fois plus rapide que le PIMC à mondes égaux, donc cette générati
 | 3. Renforcement | le candidat progresse en jouant (`--iterations`, part d'adversaires forts `--forts`) | ~25 % |
 | 4. Sélection | duel candidat contre réseau actuel, réseaux seuls (`--duel` donnes, rapide) | court |
 
-Le candidat n'est **adopté** que s'il gagne le duel : il remplace alors `reseau.pt` et
+Le candidat n'est **adopté** que s'il gagne le duel **nettement** (écart supérieur à la moitié
+de la marge d'erreur ; avant, un écart à peine positif suffisait, et on adoptait des réseaux
+« meilleurs » par simple chance) : il remplace alors `reseau.pt` et
 `reseau_rl.pt` (les anciens sont gardés dans `models/versions`), et le tour suivant utilise un
 professeur plus fort. Sinon l'ancien réseau reste en place : un mauvais tour ne fait jamais
 régresser l'IA. Les candidats vivent dans `models/iteration/` (ils n'apparaissent pas comme

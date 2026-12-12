@@ -98,7 +98,8 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
 
                 return make
 
-            bots["hybride"] = ("Hybride", hybrid(best, "Hybride"))
+            # (les identifiants ne changent pas de sens, pour que l'historique des duels reste juste)
+            bots["hybride"] = ("Hybride (prise réseau)", hybrid(best, "Hybride (prise réseau)"))
             # Même jeu de la carte, mais prise et annonces par le bot à règles (comme le PIMC) :
             # pour comparer seulement le jeu de la carte.
             bots["hybride_regles"] = ("Hybride (prise Règles)", hybrid(best, "Hybride (prise Règles)", bidding="regles"))
@@ -108,6 +109,10 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                                          hybrid(best, "Hybride (prise recherche)", bidding="recherche", margin=10.0))
             if belief.exists():
                 bots["hybride_croyance"] = ("Hybride + croyance", hybrid(best, "Hybride + croyance", str(belief)))
+                # Le meilleur réglage mesuré (prise par les règles) avec la croyance en plus.
+                bots["hybride_regles_croyance"] = ("Hybride (prise Règles) + croyance",
+                                                   hybrid(best, "Hybride (prise Règles) + croyance", str(belief),
+                                                          bidding="regles"))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

@@ -154,7 +154,9 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         s = step("4/4 comparaison", 0.97, 1.0)
         s.update(phase=f"duel de {duel_deals} donnes", done=0, total=1, force=True)
         mean, margin = duel_nets(cand_rl, current, duel_deals, seed=k)
-        promoted = mean > 0
+        # Adopté seulement s'il gagne nettement (plus de la moitié de la marge d'erreur) : sinon
+        # on adopterait des réseaux « meilleurs » par simple chance.
+        promoted = mean > margin / 2
         row = {"tour": k, "date": time.strftime("%Y-%m-%d %H:%M:%S"), "donnees": data.name, "decisions": n,
                "precision_imitation": acc, "ecart": mean, "marge": margin, "adopte": promoted,
                "minutes": round((time.time() - t0) / 60, 1)}
