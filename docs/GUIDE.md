@@ -1018,3 +1018,35 @@ réutilisées (une « fenêtre glissante »), comme dans AlphaZero.
 
 Réglages par défaut : 20 000 donnes, 24 mondes, 15 époques, 300 itérations, duel de 2 000
 donnes. Sur le PC de Loris, la génération va à environ 1 000 donnes par minute.
+
+### 6.5 Le réseau de prise (`neural/bidnet.py`)
+
+Le jeu de la carte de l'hybride vaut maintenant celui du PIMC, mais aucune prise « intelligente »
+ne faisait mieux que le bot à règles : le réseau de jeu et la recherche prenaient trop. Le
+réseau de prise apprend la prise **sur les vrais résultats des donnes**, pas sur des donnes
+imaginées :
+
+1. **Données** : on joue 300 000 donnes. À chaque enchère, le joueur suit le bot à règles, sauf
+   une fois sur trois où il choisit **au hasard** (l'« exploration » : sans elle, on ne saurait
+   jamais ce que rapportent les choix que les règles ne font pas). La carte est jouée par le
+   réseau seul, très rapide (environ 1 ms par donne). Pour chaque enchère, on garde la
+   situation, l'enchère et le résultat final de la donne pour l'équipe du joueur.
+2. **Apprentissage** : le réseau apprend, pour chaque enchère, le résultat moyen qu'elle
+   rapporte dans cette situation (sa **valeur d'action**). Chaque exemple est très bruité (la
+   suite dépend des cartes des autres), mais un million d'exemples suffit à retrouver les
+   moyennes. Le réseau a la même forme que le réseau de jeu, pour être calculé par le moteur.
+3. **Bot « Hybride (prise apprise) »** : choisit l'enchère de plus grande valeur, puis joue la
+   carte comme les autres hybrides. Les annonces restent au bot à règles.
+
+Premier essai (réseau de Loris, un million d'enchères, 16 mondes, 800 donnes) :
+« Hybride (prise apprise) » contre « Hybride (prise Règles) » : **+8,7 ± 3,8** par donne, en
+prenant presque deux fois plus souvent (842 prises contre 437). Le bot à règles était donc trop
+prudent ; ce n'était pas « prendre souvent » le problème, mais prendre les mauvaises mains.
+
+```powershell
+python -m belote_ia.neural.bidnet                 # 300 000 donnes puis apprentissage
+python -m belote_ia.neural.bidnet --donnes 0      # réapprendre sur les données déjà générées
+```
+
+Le réseau est enregistré dans `models/prise/prise.pt` (et `.bin`), les données dans
+`data/prise/`. Le bot apparaît dès que le fichier existe (redémarrer le serveur).

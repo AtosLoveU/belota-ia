@@ -88,13 +88,13 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         # Bot hybride (phase 6.3) : le meilleur réseau (renforcement, sinon imitation) + recherche.
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
-            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0):
+            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
                     return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label, bidding=bidding,
-                                       bid_margin=margin)
+                                       bid_margin=margin, bid_net=bid_net)
 
                 return make
 
@@ -113,6 +113,11 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_regles_croyance"] = ("Hybride (prise Règles) + croyance",
                                                    hybrid(best, "Hybride (prise Règles) + croyance", str(belief),
                                                           bidding="regles"))
+            # Prise apprise sur les résultats réels des donnes (neural/bidnet.py), si elle existe.
+            prise = models_dir() / "prise" / "prise.bin"
+            if prise.exists():
+                bots["hybride_apprise"] = ("Hybride (prise apprise)",
+                                           hybrid(best, "Hybride (prise apprise)", bidding="apprise", bid_net=str(prise)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

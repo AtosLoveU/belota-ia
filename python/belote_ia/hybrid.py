@@ -51,6 +51,7 @@ class HybridAgent(Agent):
         bidding: str = "reseau",
         bid_margin: float = 0.0,
         endgame: int = 5,
+        bid_net: str | Path | None = None,
     ) -> None:
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
@@ -61,7 +62,9 @@ class HybridAgent(Agent):
         trop flatteuse).
         endgame : fin de donne calculée. Quand il reste `endgame` cartes (ou moins) au joueur qui
         doit jouer, la suite des donnes imaginées est calculée exactement par le solveur au lieu
-        d'être jouée par le réseau. 0 = jamais. 5 par défaut : mesuré +6 points par donne,
+        d'être jouée par le réseau. 0 = jamais.
+        bid_net : avec bidding="apprise", le réseau de prise (neural/bidnet.py) : l'enchère choisie
+        est celle dont la valeur prédite est la plus haute (annonces : bot à règles). 5 par défaut : mesuré +6 points par donne,
         sans ralentir (le solveur est très rapide sur si peu de cartes)."""
         self.rng = random.Random(seed)
         self.net_path = str(net)
@@ -69,7 +72,8 @@ class HybridAgent(Agent):
         self.bidding = bidding
         self.bid_margin = bid_margin
         self.endgame = endgame
-        if bidding == "regles":
+        self.bid_net = RustNet(str(bid_net)) if bidding == "apprise" else None
+        if bidding in ("regles", "apprise"):
             from .heuristic import HeuristicAgent
 
             self.bidder: Agent = HeuristicAgent("regles", self.rng.getrandbits(32))
@@ -88,6 +92,10 @@ class HybridAgent(Agent):
         if obs["phase"] != "jeu" or DECLARE_YES in legal:
             if self.bidding == "recherche" and obs["phase"] != "jeu":
                 return self.search_bid(obs)
+            if self.bid_net is not None and obs["phase"] != "jeu":
+                q = self.bid_net.forward(obs["features"])[0]
+                perm = obs["suit_perm"]
+                return max(legal, key=lambda a: q[canonical_action(a, perm)])
             return self.bidder.choose(obs)
         scores = dict(self.score_cards(obs))
         best = max(scores.values())

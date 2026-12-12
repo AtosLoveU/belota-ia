@@ -304,3 +304,22 @@ def test_fin_de_donne_calculee(tmp_path):
         agents = [HybridAgent(tmp_path / "n.bin", k, worlds=2, threads=1, bidding="regles", endgame=eg) for k in range(4)]
         for seed in range(3):
             play_deal(Deal.from_seed(seed, seed % 4), agents)
+
+
+def test_reseau_de_prise(tmp_path, monkeypatch):
+    """Génération, apprentissage et bot « prise apprise » sur un tout petit exemple."""
+    from belote_ia import Deal
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.neural import bidnet
+    from belote_ia.table import play_deal
+
+    monkeypatch.chdir(tmp_path)
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    n = bidnet.generate(20, str(tmp_path / "n.bin"), tmp_path / "data", 1, "reseau")
+    assert n > 0
+    res = bidnet.train([tmp_path / "data"], tmp_path / "prise.pt", epochs=1, hidden=64, log=lambda m: None)
+    assert res["samples"] == n
+    agents = [HybridAgent(tmp_path / "n.bin", k, worlds=2, threads=1, bidding="apprise", bid_net=tmp_path / "prise.bin")
+              for k in range(4)]
+    for seed in range(2):
+        play_deal(Deal.from_seed(seed, seed % 4), agents)

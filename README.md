@@ -169,6 +169,13 @@ python -m belote_ia.neural.iterate --tours 3
 
 Aussi disponible dans le Laboratoire, page « Entraînement », carte 5.
 
+Réseau de prise (apprend à prendre sur les vrais résultats des donnes ; crée le bot
+« Hybride (prise apprise) ») :
+
+```powershell
+python -m belote_ia.neural.bidnet
+```
+
 ### Utiliser le moteur depuis Python
 
 Exemple :

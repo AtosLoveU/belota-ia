@@ -175,6 +175,10 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Fin de donne calculée** : dans les donnes imaginées par le bot hybride, quand il ne reste
   que quelques cartes (5 par défaut), la suite n'est plus jouée par le réseau mais calculée
   exactement par le solveur, comme si toutes les cartes étaient visibles.
+- **Valeur d'action (Q)** : le résultat moyen qu'on peut espérer en choisissant une action
+  donnée dans une situation donnée. Le réseau de prise prédit la valeur de chaque enchère.
+- **Exploration** : choisir parfois une action au hasard pendant la génération des données,
+  pour apprendre aussi ce que rapportent les choix qu'on ne fait pas d'habitude.
 - **Candidat** : nouveau réseau produit par un tour d'itération experte. Il ne remplace le réseau
   actuel que s'il le bat en duel (« sélection »).
 - **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine
