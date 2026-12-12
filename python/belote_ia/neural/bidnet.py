@@ -16,12 +16,16 @@ souvent ; la meilleure prise reste celle du bot à règles. Ici, on apprend la p
    d'exemples, il retrouve la moyenne.
 3. **Bot.** « Hybride (prise apprise) » choisit l'enchère dont la valeur prédite est la plus
    haute, puis joue la carte comme les autres bots hybrides.
+4. **Tours.** Au tour suivant, les données sont générées en suivant la prise apprise (au lieu
+   du bot à règles), toujours avec de l'exploration : la valeur d'une enchère dépend aussi de
+   ce que feront ensuite les autres joueurs, donc une meilleure prise de référence donne des
+   valeurs plus justes. Le nouveau réseau n'est adopté que s'il bat nettement l'ancien en duel.
 
 Premier essai (réseau de Loris, 300 000 donnes jouées par le réseau, un million d'enchères) :
 « Hybride (prise apprise) » contre « Hybride (prise Règles) » : +8,7 ± 3,8 par donne, en prenant
 presque deux fois plus souvent. Le bot à règles était donc trop prudent.
 
-    python -m belote_ia.neural.bidnet --donnes 300000
+    python -m belote_ia.neural.bidnet --tours 3
 """
 
 from __future__ import annotations
@@ -46,6 +50,37 @@ def prise_path() -> Path:
     return models_dir() / "prise" / "prise.pt"
 
 
+class QBidder(Agent):
+    """Enchères décidées par le réseau de prise : l'enchère de plus grande valeur prédite."""
+
+    def __init__(self, path: str | Path) -> None:
+        from .._moteur import RustNet
+
+        self.net = RustNet(str(path))
+
+    def choose(self, obs: dict) -> int:
+        q = self.net.forward(obs["features"])[0]
+        perm = obs["suit_perm"]
+        return max(obs["legal_actions"], key=lambda a: q[canonical_action(a, perm)])
+
+
+class PriseBot(Agent):
+    """Pour les duels de sélection : prise par un réseau de prise (ou par les règles si `prise`
+    est None), annonces et jeu de la carte par le réseau de jeu (rapide)."""
+
+    def __init__(self, net: str, prise: str | None, seed: int) -> None:
+        from ..heuristic import HeuristicAgent
+        from ..hybrid import RustNetAgent
+
+        self.player = RustNetAgent(net)
+        self.bidder: Agent = QBidder(prise) if prise else HeuristicAgent("regles", seed)
+
+    def choose(self, obs: dict) -> int:
+        if obs["phase"] == "jeu" or len(obs["legal_actions"]) == 1:
+            return self.player.choose(obs)
+        return self.bidder.choose(obs)
+
+
 class Explorer(Agent):
     """Enchères : bot à règles, ou au hasard avec la probabilité `eps` ; le reste : `player`."""
 
@@ -64,7 +99,7 @@ class Explorer(Agent):
 
 
 def _work(job: tuple) -> tuple[str, int]:
-    seed, n, eps, net, play, worlds, path = job
+    seed, n, eps, net, play, worlds, path, prise = job
     os.environ["BELOTA_PIMC_THREADS"] = "1"
     from ..heuristic import HeuristicAgent
     from ..hybrid import HybridAgent, RustNetAgent
@@ -79,7 +114,8 @@ def _work(job: tuple) -> tuple[str, int]:
                 player: Agent = HybridAgent(net, rng.getrandbits(32), worlds=worlds, threads=1, bidding="regles")
             else:
                 player = RustNetAgent(net)
-            agents.append(Explorer(player, HeuristicAgent("regles", rng.getrandbits(32)), eps, rng, log))
+            bidder: Agent = QBidder(prise) if prise else HeuristicAgent("regles", rng.getrandbits(32))
+            agents.append(Explorer(player, bidder, eps, rng, log))
         deal = Deal.from_seed(rng.getrandbits(64), rng.randrange(4))
         while (seat := deal.current_player()) is not None:
             deal.apply(agents[seat].choose(deal.observation(seat)))
@@ -94,8 +130,10 @@ def _work(job: tuple) -> tuple[str, int]:
     return path, len(A)
 
 
-def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "hybride", worlds: int = 16,
-             eps: float = 1 / 3, seed: int | None = None, progress=None, should_stop=None) -> int:
+def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "reseau", worlds: int = 16,
+             eps: float = 1 / 3, seed: int | None = None, progress=None, should_stop=None,
+             prise: str | None = None) -> int:
+    """prise : réseau de prise de référence (.bin) ; None = le bot à règles."""
     from .workers import single_thread_children
 
     rng = random.Random(seed)
@@ -103,7 +141,7 @@ def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "h
     jobs, k, left = [], 0, n_deals
     while left > 0:
         n = min(per, left)
-        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{k:05d}.npz")))
+        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{k:05d}.npz"), prise))
         left -= n
         k += 1
     total = done = 0
@@ -140,23 +178,29 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
     from .model import BeloteNet, save_model
 
     torch.manual_seed(seed)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     d = load(dirs)
     n = len(d["action"])
     idx = np.random.default_rng(seed).permutation(n)
     n_val = max(1, n // 20)
     val, tr = idx[:n_val], idx[n_val:]
-    X = torch.from_numpy(d["X"].astype(np.float32))
+    X = torch.from_numpy(d["X"])  # float16 : deux fois moins de mémoire, converti lot par lot
     A = torch.from_numpy(d["action"].astype(np.int64))
     Y = torch.from_numpy(d["value"])
+    if device != "cpu":
+        try:  # toutes les données sur la carte graphique si elles y tiennent
+            X, A, Y = X.to(device), A.to(device), Y.to(device)
+        except RuntimeError:
+            X, A, Y = X.cpu(), A.cpu(), Y.cpu()
     # Référence : moyenne par enchère (ce que donnerait « toujours la même valeur »).
-    means = torch.zeros(int(A.max()) + 1)
+    means = torch.zeros(int(A.max()) + 1, device=A.device)
     for a in A[tr].unique():
         means[a] = Y[tr][A[tr] == a].mean()
     base = float(((means[A[val]] - Y[val]) ** 2).mean())
 
     # Le réseau a la même forme que le réseau de jeu (pour être calculé par le moteur Rust) :
     # sa tête « politique » donne ici la valeur de chaque action ; la tête « valeur » ne sert pas.
-    model = BeloteNet(hidden)
+    model = BeloteNet(hidden).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
 
@@ -165,15 +209,15 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
         tot = 0.0
         order = np.random.permutation(ix) if training else ix
         for i in range(0, len(order), batch):
-            b = torch.from_numpy(order[i:i + batch])
+            b = torch.from_numpy(order[i:i + batch]).to(A.device)
             with torch.set_grad_enabled(training):
-                q = model(X[b])[0].gather(1, A[b][:, None]).squeeze(1)
+                q = model(X[b].to(device, torch.float32))[0].gather(1, A[b][:, None]).squeeze(1)
                 loss = ((q - Y[b]) ** 2).mean()
             if training:
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
-            tot += float(loss) * len(b)
+            tot += float(loss.detach()) * len(b)
         return tot / len(order)
 
     best = float("inf")
@@ -184,7 +228,8 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
         log(f"époque {ep}/{epochs} : erreur {tr_loss:.4f} (apprentissage), {v:.4f} (validation), référence {base:.4f}")
         if v < best:
             best = v
-            save_model(model, out, {"samples": n, "val_mse": v, "baseline_mse": base})
+            save_model(model.cpu(), out, {"samples": n, "val_mse": v, "baseline_mse": base})
+            model.to(device)
         if job is not None:
             job.update(phase=f"Apprentissage · époque {ep}/{epochs}", done=ep, total=epochs)
             if job.should_stop():
@@ -192,30 +237,128 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
     return {"samples": n, "val_mse": best, "baseline_mse": base}
 
 
+def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0, should_stop=None) -> tuple[float, float]:
+    """Écart moyen (et marge) de la prise `a` contre la prise `b` (None = règles), même jeu de la
+    carte des deux côtés (réseau de jeu), en donnes dupliquées."""
+    from ..agents import BOTS
+    from ..evaluation import mean_and_margin, team_duel
+
+    BOTS["_prise_a"] = ("a", lambda s: PriseBot(net, a, s or 0))
+    BOTS["_prise_b"] = ("b", lambda s: PriseBot(net, b, s or 0))
+    try:
+        st = team_duel(("_prise_a", "_prise_a"), ("_prise_b", "_prise_b"), deals, seed, should_stop=should_stop)
+    finally:
+        BOTS.pop("_prise_a", None)
+        BOTS.pop("_prise_b", None)
+    return mean_and_margin(st.diffs)
+
+
+def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | None = None, window: int = 2,
+        duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, job=None, log=print) -> list[dict]:
+    """Tours d'apprentissage de la prise (voir le début du fichier)."""
+    import json
+    import shutil
+
+    from .export import bin_path, ensure_bin
+    from .iterate import Step, best_network
+
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    net = str(ensure_bin(best_network()))
+    folder = prise_path().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    history = []
+    for k in range(1, rounds + 1):
+        if job is not None and job.should_stop():
+            break
+        base, span = (k - 1) / rounds, 1 / rounds
+
+        def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
+            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a))
+
+        current = bin_path(prise_path()) if prise_path().exists() else None
+        t0 = time.time()
+        s = step("1/3 donnes jouées", 0.0, 0.3)
+        s.update(phase=f"{deals} donnes, prise de référence : " + ("réseau de prise" if current else "règles"),
+                 done=0, total=1, force=True)
+        out_dir = DATA_ROOT / time.strftime("%Y%m%d-%H%M%S")
+        n = generate(deals, net, out_dir, workers, play, eps=eps, prise=str(current) if current else None,
+                     should_stop=s.should_stop,
+                     progress=lambda d, t, c, s=s: s.update(phase=f"{c} enchères", done=d, total=t))
+        log(f"Tour {k} : {n} enchères enregistrées ({(time.time() - t0) / 60:.0f} min)")
+        if s.should_stop():
+            break
+        s = step("2/3 apprentissage", 0.3, 0.85)
+        dirs = sorted(p for p in DATA_ROOT.glob("*") if p.is_dir() and any(p.glob("*.npz")))[-max(1, window):]
+        cand = folder / "candidat.pt"
+        res = train(dirs, cand, epochs, job=s, log=log)
+        if s.should_stop():
+            break
+        s = step("3/3 duels de sélection", 0.85, 1.0)
+        s.update(phase=f"contre les règles ({duel_deals} donnes)", done=0, total=2, force=True)
+        from ..evaluation import Cancelled
+
+        cand_bin = str(bin_path(cand))
+        try:
+            vs_rules = duel_prise(net, cand_bin, None, duel_deals, seed=k, should_stop=s.should_stop)
+            if current:
+                s.update(phase=f"contre la prise actuelle ({duel_deals} donnes)", done=1, total=2, force=True)
+                vs_cur = duel_prise(net, cand_bin, str(current), duel_deals, seed=100 + k, should_stop=s.should_stop)
+                adopted = vs_cur[0] > vs_cur[1] / 2
+            else:
+                vs_cur = None
+                adopted = vs_rules[0] > 0
+        except Cancelled:
+            break
+        if adopted:
+            if current:
+                vdir = folder / "versions"
+                vdir.mkdir(exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                shutil.copy2(prise_path(), vdir / f"prise_{stamp}.pt")
+            shutil.copy2(cand, prise_path())
+            shutil.copy2(bin_path(cand), bin_path(prise_path()))
+        row = {"tour": k, "date": time.strftime("%Y-%m-%d %H:%M:%S"), "donnees": out_dir.name, "encheres": n,
+               "jeux_de_donnees": len(dirs), "erreur": res["val_mse"], "reference": res["baseline_mse"],
+               "contre_regles": vs_rules, "contre_actuelle": vs_cur, "adopte": adopted,
+               "minutes": round((time.time() - t0) / 60, 1)}
+        with open(folder / "historique.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+        history.append(row)
+        msg = f"Tour {k} : contre les règles {vs_rules[0]:+.1f} ± {vs_rules[1]:.1f}"
+        if vs_cur:
+            msg += f", contre la prise actuelle {vs_cur[0]:+.1f} ± {vs_cur[1]:.1f}"
+        log(msg + (" → adopté" if adopted else " → gardé l'ancien"))
+        s.update(done=2, total=2, force=True)
+    return history
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Réseau de prise : apprendre à prendre à partir des résultats")
-    parser.add_argument("--donnes", type=int, default=300000, help="donnes à jouer (0 = seulement réapprendre)")
+    parser.add_argument("--tours", type=int, default=1)
+    parser.add_argument("--donnes", type=int, default=300000, help="donnes jouées à chaque tour")
     parser.add_argument("--jeu", choices=["hybride", "reseau"], default="reseau",
                         help="qui joue la carte pendant la génération")
-    parser.add_argument("--mondes", type=int, default=16, help="mondes du bot hybride pendant la génération")
     parser.add_argument("--exploration", type=float, default=1 / 3, help="part d'enchères choisies au hasard")
     parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--fenetre", type=int, default=2, help="nombre de derniers jeux de données utilisés")
+    parser.add_argument("--duel", type=int, default=10000, help="donnes de chaque duel de sélection")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--status", default=None)
+    parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
-    from .export import ensure_bin
-    from .iterate import best_network
+    from .jobs import Progress
 
-    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
-    if args.donnes > 0:
-        out_dir = DATA_ROOT / time.strftime("%Y%m%d-%H%M%S")
-        t0 = time.time()
-        n = generate(args.donnes, str(ensure_bin(best_network())), out_dir, workers, args.jeu, args.mondes,
-                     args.exploration, progress=lambda d, t, s: print(f"{d}/{t} paquets, {s} enchères", flush=True))
-        print(f"{n} enchères enregistrées en {(time.time() - t0) / 60:.0f} min", flush=True)
-    dirs = sorted(p for p in DATA_ROOT.glob("*") if p.is_dir())
-    res = train(dirs, prise_path(), args.epochs)
-    print(f"Réseau de prise : erreur {res['val_mse']:.4f} contre {res['baseline_mse']:.4f} pour la référence "
-          f"({res['samples']} enchères)")
+    job = Progress(args.status, args.stop_file, "bidnet")
+    job.update(phase="Démarrage", done=0, total=1000, force=True)
+    try:
+        hist = run(args.tours, args.donnes, args.epochs, args.workers, args.fenetre, args.duel, args.jeu,
+                   args.exploration, job=job, log=lambda m: print(m, flush=True))
+    except Exception as e:
+        job.finish("error", phase=f"Erreur : {e}")
+        raise
+    adopted = sum(r["adopte"] for r in hist)
+    job.finish("stopped" if job.should_stop() else "done",
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) de prise adopté(s)")
 
 
 if __name__ == "__main__":

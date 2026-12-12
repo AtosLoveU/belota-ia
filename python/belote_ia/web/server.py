@@ -46,6 +46,7 @@ BOT_EXTRA_DESCRIPTIONS = {
     "hybride_croyance": "Hybride, avec le réseau de croyance pour imaginer des mains plus réalistes.",
     "hybride_regles_croyance": "Hybride (prise Règles) avec le réseau de croyance pour imaginer des mondes plus probables.",
     "hybride_apprise": "Comme Hybride, mais la prise est décidée par le réseau de prise, entraîné sur les vrais résultats des donnes.",
+    "hybride_apprise_croyance": "Hybride (prise apprise), avec le réseau de croyance pour imaginer des mondes plus probables.",
 }
 
 #: Avancement du projet, affiché dans le Laboratoire.

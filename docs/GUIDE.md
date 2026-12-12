@@ -1043,10 +1043,28 @@ Premier essai (réseau de Loris, un million d'enchères, 16 mondes, 800 donnes) 
 prenant presque deux fois plus souvent (842 prises contre 437). Le bot à règles était donc trop
 prudent ; ce n'était pas « prendre souvent » le problème, mais prendre les mauvaises mains.
 
+Chez Loris, contre « PIMC » (1 000 donnes) : **+4,4 ± 3,5**, en prenant 51 % des donnes
+contre 29 %. C'est le premier bot qui bat nettement le PIMC.
+
+**Tours** (`--tours`, carte 6 du Laboratoire). À partir du deuxième tour, les donnes suivent la
+prise apprise (toujours avec un tiers d'enchères au hasard) au lieu des règles : la valeur d'une
+enchère dépend aussi de ce que les autres joueurs feront ensuite, donc une meilleure prise de
+référence donne des valeurs plus justes. L'apprentissage utilise les 2 derniers jeux de données
+(`--fenetre`). Chaque tour se termine par deux duels rapides (la carte est jouée par le réseau
+seul, 10 000 donnes chacun, environ 30 s) : le candidat contre les règles (pour information)
+et contre la prise actuelle. Il n'est adopté que s'il bat la prise actuelle de plus de la
+moitié de la marge d'erreur ; l'ancien est gardé dans `models/prise/versions/`. Historique :
+`models/prise/historique.jsonl`.
+
+Essai dans le cloud (150 000 donnes par tour) : tour 1 contre les règles +5,5 ± 1,2 et contre
+la prise actuelle +0,7 ± 0,8 (adopté) ; tour 2 +4,8 ± 1,2 et −0,1 ± 0,7 (gardé l'ancien). Les
+tours apportent donc un petit gain, puis plafonnent vite.
+
 ```powershell
-python -m belote_ia.neural.bidnet                 # 300 000 donnes puis apprentissage
-python -m belote_ia.neural.bidnet --donnes 0      # réapprendre sur les données déjà générées
+python -m belote_ia.neural.bidnet --tours 3
 ```
 
 Le réseau est enregistré dans `models/prise/prise.pt` (et `.bin`), les données dans
-`data/prise/`. Le bot apparaît dès que le fichier existe (redémarrer le serveur).
+`data/prise/`. Les bots « Hybride (prise apprise) » et « Hybride (prise apprise) + croyance »
+apparaissent dès que le fichier existe (redémarrer le serveur). L'apprentissage utilise la
+carte graphique si elle est disponible.

@@ -33,10 +33,11 @@ MODULES = {
     "calibrate": "belote_ia.neural.calibrate",
     "belief": "belote_ia.neural.belief",
     "iterate": "belote_ia.neural.iterate",
+    "bidnet": "belote_ia.neural.bidnet",
 }
 LABELS = {"datagen": "Génération des données", "train": "Imitation", "selfplay": "Renforcement",
           "calibrate": "Mesure de la vitesse du PC", "belief": "Réseau de croyance",
-          "iterate": "Itération experte"}
+          "iterate": "Itération experte", "bidnet": "Réseau de prise"}
 
 _gpu_cache: dict | None = None
 _count_cache: dict[tuple[str, float], tuple[int, int]] = {}
@@ -255,6 +256,16 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--mondes", q["worlds"], "--epochs", q["epochs"],
                 "--iterations", q["iterations"], "--duel", q["duel"], "--workers", q["workers"]]
+    elif kind == "bidnet":
+        q = {
+            "rounds": _num(p, "rounds", 1, 50),
+            "deals": _num(p, "deals", 1000, 5_000_000),
+            "epochs": _num(p, "epochs", 1, 200),
+            "duel": _num(p, "duel", 500, 200_000),
+            "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
+        }
+        args = ["--tours", q["rounds"], "--donnes", q["deals"], "--epochs", q["epochs"], "--duel", q["duel"],
+                "--workers", q["workers"]]
     elif kind == "calibrate":
         q, args = {}, []
     else:
@@ -320,7 +331,7 @@ class TrainingRunner:
     def start(self, kind: str, params: dict) -> None:
         if self.running():
             raise ValueError("une tâche est déjà en cours")
-        if kind in ("train", "selfplay", "belief", "iterate") and not torch_available():
+        if kind in ("train", "selfplay", "belief", "iterate", "bidnet") and not torch_available():
             raise ValueError("PyTorch n'est pas installé (voir le guide)")
         args, q = build_command(kind, params)
         jobs_dir().mkdir(parents=True, exist_ok=True)

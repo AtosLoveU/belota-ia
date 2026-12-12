@@ -323,3 +323,16 @@ def test_reseau_de_prise(tmp_path, monkeypatch):
               for k in range(4)]
     for seed in range(2):
         play_deal(Deal.from_seed(seed, seed % 4), agents)
+
+
+def test_tours_du_reseau_de_prise(tmp_path, monkeypatch):
+    """Deux tours complets (génération, apprentissage, duels de sélection) en tout petit."""
+    from belote_ia.neural import bidnet
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path / "models"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "models").mkdir()
+    save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
+    hist = bidnet.run(rounds=2, deals=20, epochs=1, workers=1, duel_deals=10, log=lambda m: None)
+    assert len(hist) == 2
+    assert (tmp_path / "models" / "prise" / "historique.jsonl").exists()

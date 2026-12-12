@@ -17,7 +17,7 @@ avec un partenaire humain imparfait. Le projet avance par phases, chacune docume
 | 3 | Arène : classement Elo des bots, mesure avec partenaire humain | ✅ terminé |
 | 4 | Bot PIMC : solveur à cartes visibles en Rust + échantillonnage des mains | ✅ terminé |
 | 5 | Réseau de neurones : imitation du PIMC puis renforcement (self-play) | ✅ terminé (2e de l'arène, derrière le PIMC) |
-| 6 | IA hybride (niveau 5) : réseau dans le moteur, réseau de croyance, recherche guidée | 🔧 en cours (6.1 à 6.4 faits) |
+| 6 | IA hybride (niveau 5) : réseau dans le moteur, réseau de croyance, recherche guidée | 🔧 en cours (6.1 à 6.5 faits) |
 
 ## Structure
 
@@ -173,8 +173,10 @@ Réseau de prise (apprend à prendre sur les vrais résultats des donnes ; crée
 « Hybride (prise apprise) ») :
 
 ```powershell
-python -m belote_ia.neural.bidnet
+python -m belote_ia.neural.bidnet --tours 3
 ```
+
+Aussi disponible dans le Laboratoire, page « Entraînement », carte 6.
 
 ### Utiliser le moteur depuis Python
 

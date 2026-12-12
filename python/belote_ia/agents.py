@@ -118,6 +118,11 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
             if prise.exists():
                 bots["hybride_apprise"] = ("Hybride (prise apprise)",
                                            hybrid(best, "Hybride (prise apprise)", bidding="apprise", bid_net=str(prise)))
+                if belief.exists():
+                    bots["hybride_apprise_croyance"] = (
+                        "Hybride (prise apprise) + croyance",
+                        hybrid(best, "Hybride (prise apprise) + croyance", str(belief), bidding="apprise",
+                               bid_net=str(prise)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

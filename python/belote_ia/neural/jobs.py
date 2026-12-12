@@ -177,6 +177,15 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
                                    "eval_deals": 200}, cuda, gpu_name)
         duel = int(params["duel"]) * 2 * 4 * t["selfplay_eval_sec_per_deal"]
         return int(params["rounds"]) * (gen + imit + rl + duel)
+    if kind == "bidnet":
+        # Par tour : donnes jouées par le réseau seul (~1,3 ms à la vitesse de référence),
+        # apprentissage (~3,4 enchères par donne, 2 jeux de données), 2 duels de sélection.
+        w = max(1, int(params.get("workers") or 1))
+        speed = t["datagen_sec_per_deal_world"] / REFERENCE_TIMINGS["datagen_sec_per_deal_world"]
+        gen = int(params["deals"]) * 0.0013 * speed / datagen_capacity(w, t)
+        fit = estimate("train", {"samples": int(params["deals"]) * 3.4 * 2, "epochs": params["epochs"]}, cuda, gpu_name)
+        duels = 2 * int(params["duel"]) * 2 * 0.0014 * speed
+        return int(params["rounds"]) * (gen + fit + duels)
     if kind == "calibrate":
         return 45.0
     raise ValueError(kind)

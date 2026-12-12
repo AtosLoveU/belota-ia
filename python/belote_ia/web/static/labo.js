@@ -318,6 +318,11 @@
       au jeu de données « croyance ». 20 000 donnes ≈ 500 000 situations ; au-delà de ~100 000 donnes, le gain devient faible.`,
     "bl-datasets": `Jeux de données qui contiennent les vraies mains : « croyance » (faux humains, ci-dessus) et ceux générés à
       l'étape 1 depuis la phase 6 (parties du PIMC). Les mélanger apprend au réseau à deviner contre des styles de jeu variés.`,
+    "bn-rounds": `Un tour = 300 000 donnes jouées (rapide : le réseau seul joue la carte) où chaque enchère est notée
+      par le résultat réel de la donne, puis un réseau apprend combien rapporte chaque enchère. À partir du 2e tour, les
+      donnes suivent la prise apprise au lieu des règles. Le nouveau réseau n'est adopté que s'il bat nettement l'ancien.`,
+    "bn-deals": `Donnes jouées à chaque tour (environ 3,4 enchères notées par donne). Une donne prend environ 1 ms.`,
+    "bn-duel": `Donnes de chaque duel de sélection (prise apprise contre règles, et contre la prise actuelle).`,
     "it-rounds": `Un tour = le bot hybride (meilleur réseau + recherche) joue des donnes, un nouveau réseau apprend à l'imiter
       puis progresse par renforcement, et il remplace l'ancien seulement s'il le bat en duel. Le tour suivant part du
       meilleur réseau : le professeur s'améliore avec l'élève. Chaque tour dure plusieurs heures.`,
@@ -450,12 +455,23 @@
           <div class="est" id="est-iterate"></div>
           <button class="primary" data-start="iterate" ${t.torch && t.models.some((m) => !m.belief) ? "" : "disabled"}>Lancer</button>
         </div>
+        <div class="train-card">
+          <h3>6. Réseau de prise <small class="muted">(phase 6.5)</small></h3>
+          <p class="explain">Apprend à prendre à partir des vrais résultats des donnes. Crée les bots « Hybride (prise apprise) ».</p>
+          ${field("bn-rounds", "Tours", numInput("bn-rounds", 3, 1, 50), "")}
+          ${field("bn-deals", "Donnes par tour", numInput("bn-deals", 300000, 1000, 5000000, 10000), "")}
+          ${field("bn-epochs", "Époques", numInput("bn-epochs", 20, 1, 200), "")}
+          ${field("bn-duel", "Donnes des duels de sélection", numInput("bn-duel", 10000, 500, 200000, 500), "")}
+          ${field("bn-workers", "Cœurs utilisés", numInput("bn-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
+          <div class="est" id="est-bidnet"></div>
+          <button class="primary" data-start="bidnet" ${t.torch && t.models.some((m) => !m.belief) ? "" : "disabled"}>Lancer</button>
+        </div>
       </div>
       <div id="train-lists"></div>
       <div id="train-charts"></div>`;
 
     for (const b of content().querySelectorAll("button[data-start]")) b.onclick = () => startJob(b.dataset.start);
-    for (const kind of ["datagen", "train", "selfplay", "belief", "iterate"]) {
+    for (const kind of ["datagen", "train", "selfplay", "belief", "iterate", "bidnet"]) {
       const card = content().querySelector(`button[data-start="${kind}"]`).closest(".train-card");
       for (const el of card.querySelectorAll("input, select")) el.addEventListener("input", () => scheduleEstimate(kind));
       scheduleEstimate(kind);
@@ -470,6 +486,9 @@
   function paramsFor(kind) {
     const v = (id) => $(id).value;
     if (kind === "belief") return paramsBelief();
+    if (kind === "bidnet") return {
+      rounds: +v("bn-rounds"), deals: +v("bn-deals"), epochs: +v("bn-epochs"), duel: +v("bn-duel"), workers: +v("bn-workers"),
+    };
     if (kind === "iterate") return {
       rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),
       iterations: +v("it-iterations"), duel: +v("it-duel"), workers: +v("it-workers"),
@@ -661,7 +680,7 @@
         if ($("tr-datasets")) $("tr-datasets").innerHTML = datasetChecks("train");
         if ($("bl-datasets")) $("bl-datasets").innerHTML = datasetChecks("belief");
         renderCalibLine();
-        for (const kind of ["datagen", "train", "selfplay", "belief", "iterate"]) scheduleEstimate(kind);
+        for (const kind of ["datagen", "train", "selfplay", "belief", "iterate", "bidnet"]) scheduleEstimate(kind);
       }
       lastJobState = state;
       if (job && job.running) pollTimer = setTimeout(tick, 1500);
