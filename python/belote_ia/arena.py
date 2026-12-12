@@ -118,7 +118,7 @@ def bot_version(bot: str) -> str:
     return "1"
 
 
-def current_pairs(pairs: Iterable["PairResult"]) -> list["PairResult"]:
+def current_pairs(pairs: Iterable[PairResult]) -> list[PairResult]:
     """Les résultats encore valables (versions des bots inchangées). Les anciens résultats sans
     version comptent seulement pour les bots qui ne dépendent que du code (règles, PIMC…)."""
     cache: dict[str, str] = {}
@@ -134,7 +134,7 @@ def pair_key(mode: str, a: str, b: str) -> tuple:
     return (mode, a, b) if mode == MODE_PARTNER else (mode, *sorted((a, b)))
 
 
-def missing_jobs(bots: list[str], target: int, existing: Iterable["PairResult"], include_partner: bool = True,
+def missing_jobs(bots: list[str], target: int, existing: Iterable[PairResult], include_partner: bool = True,
                  seed: int | None = None) -> list[tuple]:
     """Les duels à jouer pour que chaque paire atteigne `target` donnes (résultats valables)."""
     have: dict[tuple, int] = {}
