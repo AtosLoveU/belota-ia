@@ -107,7 +107,9 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         # 1. Le bot hybride joue (l'étape la plus longue).
         s = step("1/4 génération par le bot hybride", 0.0, 0.7)
         s.update(phase=f"{deals} donnes sur {workers} cœurs", done=0, total=1, force=True)
-        n = generate(deals, data, workers, worlds, teacher_net=str(ensure_bin(current)),
+        # Petits paquets : une donne du bot hybride est lente, la barre avance ainsi régulièrement.
+        shard = max(5, min(50, deals // (workers * 20) or 5))
+        n = generate(deals, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),
                      teacher_belief=str(belief) if belief.exists() else None, should_stop=s.should_stop,
                      progress=lambda d, t, samples, s=s: s.update(phase=f"{samples} décisions", done=d, total=t))
         log(f"Tour {k} : {n} décisions du bot hybride ({(time.time() - t0) / 60:.0f} min)")

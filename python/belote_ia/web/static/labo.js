@@ -555,7 +555,7 @@
         ${running ? `<span class="spinner"></span>` : ""}</div>
       <div class="job-phase">${esc(job.phase || "")}</div>
       <div class="track"><div class="fill ${running && !job.total ? "indeterminate" : ""}" style="width:${running && !job.total ? 100 : pct}%"></div></div>
-      <div class="job-times">${job.total ? `${Math.round(pct)} % · ` : ""}écoulé ${fmtDuration(job.elapsed ?? job.since)}
+      <div class="job-times">${job.total ? `${Math.round(pct)} % · ` : ""}écoulé ${fmtDuration(running ? job.since : (job.elapsed ?? job.since))}
         ${running ? ` · reste ~${fmtDuration(eta)}` : ""}${job.estimate ? ` · estimé au départ ${fmtDuration(job.estimate)}` : ""}</div>
       ${running ? `<div class="job-buttons"><button id="job-stop">Arrêter proprement</button>
         <button class="ghost" id="job-kill" title="À utiliser seulement si l'arrêt propre ne répond pas">Forcer l'arrêt</button></div>` : ""}
