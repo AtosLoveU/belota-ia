@@ -4,7 +4,8 @@ Le bot hybride (meilleur réseau + recherche) joue bien mieux que le réseau seu
 donc le professeur du réseau. Un « tour » :
 
 1. **génération** : le bot hybride joue des donnes ; ses décisions sont enregistrées ;
-2. **imitation** : un nouveau réseau (« candidat ») apprend à l'imiter ;
+2. **imitation** : un « candidat », copie du réseau actuel, apprend à l'imiter (sur les données
+   des derniers tours) ;
 3. **renforcement** : le candidat progresse en jouant ;
 4. **comparaison** : duel candidat contre réseau actuel (réseaux seuls, rapide). Si le candidat
    gagne, il devient le réseau actuel (reseau.pt et reseau_rl.pt ; les anciens restent dans
@@ -52,6 +53,12 @@ class Step:
         return self.job is not None and self.job.should_stop()
 
 
+def recent_datasets(window: int) -> list[Path]:
+    """Les `window` derniers jeux de données de l'itération experte (ceux qui contiennent des données)."""
+    dirs = sorted(p for p in DATA_ROOT.glob("iteration-*") if p.is_dir() and any(p.glob("*.npz")))
+    return dirs[-max(1, window):]
+
+
 def best_network() -> Path:
     for name in ("reseau_rl", "reseau"):
         p = models_dir() / f"{name}.pt"
@@ -77,7 +84,8 @@ def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float
 
 
 def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
-            duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, job=None, log=print) -> list[dict]:
+            duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, window: int = 3,
+            lr: float = 3e-4, job=None, log=print) -> list[dict]:
     import torch
 
     from .ppo import Config
@@ -121,9 +129,13 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         work = models_dir() / "iteration"  # sous-dossier : les candidats n'apparaissent pas comme bots
         work.mkdir(parents=True, exist_ok=True)
         cand = work / "candidat.pt"
-        res = train_imitation([data], out=cand, epochs=epochs, hidden=hidden, job=s, keep_version=False)
+        # Le candidat part du réseau actuel (il garde ce qu'il sait déjà) et apprend sur les
+        # données des derniers tours (fenêtre glissante : pas seulement les 20 000 dernières donnes).
+        sets = recent_datasets(window)
+        res = train_imitation(sets, out=cand, epochs=epochs, hidden=hidden, lr=lr, init=current, job=s,
+                              keep_version=False)
         acc = res["history"][-1]["val_accuracy"] if res.get("history") else None
-        log(f"Tour {k} : imitation, précision {acc:.1%}" if acc is not None else f"Tour {k} : imitation")
+        log(f"Tour {k} : imitation sur {len(sets)} jeu(x) de données, précision {acc:.1%}" if acc is not None else f"Tour {k} : imitation")
         if s.should_stop():
             break
 
@@ -172,6 +184,8 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=300, help="itérations de renforcement à chaque tour")
     parser.add_argument("--duel", type=int, default=2000, help="donnes du duel candidat contre réseau actuel")
     parser.add_argument("--forts", type=float, default=0.5, help="part d'adversaires forts pendant le renforcement")
+    parser.add_argument("--fenetre", type=int, default=3, help="nombre de derniers jeux de données utilisés")
+    parser.add_argument("--lr", type=float, default=3e-4, help="vitesse d'apprentissage de l'imitation")
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
@@ -182,7 +196,7 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
-                       args.workers, args.forts, job=job, log=lambda m: print(m, flush=True))
+                       args.workers, args.forts, args.fenetre, args.lr, job=job, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

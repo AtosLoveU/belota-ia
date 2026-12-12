@@ -55,9 +55,11 @@ def train(
     progress=None,
     job=None,
     keep_version: bool = True,
+    init: str | Path | None = None,
 ) -> dict:
     """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif.
-    keep_version : garder une copie datée dans models/versions (non pour un « candidat »)."""
+    keep_version : garder une copie datée dans models/versions (non pour un « candidat »).
+    init : réseau de départ (on continue son apprentissage au lieu de partir de zéro)."""
     device = device or pick_device()
     out = Path(out) if out else models_dir() / "reseau.pt"
     log_path = Path(log_path) if log_path else out.with_name("train_log.jsonl")
@@ -83,7 +85,12 @@ def train(
         except RuntimeError:  # pas assez de mémoire sur la carte : on garde l'ancienne méthode
             X, M, A, V = X.cpu(), M.cpu(), A.cpu(), V.cpu()
 
-    model = BeloteNet(hidden).to(device)
+    if init is not None:
+        from .model import load_model
+
+        model, _ = load_model(init, device)
+    else:
+        model = BeloteNet(hidden).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
 

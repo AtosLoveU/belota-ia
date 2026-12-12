@@ -1025,6 +1025,8 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(card_points, m)?)?;
     m.add_function(wrap_pyfunction!(pimc_scores, m)?)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
+    // Vrai si le moteur a été compilé sans `--release` (non optimisé, environ 30 fois plus lent).
+    m.add("DEBUG_BUILD", cfg!(debug_assertions))?;
     m.add("FEATURE_SIZE", FEATURE_SIZE)?;
     m.add_function(wrap_pyfunction!(canonical_action, m)?)?;
     m.add_function(wrap_pyfunction!(action_from_canonical, m)?)?;

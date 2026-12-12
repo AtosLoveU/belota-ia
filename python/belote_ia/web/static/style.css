@@ -418,3 +418,5 @@ button.del.confirm { background: var(--bad); border-color: var(--bad); color: #f
   .player .role { display: none; }
 }
 .humans-only[hidden] { display: none; }
+
+.warn-debug { background: #f9bebe; color: #5a1010; border-radius: 8px; padding: 10px 14px; font-weight: 600; }

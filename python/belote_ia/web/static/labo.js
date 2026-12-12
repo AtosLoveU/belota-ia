@@ -377,6 +377,8 @@
     content().innerHTML = `
       <h2>Entraîner les réseaux de neurones</h2>
       <p class="explain">${hw}</p>
+      ${t.engine_debug ? `<p class="warn-debug">⚠ Le moteur est compilé en mode débogage (sans <code>--release</code>) : tout est environ
+        30 fois plus lent. Arrêter le serveur, lancer <code>maturin develop --release</code>, puis relancer.</p>` : ""}
       <div class="calib" id="calib-line"></div>
       <div id="job-panel"></div>
       <div class="train-steps">

@@ -380,7 +380,11 @@ class TrainingRunner:
     def overview(self) -> dict:
         models, versions = list_models()
         g = gpu_info()
+        from .. import _moteur
+
+        debug_build = bool(getattr(_moteur, "DEBUG_BUILD", False))
         return {
+            "engine_debug": debug_build,
             **g,
             "cpu_count": os.cpu_count() or 2,
             "models": models,

@@ -956,7 +956,7 @@ environ 2,5 fois plus rapide que le PIMC à mondes égaux, donc cette générati
 | Étape | Ce qui se passe | Part du temps |
 |---|---|---|
 | 1. Génération | le bot hybride (réseau actuel + croyance si elle existe) joue `--donnes` donnes | ~70 % |
-| 2. Imitation | un **candidat** (nouveau réseau, même taille) apprend à imiter ces décisions | court |
+| 2. Imitation | un **candidat**, copie du réseau actuel, apprend à imiter ces décisions (données des 3 derniers tours, `--fenetre`) | court |
 | 3. Renforcement | le candidat progresse en jouant (`--iterations`, part d'adversaires forts `--forts`) | ~25 % |
 | 4. Sélection | duel candidat contre réseau actuel, réseaux seuls (`--duel` donnes, rapide) | court |
 
@@ -967,5 +967,11 @@ régresser l'IA. Les candidats vivent dans `models/iteration/` (ils n'apparaisse
 bots) et chaque tour est noté dans `models/iteration/historique.jsonl` (décisions, précision
 d'imitation, écart du duel, adopté ou non).
 
+Le candidat **part du réseau actuel** au lieu de repartir de zéro : avec seulement 20 000
+donnes, un réseau neuf n'apprend pas assez (premier essai chez Loris : −9,7 ± 2,5 contre le
+réseau actuel). En partant du réseau actuel, il garde tout ce qu'il savait et se contente de
+corriger ses choix là où l'hybride joue autrement. Les données des derniers tours sont
+réutilisées (une « fenêtre glissante »), comme dans AlphaZero.
+
 Réglages par défaut : 20 000 donnes, 24 mondes, 15 époques, 300 itérations, duel de 2 000
-donnes. Sur le PC de Loris, l'estimation est d'environ 2 heures par tour.
+donnes. Sur le PC de Loris, la génération va à environ 1 000 donnes par minute.
