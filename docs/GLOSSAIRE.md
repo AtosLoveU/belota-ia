@@ -179,6 +179,8 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   donnée dans une situation donnée. Le réseau de prise prédit la valeur de chaque enchère.
 - **Exploration** : choisir parfois une action au hasard pendant la génération des données,
   pour apprendre aussi ce que rapportent les choix qu'on ne fait pas d'habitude.
+- **Version d'un bot (arène)** : une étiquette qui change quand le bot change (par exemple la
+  date du réseau qu'il utilise). Les résultats obtenus avec une ancienne version sont ignorés.
 - **Candidat** : nouveau réseau produit par un tour d'itération experte. Il ne remplace le réseau
   actuel que s'il le bat en duel (« sélection »).
 - **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine

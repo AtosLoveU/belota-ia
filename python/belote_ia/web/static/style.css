@@ -420,3 +420,7 @@ button.del.confirm { background: var(--bad); border-color: var(--bad); color: #f
 .humans-only[hidden] { display: none; }
 
 .warn-debug { background: #f9bebe; color: #5a1010; border-radius: 8px; padding: 10px 14px; font-weight: 600; }
+
+.arena-bots { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 12px; }
+.arena-group { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
+.arena-group label { font-size: 13px; }

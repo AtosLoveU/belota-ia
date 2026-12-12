@@ -153,13 +153,24 @@ def test_api_arene(tmp_path):
     with TestClient(app) as client:
         a = client.get("/api/labo/arena").json()
         assert a["elo"] == [] and a["running"] is None
-        assert client.post("/api/labo/arena", json={"deals": 10}).status_code == 200
+        assert any(b["default"] for b in a["bots"])
+        bots = ["regles", "bon", "aleatoire"]
+        assert client.post("/api/labo/arena", json={"deals": 10, "bots": bots}).status_code == 200
         for _ in range(600):
             a = client.get("/api/labo/arena").json()
             if a["running"] is None and a["elo"]:
                 break
             time.sleep(0.1)
-        assert len(a["elo"]) >= 2 and a["info"]["runs"] == 1
+        assert len(a["elo"]) == 3 and a["info"]["runs"] == 1
+        # Tout est déjà joué : rien à relancer ; un bot en plus ne joue que ses duels.
+        assert client.post("/api/labo/arena", json={"deals": 10, "bots": bots}).status_code == 400
+        assert client.post("/api/labo/arena", json={"deals": 10, "bots": bots + ["moyen"]}).status_code == 200
+        for _ in range(600):
+            a = client.get("/api/labo/arena").json()
+            if a["running"] is None:
+                break
+            time.sleep(0.1)
+        assert len(a["elo"]) == 4
         assert client.post("/api/labo/arena/clear").status_code == 200
         assert client.get("/api/labo/arena").json()["elo"] == []
 

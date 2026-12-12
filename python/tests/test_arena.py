@@ -70,3 +70,24 @@ def test_annulation_duel_et_tournoi():
     assert len(seen) == 3
     with pytest.raises(Cancelled):
         run_tournament(["regles", "moyen", "aleatoire"], deals_per_pair=500, workers=2, should_stop=lambda: True)
+
+
+def test_versions_et_duels_manquants(tmp_path, monkeypatch):
+    """Un réseau réentraîné rend périmés les résultats de ses bots ; seuls les manquants sont rejoués."""
+    import os
+    import time
+
+    from belote_ia import arena
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path))
+    pt = tmp_path / "reseau_rl.pt"
+    pt.write_bytes(b"x")
+    v1 = arena.bot_version("hybride_regles")
+    assert arena.bot_version("regles") == "1"
+    old = arena.PairResult("elo", "regles", "hybride_regles", 10, 5, 0, 5, 0.0, 0.0, "1", v1)
+    legacy = arena.PairResult("elo", "regles", "bon", 10, 5, 0, 5, 0.0, 0.0)  # sans version
+    assert arena.current_pairs([old, legacy]) == [old, legacy]
+    os.utime(pt, (time.time() + 100, time.time() + 100))  # « réentraîné »
+    assert arena.current_pairs([old, legacy]) == [legacy]
+    jobs = arena.missing_jobs(["regles", "bon", "moyen"], 30, [legacy], include_partner=False)
+    assert sorted((j[1], j[2], j[3]) for j in jobs) == [("bon", "moyen", 30), ("regles", "bon", 20), ("regles", "moyen", 30)]

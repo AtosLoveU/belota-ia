@@ -13,8 +13,12 @@ Deux classements :
    contre une équipe de deux « Joueurs moyens ». On mesure les points gagnés par donne par
    rapport à cette équipe de référence. C'est ce qui compte pour jouer en ligne avec des humains.
 
-Les résultats s'accumulent dans la base `data/belota.db` : chaque tournoi rend le classement plus
-précis.
+Les résultats s'accumulent dans la base `data/belota.db`. Chaque résultat est marqué de la
+« version » de ses deux bots (la date des réseaux qu'ils utilisent) : quand un réseau est
+réentraîné, les anciens résultats des bots qui l'utilisent sont ignorés automatiquement. Un
+tournoi ne joue que ce qui manque : pour chaque paire de bots choisis, les donnes qui manquent
+pour atteindre l'objectif (par exemple 200 donnes par paire). Ajouter un bot ne fait donc jouer
+que ses duels.
 
 En ligne de commande :
     python -m belote_ia.arena --deals 200 --workers 8
@@ -57,10 +61,96 @@ class PairResult:
     wins_b: int
     sum_diff: float      # somme des écarts de points (A − B)
     sum_sq: float        # somme des carrés des écarts (pour la marge d'erreur)
+    version_a: str | None = None  # versions des bots au moment du duel (voir bot_version)
+    version_b: str | None = None
 
 
 #: Bots lents, exclus des tournois sauf demande explicite.
 SLOW_BOTS = {"pimc", "pimc_croyance"}
+
+#: À changer quand le code des bots hybrides change (leurs anciens résultats ne comptent plus).
+HYBRID_CODE = "fin5"
+
+#: Bots cochés par défaut dans le Laboratoire (un ou deux par famille).
+DEFAULT_SELECTION = ["regles", "bon", "moyen", "debutant", "reseau_rl", "hybride_regles", "hybride_apprise",
+                     "hybride_apprise_croyance"]
+
+
+def bot_cost(bot: str) -> float:
+    """Durée relative d'une donne pour ce bot (pour ordonner les duels et estimer le temps)."""
+    if bot in SLOW_BOTS:
+        return 10.0
+    if bot == "hybride_recherche":
+        return 5.0
+    if bot.startswith("hybride"):
+        return 1.0
+    return 0.02
+
+
+def bot_version(bot: str) -> str:
+    """Version d'un bot : « 1 » s'il ne dépend que du code, sinon la date des fichiers de réseaux
+    qu'il utilise. Quand elle change, ses anciens résultats ne comptent plus."""
+    from .neural import models_dir
+
+    if bot == "reference":
+        bot = REFERENCE_PARTNER
+    md = models_dir()
+
+    def stamp(p) -> str:
+        return str(int(p.stat().st_mtime)) if p.exists() else "-"
+
+    if bot.startswith("v_"):
+        return "v"  # copie datée : ne change jamais
+    if bot in ("reseau", "reseau_rl"):
+        return stamp(md / f"{bot}.pt")
+    if bot.startswith("net_"):
+        return stamp(md / f"{bot[4:]}.pt")
+    if bot.startswith("hybride"):
+        best = next((md / f"{n}.pt" for n in ("reseau_rl", "reseau") if (md / f"{n}.pt").exists()), md / "reseau.pt")
+        parts = [HYBRID_CODE, stamp(best)]
+        if "croyance" in bot:
+            parts.append(stamp(md / "croyance" / "croyance.bin"))
+        if "apprise" in bot:
+            parts.append(stamp(md / "prise" / "prise.bin"))
+        return "-".join(parts)
+    if bot == "pimc_croyance":
+        return "c" + stamp(md / "croyance" / "croyance.bin")
+    return "1"
+
+
+def current_pairs(pairs: Iterable["PairResult"]) -> list["PairResult"]:
+    """Les résultats encore valables (versions des bots inchangées). Les anciens résultats sans
+    version comptent seulement pour les bots qui ne dépendent que du code (règles, PIMC…)."""
+    cache: dict[str, str] = {}
+
+    def ok(bot: str, ver: str | None) -> bool:
+        cur = cache.setdefault(bot, bot_version(bot))
+        return ver == cur or (ver is None and cur == "1")
+
+    return [p for p in pairs if ok(p.bot_a, p.version_a) and ok(p.bot_b, p.version_b)]
+
+
+def pair_key(mode: str, a: str, b: str) -> tuple:
+    return (mode, a, b) if mode == MODE_PARTNER else (mode, *sorted((a, b)))
+
+
+def missing_jobs(bots: list[str], target: int, existing: Iterable["PairResult"], include_partner: bool = True,
+                 seed: int | None = None) -> list[tuple]:
+    """Les duels à jouer pour que chaque paire atteigne `target` donnes (résultats valables)."""
+    have: dict[tuple, int] = {}
+    for p in existing:
+        k = pair_key(p.mode, p.bot_a, p.bot_b)
+        have[k] = have.get(k, 0) + p.deals
+    rng = random.Random(seed)
+    jobs = []
+    wanted = [(MODE_ELO, a, b) for a, b in combinations(bots, 2)]
+    if include_partner:
+        wanted += [(MODE_PARTNER, a, "reference") for a in bots]
+    for mode, a, b in wanted:
+        need = target - have.get(pair_key(mode, a, b), 0)
+        if need > 0:
+            jobs.append((mode, a, b, need, rng.getrandbits(32)))
+    return jobs
 
 
 def is_version(bot: str) -> bool:
@@ -95,7 +185,8 @@ def _count(slow: bool) -> None:
 
 
 def is_slow_pair(job: tuple) -> bool:
-    return job[1] in SLOW_BOTS or job[2] in SLOW_BOTS
+    """Duel « lent » (avec un PIMC ou un bot hybride) : compté à part pour estimer le temps."""
+    return max(bot_cost(job[1]), bot_cost(job[2])) >= 1.0
 
 
 def _run_pair(job: tuple[str, str, str, int, int], should_stop: Callable[[], bool] | None = None) -> PairResult:
@@ -134,6 +225,8 @@ def run_tournament(
     progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     status: Callable[[dict], None] | None = None,
+    jobs: list[tuple] | None = None,
+    on_result: Callable[[PairResult], None] | None = None,
 ) -> list[PairResult]:
     """Fait jouer toutes les paires de bots (et le classement avec partenaire).
 
@@ -141,18 +234,26 @@ def run_tournament(
     Chaque cœur du processeur joue un duel différent en même temps.
     progress(duels faits, duels en tout) ; status(dict) : avancement détaillé, donne par donne,
     avec une estimation du temps restant (environ deux fois par seconde).
+    jobs : duels à jouer (par défaut toutes les paires, `deals_per_pair` donnes chacune) ;
+    on_result(résultat) : appelé dès qu'un duel est fini (pour l'enregistrer aussitôt).
     """
     bots = list(bots) if bots is not None else default_bots()
     for b in bots:
         if b not in BOTS:
             raise ValueError(f"bot inconnu : {b}")
-    rng = random.Random(seed)
-    jobs = [(MODE_ELO, a, b, deals_per_pair, rng.getrandbits(32)) for a, b in combinations(bots, 2)]
-    if include_partner:
-        jobs += [(MODE_PARTNER, a, "reference", deals_per_pair, rng.getrandbits(32)) for a in bots]
-    # Les duels les plus longs (avec le PIMC) d'abord : ils tournent en même temps dès le début,
+    if jobs is None:
+        jobs = missing_jobs(bots, deals_per_pair, [], include_partner, seed)
+    versions = {b: bot_version(b) for b in {*bots, "reference"} | {j[1] for j in jobs} | {j[2] for j in jobs}}
+
+    def finished(r: PairResult) -> None:
+        r.version_a, r.version_b = versions[r.bot_a], versions[r.bot_b]
+        results.append(r)
+        if on_result is not None:
+            on_result(r)
+
+    # Les duels les plus longs (PIMC, hybrides) d'abord : ils tournent en même temps dès le début,
     # au lieu de finir seuls à la fin pendant que les autres cœurs attendent.
-    jobs.sort(key=lambda j: not is_slow_pair(j))
+    jobs = sorted(jobs, key=lambda j: -(bot_cost(j[1]) + bot_cost(j[2])) * j[3])
     workers = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
     results: list[PairResult] = []
     total = len(jobs)
@@ -200,7 +301,7 @@ def run_tournament(
             for job in jobs:
                 if stop():
                     raise Cancelled
-                results.append(_run_pair(job, stop_and_report))  # (l'arrêt est vérifié à chaque donne)
+                finished(_run_pair(job, stop_and_report))  # (l'arrêt est vérifié à chaque donne)
                 if progress:
                     progress(len(results), total)
                 report(local, parallel=False)
@@ -220,7 +321,7 @@ def run_tournament(
             while pending:
                 done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
                 for f in done:
-                    results.append(f.result())
+                    finished(f.result())
                     if progress:
                         progress(len(results), total)
                 report(counter)
@@ -231,9 +332,9 @@ def run_tournament(
             pool.shutdown(wait=False, cancel_futures=True)
     except (OSError, RuntimeError):
         # Si les processus parallèles ne sont pas disponibles, on joue tout à la suite.
-        results = []
+        results.clear()
         for job in jobs:
-            results.append(_run_pair(job))
+            finished(_run_pair(job))
             if progress:
                 progress(len(results), total)
     return results
@@ -340,28 +441,38 @@ def _main() -> None:
     from .records import DEFAULT_PATH, GameRecorder
 
     parser = argparse.ArgumentParser(description="Tournoi entre tous les bots et classement Elo")
-    parser.add_argument("--deals", type=int, default=200, help="donnes dupliquées par paire de bots")
+    parser.add_argument("--deals", type=int, default=200,
+                        help="objectif de donnes dupliquées par paire (seules celles qui manquent sont jouées)")
     parser.add_argument("--workers", type=int, default=None, help="processus en parallèle")
-    parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : tous sauf les lents)")
+    parser.add_argument("--bots", default=None, help="liste séparée par des virgules (par défaut : la sélection habituelle)")
+    parser.add_argument("--tous", action="store_true", help="tous les bots sauf les lents")
     parser.add_argument("--avec-pimc", action="store_true", help="inclure le bot PIMC (beaucoup plus lent)")
     parser.add_argument("--avec-versions", action="store_true", help="inclure les anciennes versions des réseaux")
     parser.add_argument("--db", default=str(DEFAULT_PATH))
     parser.add_argument("--no-save", action="store_true", help="ne pas enregistrer dans la base")
     args = parser.parse_args()
 
-    bots = args.bots.split(",") if args.bots else default_bots(args.avec_pimc, args.avec_versions)
+    if args.bots:
+        bots = args.bots.split(",")
+    elif args.tous:
+        bots = default_bots(args.avec_pimc, args.avec_versions)
+    else:
+        bots = [b for b in DEFAULT_SELECTION if b in BOTS] + (["pimc"] if args.avec_pimc else [])
+    rec = None if args.no_save else GameRecorder(args.db)
+    existing = current_pairs(rec.arena_pairs()) if rec else []
+    jobs = missing_jobs(bots, args.deals, existing)
+    run_id = rec.start_arena_run(args.deals) if rec and jobs else None
 
     def show(done: int, total: int) -> None:
         print(f"\r  {done}/{total} duels", end="", flush=True)
 
     print("Tournoi en cours…")
-    results = run_tournament(bots, args.deals, args.workers, progress=show)
+    results = run_tournament(bots, args.deals, args.workers, progress=show, jobs=jobs,
+                             on_result=(lambda r: rec.record_arena_pair(run_id, r)) if run_id else None)
     print()
-    if not args.no_save:
-        rec = GameRecorder(args.db)
-        rec.record_arena(results, args.deals)
-        results = rec.arena_pairs()
-        print(f"Résultats ajoutés à {args.db} (classement calculé sur tous les tournois enregistrés).")
+    if rec:
+        results = current_pairs(rec.arena_pairs())
+        print(f"Résultats ajoutés à {args.db} (classement calculé sur tous les résultats encore valables).")
     print("\nClassement Elo (Règles = 1500)")
     for k, r in enumerate(elo_ratings(results), 1):
         print(f"  {k}. {r['name']:<14} {r['elo']:7.0f} ± {r['margin']:.0f}   ({r['deals']} donnes)")

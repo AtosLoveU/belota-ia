@@ -142,25 +142,53 @@
     </div>`;
   }
 
-  // Cases cochées du tournoi : gardées quand la page se redessine (pendant un tournoi, toutes les secondes).
-  const arenaOpts = { slow: false, versions: false };
+  // Bots cochés pour le tournoi : gardés quand la page se redessine (pendant un tournoi, toutes les
+  // secondes) et d'une visite à l'autre (mémoire du navigateur, si elle est disponible).
+  const arenaOpts = { selected: null };
+  function loadArenaSelection(bots) {
+    if (arenaOpts.selected) return;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem("belota-arena-bots") || "null"); } catch (e) { saved = null; }
+    const keys = new Set(bots.map((b) => b.key));
+    arenaOpts.selected = new Set(Array.isArray(saved) ? saved.filter((k) => keys.has(k)) : bots.filter((b) => b.default).map((b) => b.key));
+  }
+  function saveArenaSelection() {
+    try { localStorage.setItem("belota-arena-bots", JSON.stringify([...arenaOpts.selected])); } catch (e) { /* pas de mémoire */ }
+  }
 
   async function renderArena() {
     const a = await api("/api/labo/arena");
     const run = a.running;
+    loadArenaSelection(a.bots);
+    const groups = [];
+    for (const b of a.bots) {
+      let g = groups.find((x) => x.name === b.group);
+      if (!g) groups.push((g = { name: b.group, bots: [] }));
+      g.bots.push(b);
+    }
+    const nSel = () => [...arenaOpts.selected].filter((k) => a.bots.some((b) => b.key === k)).length;
+    const pairsText = () => { const n = nSel(); return `${n} bot(s) choisi(s) · ${(n * (n - 1)) / 2} paires au plus`; };
     const prevDeals = $("arena-deals") ? $("arena-deals").value : "200";
     const signed = (v, abs) => (abs ? num(v, 0) : (v >= 0 ? "+" : "") + num(v, 1));
     content().innerHTML = `
       <h2>Classement Elo des bots</h2>
       <p class="explain">Chaque paire de bots joue un duel en donnes dupliquées. Une donne dupliquée est gagnée par le bot qui y marque le
         plus de points ; le score Elo résume toutes ces victoires. Repère : <b>${esc(a.anchor)} = 1500</b>. 200 points d'écart ≈ le plus fort
-        gagne 76 % des donnes. Les résultats de tous les tournois s'additionnent : plus on en lance, plus la marge d'erreur (les traits) diminue.</p>
+        gagne 76 % des donnes. Plus l'objectif de donnes par paire est grand, plus la marge d'erreur (les traits) est petite.</p>
+      <p class="explain">Un tournoi ne joue que <b>ce qui manque</b> : pour chaque paire de bots cochés, les donnes qui manquent pour atteindre
+        l'objectif. Ajouter un bot ne fait donc jouer que ses duels. Quand un réseau est réentraîné, les anciens résultats des bots qui
+        l'utilisent sont ignorés tout seuls${a.stale ? ` (${a.stale} résultat(s) périmé(s) ignoré(s) actuellement)` : ""}.</p>
+      <div class="arena-bots">
+        ${groups.map((g) => `<div class="arena-group"><div class="muted" style="font-size:12.5px">${esc(g.name)}</div>
+          ${g.bots.map((b) => `<label title="${b.deals ? `${b.deals.toLocaleString("fr-FR")} donnes valables` : "aucun résultat valable"}">
+            <input type="checkbox" data-arena-bot="${esc(b.key)}" ${arenaOpts.selected.has(b.key) ? "checked" : ""} ${run ? "disabled" : ""}>
+            ${esc(b.label)}${b.deals ? "" : ` <span class="muted">· nouveau</span>`}</label>`).join("")}</div>`).join("")}
+      </div>
       <div class="duel-form">
-        Lancer un tournoi entre tous les bots, avec
-        <select id="arena-deals">${[50, 100, 200, 500, 1000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
+        Objectif :
+        <select id="arena-deals">${[50, 100, 200, 500, 1000, 2000].map((n) => `<option ${String(n) === prevDeals ? "selected" : ""}>${n}</option>`).join("")}</select>
         donnes par paire
-        <label style="font-size:13px"><input type="checkbox" id="arena-slow" ${arenaOpts.slow ? "checked" : ""}> inclure PIMC (beaucoup plus lent)</label>
-        <label style="font-size:13px"><input type="checkbox" id="arena-versions" ${arenaOpts.versions ? "checked" : ""}> inclure les anciennes versions des réseaux</label>
+        <span class="muted" id="arena-count" style="font-size:12.5px">${pairsText()}</span>
         <button class="primary" id="arena-go" ${run ? "disabled" : ""}>Lancer</button>
         <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
@@ -173,14 +201,19 @@
         <div class="track"><div class="fill" style="width:${run.deals_total ? (100 * run.deals_done) / run.deals_total : run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
         value: (r) => r.elo, margin: (r) => r.margin, fmt: (v) => num(v, 0), ref: 1500, refLabel: `${a.anchor} (1500)`,
-      })}` : `<p class="hint">Aucun tournoi pour l'instant : lancez-en un (200 donnes par paire prennent environ une minute).</p>`}
+      })}` : `<p class="hint">Aucun tournoi pour l'instant : cochez des bots et lancez-en un.</p>`}
       ${a.partner.length ? `<h2>Avec un partenaire humain moyen</h2>
         <p class="explain">Chaque bot joue avec un partenaire « ${esc(a.reference)} » contre deux « ${esc(a.reference)} ». Valeur = points gagnés
           par donne par rapport à cette équipe. C'est la mesure qui compte pour jouer avec des humains : un bot fort mais « incompris » de son
           partenaire y perd des points.</p>
         ${whiskerChart(a.partner, { value: (r) => r.mean_diff, margin: (r) => r.margin, fmt: signed, ref: 0, refLabel: "0" })}` : ""}`;
-    $("arena-slow").onchange = (e) => { arenaOpts.slow = e.target.checked; };
-    $("arena-versions").onchange = (e) => { arenaOpts.versions = e.target.checked; };
+    for (const el of document.querySelectorAll("[data-arena-bot]")) {
+      el.onchange = () => {
+        if (el.checked) arenaOpts.selected.add(el.dataset.arenaBot); else arenaOpts.selected.delete(el.dataset.arenaBot);
+        saveArenaSelection();
+        $("arena-count").textContent = pairsText();
+      };
+    }
     if ($("arena-cancel")) {
       $("arena-cancel").onclick = async () => {
         await api("/api/labo/arena/cancel", { method: "POST" });
@@ -190,7 +223,7 @@
     $("arena-go").onclick = async () => {
       try {
         await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10), with_slow: $("arena-slow").checked, with_versions: $("arena-versions").checked }) });
+          body: JSON.stringify({ deals: parseInt($("arena-deals").value, 10), bots: [...arenaOpts.selected] }) });
         renderArena();
       } catch (e) { toast(e.message); }
     };

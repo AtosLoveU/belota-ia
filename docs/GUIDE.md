@@ -454,11 +454,28 @@ Les duels sont indépendants : l'arène en lance plusieurs à la fois, un par **
 les cœurs du processeur sauf un. Sur le PC de Loris (jusqu'à 20 cœurs), un tournoi complet
 (36 duels) de 200 donnes par paire prend de l'ordre d'une minute.
 
-### Stockage
+### Stockage, versions et tournois « à compléter » (refonte du 13 décembre)
 
-Chaque tournoi est ajouté à la base (`arena_runs`, `arena_pairs`) et le classement est recalculé
-sur **tous** les tournois. ⚠️ Quand un bot est modifié, ses anciens résultats ne le représentent
-plus : il faut **effacer les résultats de l'arène** (bouton dans le Laboratoire) et relancer.
+Avec une vingtaine de bots (dont plusieurs hybrides, bien plus lents que les bots à règles),
+faire jouer toutes les paires à chaque tournoi devenait trop long. Depuis la refonte :
+
+- **On choisit les bots** (cases à cocher par famille dans le Laboratoire ; une sélection
+  habituelle est cochée par défaut, et le navigateur retient la dernière).
+- **Le tournoi ne joue que ce qui manque.** L'« objectif » est un nombre de donnes par paire :
+  pour chaque paire cochée, seules les donnes qui manquent pour l'atteindre sont jouées. Ajouter
+  un bot ne fait donc jouer que ses duels ; relancer le même tournoi ne joue rien ; pour plus de
+  précision, on augmente l'objectif.
+- **Versions des bots.** Chaque résultat est enregistré avec la « version » de ses deux bots :
+  « 1 » pour les bots qui ne dépendent que du code (règles, PIMC), sinon la date des fichiers de
+  réseaux qu'ils utilisent (réseau de jeu, croyance, prise). Quand un réseau est réentraîné, les
+  résultats des bots qui l'utilisent sont **ignorés tout seuls** (le nombre de résultats périmés
+  est affiché) : plus besoin de tout effacer. Pour un changement de code des hybrides, on change
+  `HYBRID_CODE` dans `arena.py`.
+- **Chaque duel est enregistré dès qu'il est fini** : annuler un tournoi garde les duels terminés.
+- Les duels les plus longs (PIMC, hybrides) sont lancés en premier, pour ne pas finir seuls.
+
+En ligne de commande : `python -m belote_ia.arena --deals 200` (sélection habituelle),
+`--bots regles,bon,hybride_apprise`, ou `--tous`.
 
 ### Premier classement (100 donnes par paire)
 

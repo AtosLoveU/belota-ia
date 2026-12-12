@@ -91,7 +91,9 @@ CREATE TABLE IF NOT EXISTS arena_pairs (
     ties     INTEGER NOT NULL,
     wins_b   INTEGER NOT NULL,
     sum_diff REAL NOT NULL,
-    sum_sq   REAL NOT NULL
+    sum_sq   REAL NOT NULL,
+    version_a TEXT,                      -- versions des bots (voir arena.bot_version)
+    version_b TEXT
 );
 """
 
@@ -114,6 +116,11 @@ class GameRecorder:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.executescript(SCHEMA)
+        # Anciennes bases : ajouter les colonnes apparues depuis.
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(arena_pairs)")}
+        for c in ("version_a", "version_b"):
+            if c not in cols:
+                self.db.execute(f"ALTER TABLE arena_pairs ADD COLUMN {c} TEXT")
         self.db.commit()
 
     def start_match(self, source: str, seats: list[dict], rules: Rules) -> int:
@@ -178,16 +185,27 @@ class GameRecorder:
         keys = ["id", "created_at", "bot_a", "bot_b", "deals", "mean_diff", "margin", "take_a", "take_b", "made_a", "made_b"]
         return [dict(zip(keys, r)) for r in rows]
 
-    def record_arena(self, results: list, deals_per_pair: int) -> int:
-        """Enregistre les résultats d'un tournoi de l'arène (liste de arena.PairResult)."""
+    def start_arena_run(self, deals_per_pair: int) -> int:
         cur = self.db.execute("INSERT INTO arena_runs (created_at, deals_per_pair) VALUES (?, ?)", (_now(), deals_per_pair))
-        run_id = cur.lastrowid
-        self.db.executemany(
-            """INSERT INTO arena_pairs (run_id, mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            [(run_id, r.mode, r.bot_a, r.bot_b, r.deals, r.wins_a, r.ties, r.wins_b, r.sum_diff, r.sum_sq) for r in results],
+        self.db.commit()
+        return cur.lastrowid
+
+    def record_arena_pair(self, run_id: int, r) -> None:
+        """Enregistre un duel de l'arène (arena.PairResult) dès qu'il est fini."""
+        self.db.execute(
+            """INSERT INTO arena_pairs (run_id, mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq,
+                                        version_a, version_b)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (run_id, r.mode, r.bot_a, r.bot_b, r.deals, r.wins_a, r.ties, r.wins_b, r.sum_diff, r.sum_sq,
+             r.version_a, r.version_b),
         )
         self.db.commit()
+
+    def record_arena(self, results: list, deals_per_pair: int) -> int:
+        """Enregistre les résultats d'un tournoi de l'arène (liste de arena.PairResult)."""
+        run_id = self.start_arena_run(deals_per_pair)
+        for r in results:
+            self.record_arena_pair(run_id, r)
         return run_id
 
     def arena_pairs(self) -> list:
@@ -195,7 +213,7 @@ class GameRecorder:
         from .arena import PairResult
 
         rows = self.db.execute(
-            "SELECT mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq FROM arena_pairs"
+            "SELECT mode, bot_a, bot_b, deals, wins_a, ties, wins_b, sum_diff, sum_sq, version_a, version_b FROM arena_pairs"
         ).fetchall()
         return [PairResult(*r) for r in rows]
 

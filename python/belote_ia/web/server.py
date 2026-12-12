@@ -110,13 +110,23 @@ class ArenaRunner:
         self.recorder = recorder
         self.running: dict | None = None
 
-    async def start(self, deals: int, with_slow: bool = False, with_versions: bool = False) -> None:
+    async def start(self, deals: int, bots: list[str]) -> None:
+        """Joue, pour chaque paire des bots choisis, les donnes qui manquent pour atteindre
+        `deals` (résultats encore valables) ; chaque duel est enregistré dès qu'il est fini."""
         if self.running is not None:
             raise ValueError("un tournoi est déjà en cours")
-        if not 10 <= deals <= 5000:
-            raise ValueError("nombre de donnes par paire entre 10 et 5 000")
-        self.running = {"done": 0, "total": 0, "deals": deals, "cancelling": False,
-                        "with_slow": with_slow, "with_versions": with_versions}
+        if not 10 <= deals <= 20000:
+            raise ValueError("objectif de donnes par paire entre 10 et 20 000")
+        bots = [b for b in dict.fromkeys(bots) if b in BOTS]
+        if len(bots) < 2:
+            raise ValueError("choisir au moins deux bots")
+        existing = arena.current_pairs(self.recorder.arena_pairs())
+        jobs = arena.missing_jobs(bots, deals, existing)
+        if not jobs:
+            raise ValueError("rien à jouer : toutes les paires choisies ont déjà assez de donnes "
+                             "(augmenter l'objectif pour plus de précision)")
+        self.running = {"done": 0, "total": len(jobs), "deals": deals, "cancelling": False,
+                        "with_slow": any(b in arena.SLOW_BOTS for b in bots), "bots": len(bots)}
         state = self.running
 
         def progress(done: int, total: int) -> None:
@@ -124,19 +134,19 @@ class ArenaRunner:
 
         def work() -> None:
             try:
-                bots = arena.default_bots(with_slow, with_versions)
-                results = arena.run_tournament(bots, deals_per_pair=deals, progress=progress,
-                                               should_stop=lambda: state["cancelling"], status=state.update)
-                self.recorder.record_arena(results, deals)
+                run_id = self.recorder.start_arena_run(deals)
+                arena.run_tournament(bots, deals_per_pair=deals, progress=progress, jobs=jobs,
+                                     should_stop=lambda: state["cancelling"], status=state.update,
+                                     on_result=lambda r: self.recorder.record_arena_pair(run_id, r))
             except Cancelled:
-                pass  # annulé : rien n'est enregistré
+                pass  # annulé : les duels déjà finis restent enregistrés
             finally:
                 self.running = None
 
         asyncio.get_running_loop().run_in_executor(None, work)
 
     def cancel(self) -> None:
-        """Arrête le tournoi (les duels en cours sont interrompus) ; rien n'est enregistré."""
+        """Arrête le tournoi : les duels en cours sont interrompus, ceux déjà finis restent enregistrés."""
         if self.running is not None:
             self.running["cancelling"] = True
 
@@ -341,8 +351,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/labo/arena")
     async def labo_arena() -> dict:
         db_path()
-        pairs = room.recorder.arena_pairs()
+        all_pairs = room.recorder.arena_pairs()
+        pairs = arena.current_pairs(all_pairs)
+        played: dict[str, int] = {}
+        for p in pairs:
+            if p.mode == arena.MODE_ELO:
+                for b in (p.bot_a, p.bot_b):
+                    played[b] = played.get(b, 0) + p.deals
+
+        def group(key: str) -> str:
+            if key in arena.SLOW_BOTS:
+                return "PIMC (lent)"
+            if key.startswith("hybride"):
+                return "Hybrides"
+            if key.startswith("v_"):
+                return "Anciennes versions"
+            if key.startswith(("reseau", "net_")):
+                return "Réseaux"
+            return "Bots à règles"
+
         return {
+            "bots": [{"key": k, "label": v[0], "group": group(k), "default": k in arena.DEFAULT_SELECTION,
+                      "cost": arena.bot_cost(k), "deals": played.get(k, 0)} for k, v in BOTS.items()],
+            "stale": len(all_pairs) - len(pairs),
             "running": arena_runner.running,
             "elo": arena.elo_ratings(pairs),
             "partner": arena.partner_ratings(pairs),
@@ -355,8 +386,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def labo_arena_start(body: dict) -> dict:
         db_path()
         try:
-            await arena_runner.start(int(body.get("deals", 200)), bool(body.get("with_slow", False)),
-                                     bool(body.get("with_versions", False)))
+            await arena_runner.start(int(body.get("deals", 200)), [str(b) for b in body.get("bots") or []])
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}
