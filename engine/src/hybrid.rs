@@ -23,13 +23,14 @@
 use std::sync::Arc;
 
 use crate::cards::{Card, CardSet};
-use crate::deal::{Action, Deal};
+use crate::deal::{Action, Deal, Phase};
 use crate::features::{canonical_action, encode};
 use crate::legal::legal_cards_in;
 use crate::nn::Mlp;
 use crate::pimc::{infer, sample_world_with, Belief, PimcInput};
 use crate::rng::Rng;
 use crate::rules::Rules;
+use crate::solver::{Position, Solver};
 use crate::trick::team_of;
 
 /// Informations publiques de la donne (en plus de celles de PimcInput) pour la reconstruire.
@@ -51,6 +52,10 @@ pub struct HybridParams {
     pub belief: Option<Belief>,
     /// Le réseau qui joue les déroulés.
     pub net: Arc<Mlp>,
+    /// Fin de donne calculée : quand le joueur qui doit jouer n'a plus que `endgame` cartes
+    /// (ou moins), la suite n'est plus jouée par le réseau mais calculée exactement par le
+    /// solveur, à cartes visibles. 0 = jamais (tout est joué par le réseau).
+    pub endgame: u32,
 }
 
 /// Action choisie par le réseau (la plus probable parmi les actions autorisées).
@@ -137,9 +142,35 @@ pub fn rebuild(
 }
 
 /// Joue la fin de la donne avec le réseau ; renvoie l'écart de points (équipe de `seat` − l'autre).
-pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8) -> f64 {
+pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8, rules: &Rules, endgame: u32) -> f64 {
+    let mut solver: Option<Solver> = None;
     while let Some(p) = deal.current_player() {
-        let a = net_action(net, &deal, p);
+        // (pas pendant le choix d'annoncer au premier pli : ce choix reste au réseau)
+        let solve = endgame > 0
+            && deal.phase() == Phase::Playing
+            && deal.hand(p).len() <= endgame
+            && matches!(deal.legal_actions().first(), Some(Action::Play(_)));
+        let a = if solve {
+            // Fin de donne : coup parfait à cartes visibles. Le solveur compte les points de
+            // l'équipe 0 ; l'équipe 0 les maximise, l'équipe 1 les minimise.
+            let trump = deal.trump().expect("atout connu pendant le jeu");
+            let s = solver.get_or_insert_with(|| Solver::new(rules, trump, 0));
+            let pos = Position {
+                hands: [deal.hand(0), deal.hand(1), deal.hand(2), deal.hand(3)],
+                trick: deal.current_trick().cards.clone(),
+                to_play: p,
+                trump,
+            };
+            let moves = s.evaluate_moves(&pos);
+            let best = if team_of(p) == 0 {
+                moves.iter().max_by_key(|m| m.1)
+            } else {
+                moves.iter().min_by_key(|m| m.1)
+            };
+            Action::Play(best.expect("au moins une carte jouable").0)
+        } else {
+            net_action(net, &deal, p)
+        };
         deal.apply(a).expect("action légale");
     }
     let pts = deal.outcome().expect("donne finie").points;
@@ -182,7 +213,7 @@ pub fn hybrid_scores(
                         for (k, &c) in cards.iter().enumerate() {
                             let mut dc = d.clone();
                             dc.apply(Action::Play(c)).expect("carte jouable");
-                            s[k] += rollout(net, dc, input.seat);
+                            s[k] += rollout(net, dc, input.seat, rules, params.endgame);
                         }
                     }
                     s
@@ -287,7 +318,7 @@ pub fn hybrid_bid_scores(
                             let mut dc = d.clone();
                             dc.apply(a).expect("enchère autorisée");
                             s[k] += if dc.current_player().is_some() {
-                                rollout(net, dc, info.seat)
+                                rollout(net, dc, info.seat, rules, params.endgame)
                             } else {
                                 // donne finie tout de suite (tout le monde a passé) : redistribution
                                 let pts = dc.outcome().expect("donne finie").points;

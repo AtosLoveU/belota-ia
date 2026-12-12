@@ -50,6 +50,7 @@ class HybridAgent(Agent):
         name: str = "Hybride",
         bidding: str = "reseau",
         bid_margin: float = 0.0,
+        endgame: int = 5,
     ) -> None:
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
@@ -57,12 +58,17 @@ class HybridAgent(Agent):
         joue toute la suite). Les annonces sont toujours décidées par le réseau.
         bid_margin : avec « recherche », points d'avance exigés pour prendre plutôt que passer
         (prudence : un réseau faible défend mal dans les donnes imaginées, ce qui rend la prise
-        trop flatteuse)."""
+        trop flatteuse).
+        endgame : fin de donne calculée. Quand il reste `endgame` cartes (ou moins) au joueur qui
+        doit jouer, la suite des donnes imaginées est calculée exactement par le solveur au lieu
+        d'être jouée par le réseau. 0 = jamais. 5 par défaut : mesuré +6 points par donne,
+        sans ralentir (le solveur est très rapide sur si peu de cartes)."""
         self.rng = random.Random(seed)
         self.net_path = str(net)
         self.policy = RustNetAgent(net)
         self.bidding = bidding
         self.bid_margin = bid_margin
+        self.endgame = endgame
         if bidding == "regles":
             from .heuristic import HeuristicAgent
 
@@ -95,7 +101,7 @@ class HybridAgent(Agent):
 
     def search_bid(self, obs: dict) -> int:
         scores = dict(hybrid_bid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
-                                        self.rules))
+                                        self.rules, self.endgame))
         if not scores:
             return self.policy.choose(obs)
         scores = {a: v - (self.bid_margin if a != PASS else 0.0) for a, v in scores.items()}
@@ -107,4 +113,4 @@ class HybridAgent(Agent):
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
         return hybrid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
-                             self.rules, self.belief)
+                             self.rules, self.belief, self.endgame)

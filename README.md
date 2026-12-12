@@ -158,7 +158,8 @@ python -m belote_ia.neural.belief --generer 20000           # données (faux hum
 Le réseau est enregistré dans `models/croyance/` et active le bot « PIMC + croyance ». Aussi
 disponible dans le Laboratoire, page « Entraînement », carte 4.
 
-Bot **« Hybride »** (le meilleur réseau + une recherche dans des mondes imaginés) : disponible
+Bot **« Hybride »** (le meilleur réseau + une recherche dans des mondes imaginés, les 5 dernières
+cartes calculées exactement par le solveur) : disponible
 automatiquement dès qu'un réseau existe. Itération experte (le bot hybride devient le
 professeur ; génération, imitation, renforcement puis duel de sélection, tour après tour) :
 

@@ -291,3 +291,16 @@ def test_iteration_experte(tmp_path, monkeypatch):
     assert len(hist) == 1 and hist[0]["decisions"] > 0
     assert (tmp_path / "models" / "iteration" / "historique.jsonl").exists()
     assert (tmp_path / "models" / "reseau.bin").exists()
+
+
+def test_fin_de_donne_calculee(tmp_path):
+    """Avec la fin calculée par le solveur, le bot hybride joue des donnes complètes et légales."""
+    from belote_ia import Deal
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.table import play_deal
+
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    for eg in (4, 8):
+        agents = [HybridAgent(tmp_path / "n.bin", k, worlds=2, threads=1, bidding="regles", endgame=eg) for k in range(4)]
+        for seed in range(3):
+            play_deal(Deal.from_seed(seed, seed % 4), agents)

@@ -172,6 +172,9 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Itération experte** : boucle d'apprentissage où un « expert » (ici le bot hybride : réseau +
   recherche) joue, puis le réseau apprend à l'imiter ; le réseau devient meilleur, donc l'expert
   construit dessus aussi, et on recommence. C'est le principe d'AlphaZero.
+- **Fin de donne calculée** : dans les donnes imaginées par le bot hybride, quand il ne reste
+  que quelques cartes (5 par défaut), la suite n'est plus jouée par le réseau mais calculée
+  exactement par le solveur, comme si toutes les cartes étaient visibles.
 - **Candidat** : nouveau réseau produit par un tour d'itération experte. Il ne remplace le réseau
   actuel que s'il le bat en duel (« sélection »).
 - **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine

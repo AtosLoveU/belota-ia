@@ -40,7 +40,7 @@ BOT_EXTRA_DESCRIPTIONS = {
     "aleatoire": "Joue au hasard (pour tester).",
     "pimc": "Imagine les mains cachées et calcule plusieurs plis à l'avance. Le plus fort, plus lent.",
     "pimc_croyance": "Le PIMC, avec le réseau de croyance pour imaginer des mains plus réalistes.",
-    "hybride": "Le meilleur réseau, qui vérifie chaque carte en faisant jouer la fin de la donne dans des mondes imaginés.",
+    "hybride": "Le meilleur réseau, qui vérifie chaque carte en faisant jouer la suite de la donne dans des mondes imaginés (les 5 dernières cartes sont calculées exactement).",
     "hybride_regles": "Comme Hybride, mais la prise et les annonces sont faites par le bot à règles (comme le PIMC).",
     "hybride_recherche": "Comme Hybride, mais chaque enchère est essayée dans des donnes imaginées avant de prendre ou passer.",
     "hybride_croyance": "Hybride, avec le réseau de croyance pour imaginer des mains plus réalistes.",

@@ -942,6 +942,36 @@ Avec ce réseau faible, la prise par la recherche (avec marge) fait jeu égal av
 mieux que le réseau seul. Plus le réseau est bon, plus la recherche devrait être juste : à
 mesurer avec le réseau de Loris.
 
+#### La fin de donne calculée (`endgame`)
+
+Mesure du 12 décembre : « Hybride (prise Règles) » contre « PIMC » donne −4,4 ± 1,9, avec
+autant de prises de chaque côté. Le retard vient donc du jeu de la carte : dans les donnes
+imaginées, la suite est jouée par le réseau, et ses erreurs faussent la note de chaque carte.
+Améliorer le réseau par l'itération experte (+10 points en jeu seul) n'a pas suffi
+(−6,8 ± 2,3 ensuite).
+
+Solution : quand il ne reste plus que 5 cartes (ou moins) au joueur qui doit jouer, le
+déroulé n'est plus joué par le réseau mais **calculé exactement** par le solveur, à cartes
+visibles. Chaque joueur choisit la carte qui donne le plus de points à son équipe si tout le
+monde joue parfaitement ensuite. En fin de donne, il reste peu d'inconnues, donc ce calcul à
+cartes visibles est presque juste, et il est très rapide sur si peu de cartes. On garde
+l'avantage de l'hybride au début (pas de fusion de stratégies) et la précision du solveur
+à la fin. Le choix d'annoncer au premier pli reste au réseau.
+
+Mesures avec le réseau de Loris (32 mondes, prise par les règles, 600 donnes, contre le même
+bot sans fin calculée) :
+
+| Fin calculée à partir de | Écart | Temps par donne |
+|---|---|---|
+| jamais (avant) | — | 0,22 s |
+| 4 cartes | +4,1 ± 3,4 | 0,12 s |
+| 5 cartes | +6,1 ± 2,9 | 0,21 s |
+| 6 cartes | non mesuré | 0,66 s |
+| 8 cartes (toute la donne) | non mesuré | 4,0 s |
+
+5 cartes est le réglage par défaut de tous les bots hybrides (et du professeur de
+l'itération experte) : c'est le meilleur, sans ralentir.
+
 ### 6.4 L'itération experte (`neural/iterate.py`, carte 5 du Laboratoire)
 
 Puisque le bot hybride est bien plus fort que le réseau seul, il peut devenir son **professeur** :
