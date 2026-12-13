@@ -478,6 +478,12 @@ jouaient des humains. Il comporte cinq pages :
     ce fichier est une génération interrompue (module `neural/resume.py`). Une pause pendant
     l'apprentissage ou les duels recommence seulement ces étapes, courtes ;
   - réseau de croyance : pas de reprise (tâche courte).
+- **Temps écoulé et courbes conservés à la reprise.** Le serveur passe l'état de la tâche
+  arrêtée à la tâche reprise (`models/jobs/reprise_etat.json`, variable d'environnement
+  `BELOTA_REPRISE_ETAT`) : le temps écoulé continue (pauses non comprises), les courbes
+  continuent au lieu de repartir de zéro, et les tours gardent leur numéro (« Tour 2/2 » et non
+  « Tour 1/1 » : option `--deja` des cartes 5 et 6). Les courbes de génération montrent les
+  donnes jouées en fonction du temps écoulé.
 - **Cartes repliables** : les six cartes, la liste des jeux de données et celle des réseaux
   sont repliées par défaut ; un clic sur le titre les ouvre (la page s'en souvient tant qu'elle
   reste ouverte).

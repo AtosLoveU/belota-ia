@@ -375,7 +375,8 @@ def test_reprise_de_l_imitation(tmp_path):
     assert not (tmp_path / "reprise" / "reseau.pt").exists()
     # Réglages de reprise calculés par le serveur
     assert resume_params("datagen", {"deals": 1000, "dataset": "x"}, {"state": "stopped", "done": 400})["params"]["deals"] == 600
-    assert resume_params("bidnet", {"rounds": 3}, {"state": "stopped", "rounds_done": 1})["params"]["rounds"] == 2
+    r = resume_params("bidnet", {"rounds": 3}, {"state": "stopped", "rounds_done": 1})["params"]
+    assert r["rounds"] == 3 and r["skip"] == 1 and r["_reprise"]
     assert resume_params("bidnet", {"rounds": 3}, {"state": "done", "rounds_done": 3}) is None
 
 
@@ -425,3 +426,22 @@ def test_reprise_au_milieu_d_un_tour(tmp_path, monkeypatch):
                       resume=True)
     assert len(hist) == 1 and len(list(bidnet.DATA_ROOT.glob("*"))) == 1  # même dossier
     assert (folder / "termine.json").exists() and len(list(folder.glob("*.npz"))) == 8
+
+
+def test_reprise_garde_temps_et_courbes(tmp_path, monkeypatch):
+    """Après une pause, la tâche reprise continue son temps écoulé et ses courbes."""
+    import json
+
+    from belote_ia.neural.jobs import Progress
+
+    old = {"elapsed": 600.0, "charts": {"Donnes jouées": {"fmt": "int", "x": "minutes",
+                                                          "series": {"donnes (tour 2)": [[5, 100], [10, 2000]]}}}}
+    (tmp_path / "old.json").write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setenv("BELOTA_REPRISE_ETAT", str(tmp_path / "old.json"))
+    p = Progress(tmp_path / "status.json", None, "bidnet")
+    assert p.minutes() >= 10
+    p.point("Donnes jouées", "donnes (tour 2)", p.minutes(), 50, cumulative=True)
+    pts = p.data["charts"]["Donnes jouées"]["series"]["donnes (tour 2)"]
+    assert len(pts) == 3 and pts[-1][1] == 2050
+    st = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
+    assert st["elapsed"] >= 600

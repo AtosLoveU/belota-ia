@@ -305,7 +305,7 @@ def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0
 
 def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | None = None, window: int = 2,
         duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, worlds: int = 8, job=None,
-        log=print, partner: str = "bot", resume: bool = False) -> list[dict]:
+        log=print, partner: str = "bot", resume: bool = False, skip: int = 0) -> list[dict]:
     """Tours d'apprentissage de la prise (voir le début du fichier)."""
     import json
     import shutil
@@ -319,10 +319,10 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
     folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
     history = []
-    for k in range(1, rounds + 1):
+    for k in range(skip + 1, rounds + 1):
         if job is not None and job.should_stop():
             break
-        base, span = (k - 1) / rounds, 1 / rounds
+        base, span = (k - 1 - skip) / (rounds - skip), 1 / (rounds - skip)
 
         def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
             return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a), tag=f"(tour {k})")
@@ -343,7 +343,7 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         todo, already = deals, 0
         # Reprise après une pause : on continue la génération interrompue, dans le même dossier.
         # (Les paquets écrits avant cette version ne disent pas leur nombre de donnes : 100.)
-        part = partial(dataset_dirs(play, partner), legacy=100) if resume and k == 1 else None
+        part = partial(dataset_dirs(play, partner), legacy=100) if resume and k == skip + 1 else None
         if part:
             out_dir, already = part
             todo = max(0, deals - already)
@@ -359,8 +359,8 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
                      should_stop=s.should_stop,
                      progress=lambda d, t, c, s=s, t0=t0, a=already, td=todo: (
                          s.update(phase=f"{c} enchères", done=a + td * d / t, total=deals),
-                         s.point("Enchères enregistrées", "enchères", round((time.time() - t0) / 60, 1), c, fmt="int",
-                                 x_label="minutes depuis le début du tour")))
+                         s.point("Donnes jouées", "donnes", s.minutes(), td * d / t, fmt="int",
+                                 x_label="minutes écoulées (pauses non comprises)", cumulative=True)))
         if s.should_stop():
             break
         mark_done(out_dir, deals)
@@ -433,6 +433,7 @@ def main() -> None:
     parser.add_argument("--duel", type=int, default=10000, help="donnes de chaque duel de sélection")
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--reprendre", action="store_true", help="continuer la génération interrompue (pause)")
+    parser.add_argument("--deja", type=int, default=0, help="tours déjà faits avant une pause (reprise)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -443,14 +444,14 @@ def main() -> None:
     try:
         hist = run(args.tours, args.donnes, args.epochs, args.workers, args.fenetre, args.duel, args.jeu,
                    args.exploration, args.mondes, job=job, log=lambda m: print(m, flush=True),
-                   partner=args.partenaire, resume=args.reprendre)
+                   partner=args.partenaire, resume=args.reprendre, skip=args.deja)
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise
     adopted = sum(r["adopte"] for r in hist)
     job.finish("stopped" if job.should_stop() else "done",
                phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) de prise adopté(s)",
-               rounds_done=len(hist))
+               rounds_done=skip + len(hist))
 
 
 if __name__ == "__main__":

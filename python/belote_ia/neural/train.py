@@ -148,10 +148,8 @@ def train(
         sched.load_state_dict(ck["sched"])
         rng.bit_generator.state = ck["rng"]
         history, run_id, first = ck["history"], ck["run"], ck["epoch"] + 1
-        if job is not None:
+        if job is not None:  # (les courbes d'avant la pause sont reprises par jobs.Progress)
             job.update(phase=f"Reprise après l'époque {ck['epoch']}", force=True)
-            for r in history:
-                job.point("Précision (validation)", "précision", r["epoch"], r["val_accuracy"], fmt="pct", x_label="époque")
     if job is not None:
         job.update(phase=f"Apprentissage sur {len(tr_idx):,} décisions ({device})".replace(",", " "), force=True)
     for ep in range(first, epochs + 1):

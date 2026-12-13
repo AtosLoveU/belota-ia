@@ -57,6 +57,9 @@ class Step:
         if self.job is not None and hasattr(self.job, "point"):
             self.job.point(chart, f"{series} {self.tag}".strip(), x, y, **kw)
 
+    def minutes(self) -> float:
+        return self.job.minutes() if self.job is not None and hasattr(self.job, "minutes") else 0.0
+
 
 def recent_datasets(window: int) -> list[Path]:
     """Les `window` derniers jeux de données de l'itération experte (ceux qui contiennent des données)."""
@@ -90,7 +93,7 @@ def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float
 
 def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
             duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, window: int = 3,
-            lr: float = 3e-4, job=None, log=print, resume: bool = False) -> list[dict]:
+            lr: float = 3e-4, job=None, log=print, resume: bool = False, skip: int = 0) -> list[dict]:
     import torch
 
     from .ppo import Config
@@ -101,11 +104,11 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
     history = []
     log_path = models_dir() / "iteration" / "historique.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    for k in range(1, rounds + 1):
+    for k in range(skip + 1, rounds + 1):
         if job is not None and job.should_stop():
             break
-        base = (k - 1) / rounds
-        span = 1 / rounds
+        base = (k - 1 - skip) / (rounds - skip)
+        span = 1 / (rounds - skip)
 
         def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
             return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a), tag=f"(tour {k})")
@@ -120,7 +123,7 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         # Reprise après une pause : on continue la génération interrompue, dans le même dossier.
         # (Les paquets écrits avant cette version ne disent pas leur nombre de donnes : 50.)
         olds = sorted(p for p in DATA_ROOT.glob("iteration-*") if p.is_dir())
-        part = partial(olds, legacy=50) if resume and k == 1 else None
+        part = partial(olds, legacy=50) if resume and k == skip + 1 else None
         if part:
             data, already = part
             todo = max(0, deals - already)
@@ -140,8 +143,10 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         shard = max(5, min(50, deals // (workers * 20) or 5))
         n = generate(todo, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),
                      teacher_belief=str(belief) if belief.exists() else None, should_stop=s.should_stop,
-                     progress=lambda d, t, samples, s=s, a=already, td=todo: s.update(
-                         phase=f"{samples} décisions", done=a + td * d / t, total=deals))
+                     progress=lambda d, t, samples, s=s, a=already, td=todo: (
+                         s.update(phase=f"{samples} décisions", done=a + td * d / t, total=deals),
+                         s.point("Donnes jouées par le bot hybride", "donnes", s.minutes(), td * d / t, fmt="int",
+                                 x_label="minutes écoulées (pauses non comprises)", cumulative=True)))
         if s.should_stop():
             break
         mark_done(data, deals)
@@ -216,6 +221,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=3e-4, help="vitesse d'apprentissage de l'imitation")
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--reprendre", action="store_true", help="continuer la génération interrompue (pause)")
+    parser.add_argument("--deja", type=int, default=0, help="tours déjà faits avant une pause (reprise)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -225,13 +231,13 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
-                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, log=lambda m: print(m, flush=True))
+                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise
     adopted = sum(r["adopte"] for r in hist)
     job.finish("stopped" if job.should_stop() else "done",
-               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)", rounds_done=len(hist))
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)", rounds_done=skip + len(hist))
 
 
 if __name__ == "__main__":

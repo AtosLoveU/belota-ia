@@ -176,7 +176,7 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         rl = estimate("selfplay", {"iterations": params["iterations"], "deals": 512, "workers": w, "eval_every": 10,
                                    "eval_deals": 200}, cuda, gpu_name)
         duel = int(params["duel"]) * 2 * 4 * t["selfplay_eval_sec_per_deal"]
-        return int(params["rounds"]) * (gen + imit + rl + duel)
+        return (int(params["rounds"]) - int(params.get("skip") or 0)) * (gen + imit + rl + duel)
     if kind == "bidnet":
         # Par tour : donnes jouées par le réseau seul (~1,3 ms à la vitesse de référence),
         # apprentissage (~3,4 enchères par donne, 2 jeux de données), 2 duels de sélection.
@@ -188,7 +188,7 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         gen = int(params["deals"]) * per_deal * speed / datagen_capacity(w, t)
         fit = estimate("train", {"samples": int(params["deals"]) * 3.4 * 2, "epochs": params["epochs"]}, cuda, gpu_name)
         duels = 2 * int(params["duel"]) * 2 * 0.0014 * speed
-        return int(params["rounds"]) * (gen + fit + duels)
+        return (int(params["rounds"]) - int(params.get("skip") or 0)) * (gen + fit + duels)
     if kind == "calibrate":
         return 45.0
     raise ValueError(kind)
@@ -201,10 +201,30 @@ class Progress:
         self.status_file = Path(status_file) if status_file else None
         self.stop_file = Path(stop_file) if stop_file else None
         self.kind = kind
-        self.t0 = time.time()
         self.data: dict = {"kind": kind, "state": "running", "phase": "Démarrage…", "done": 0, "total": 0}
+        # Reprise après une pause : le serveur passe l'état de la tâche arrêtée (variable
+        # d'environnement BELOTA_REPRISE_ETAT). On continue son temps écoulé et ses courbes.
+        before, self._base = 0.0, {}
+        prev = os.environ.get("BELOTA_REPRISE_ETAT")
+        if prev and Path(prev).exists():
+            try:
+                old = json.loads(Path(prev).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                old = {}
+            before = float(old.get("elapsed") or 0)
+            self.data["charts"] = old.get("charts") or {}
+            for chart, c in self.data["charts"].items():
+                for series, pts in c.get("series", {}).items():
+                    if pts:
+                        self._base[(chart, series)] = pts[-1][1]
+        self.data["elapsed_before"] = round(before, 1)
+        self.t0 = time.time() - before
         self._last_write = 0.0
         self.write(force=True)
+
+    def minutes(self) -> float:
+        """Temps écoulé depuis le début de la tâche (pauses non comprises), en minutes."""
+        return round((time.time() - self.t0) / 60, 2)
 
     def update(self, phase: str | None = None, done: float | None = None, total: float | None = None,
                force: bool = False, **extra) -> None:
@@ -244,10 +264,15 @@ class Progress:
                     return  # simple mise à jour : la suivante passera
                 time.sleep(0.05)
 
-    def point(self, chart: str, series: str, x: float, y: float, fmt: str = "num", x_label: str = "") -> None:
+    def point(self, chart: str, series: str, x: float, y: float, fmt: str = "num", x_label: str = "",
+              cumulative: bool = False) -> None:
         """Ajoute un point à une courbe suivie pendant la tâche (affichée en direct dans le Laboratoire).
 
-        fmt : « pct » (0 à 1, affiché en %), « pts » (points, avec signe), « int » (nombre entier) ou « num »."""
+        fmt : « pct » (0 à 1, affiché en %), « pts » (points, avec signe), « int » (nombre entier) ou « num ».
+        cumulative : y compte depuis le (re)démarrage ; après une reprise, on lui ajoute la dernière
+        valeur d'avant la pause, pour que la courbe continue."""
+        if cumulative:
+            y = y + self._base.get((chart, series), 0)
         charts = self.data.setdefault("charts", {})
         c = charts.setdefault(chart, {"fmt": fmt, "x": x_label, "series": {}})
         pts = c["series"].setdefault(series, [])

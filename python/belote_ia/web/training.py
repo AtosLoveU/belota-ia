@@ -269,6 +269,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")
+        if p.get("skip"):
+            q["skip"] = int(p["skip"])
+            args += ["--deja", q["skip"]]
     elif kind == "bidnet":
         q = {
             "rounds": _num(p, "rounds", 1, 50),
@@ -285,6 +288,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")
+        if p.get("skip"):
+            q["skip"] = int(p["skip"])
+            args += ["--deja", q["skip"]]
     elif kind == "calibrate":
         q, args = {}, []
     else:
@@ -338,13 +344,14 @@ def resume_params(kind: str, q: dict, st: dict) -> dict | None:
             return None
         p["iterations"], p["start"] = left, q["name"]  # on repart du réseau enregistré à l'arrêt
     elif kind in ("iterate", "bidnet"):
-        left = int(q["rounds"]) - int(st.get("rounds_done") or 0)
-        if left < 1:
+        done = int(st.get("rounds_done") or 0)
+        if int(q["rounds"]) - done < 1:
             return None
-        p["rounds"] = left
+        p["skip"] = done     # tours déjà faits : la numérotation continue (tour 2/3…)
         p["resume"] = True  # le tour interrompu continue sa génération là où elle en était
     else:
         return None
+    p["_reprise"] = True  # le temps écoulé et les courbes de la tâche arrêtée continuent
     return {"kind": kind, "params": p}
 
 
@@ -389,10 +396,17 @@ class TrainingRunner:
             raise ValueError("PyTorch n'est pas installé (voir le guide)")
         args, q = build_command(kind, params)
         jobs_dir().mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        # Reprise : l'état de la tâche arrêtée (temps écoulé, courbes) est passé à la nouvelle.
+        prev = jobs_dir() / "reprise_etat.json"
+        prev.unlink(missing_ok=True)
+        if params.get("_reprise") and self.status_file.exists():
+            with contextlib.suppress(OSError):
+                prev.write_text(self.status_file.read_text(encoding="utf-8"), encoding="utf-8")
+                env["BELOTA_REPRISE_ETAT"] = str(prev)
         for f in (self.stop_file, self.status_file):
             f.unlink(missing_ok=True)
         log = open(self.log_file, "w", encoding="utf-8")
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         # Groupe de processus à part : « Forcer l'arrêt » peut ainsi arrêter la tâche ET les
         # processus de calcul qu'elle a lancés.
         extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
@@ -440,7 +454,8 @@ class TrainingRunner:
             st = {"phase": "Démarrage…", "done": 0, "total": 0, "state": "running"}
         code = self.proc.poll()
         st.update({"kind": self.kind, "label": LABELS.get(self.kind, self.kind), "params": self.params,
-                   "estimate": self.estimate, "running": code is None, "since": round(time.time() - (self.started or 0), 1)})
+                   "estimate": self.estimate, "running": code is None,
+                   "since": round(time.time() - (self.started or 0) + float(st.get("elapsed_before") or 0), 1)})
         if code is not None:
             if st.get("state") == "running":
                 st["state"] = "error" if code != 0 else "done"
