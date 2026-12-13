@@ -701,7 +701,7 @@ fn pimc_scores(
 /// Recherche hybride (phase 6.3) : note de chaque carte jouable, en faisant jouer la fin de
 /// la donne par le réseau `net` (fichier .bin) dans `worlds` mondes imaginés.
 #[pyfunction]
-#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, belief = None, endgame = 0))]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, belief = None, endgame = 0, humans = 0))]
 #[allow(clippy::too_many_arguments)]
 fn hybrid_scores(
     py: Python<'_>,
@@ -713,6 +713,7 @@ fn hybrid_scores(
     rules: Option<PyRef<'_, PyRules>>,
     belief: Option<&str>,
     endgame: u32,
+    humans: u8,
 ) -> PyResult<Vec<(u32, f64)>> {
     let input = pimc_input_from_obs(obs)?;
     let belief = belief_from_obs(obs, belief, input.seat)?;
@@ -751,6 +752,7 @@ fn hybrid_scores(
         belief,
         net,
         endgame,
+        humans,
     };
     let scores =
         py.detach(|| belote_engine::hybrid::hybrid_scores(&input, &public, &rules, &params));
@@ -763,7 +765,7 @@ fn hybrid_scores(
 /// Enchères par la recherche : note de chaque enchère possible (passer, prendre…), en faisant
 /// jouer toute la suite de la donne par le réseau `net` dans `worlds` donnes imaginées.
 #[pyfunction]
-#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, endgame = 0))]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, endgame = 0, humans = 0))]
 #[allow(clippy::too_many_arguments)]
 fn hybrid_bid_scores(
     py: Python<'_>,
@@ -774,6 +776,7 @@ fn hybrid_bid_scores(
     threads: usize,
     rules: Option<PyRef<'_, PyRules>>,
     endgame: u32,
+    humans: u8,
 ) -> PyResult<Vec<(u32, f64)>> {
     let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
         obs.get_item(k)?
@@ -814,6 +817,7 @@ fn hybrid_bid_scores(
         belief: None,
         net,
         endgame,
+        humans,
     };
     let scores = py.detach(|| belote_engine::hybrid::hybrid_bid_scores(&info, &rules, &params));
     Ok(scores

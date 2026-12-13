@@ -145,3 +145,15 @@ def test_notes_du_bot_identiques_en_rust_et_en_python():
                     checked += 1
             deal.apply(agents[seat].choose(obs))
     assert checked > 2000
+
+
+def test_bot_de_table_avec_partenaire_humain(monkeypatch):
+    """Avec un partenaire humain, la variante « partenaire humain » est utilisée si elle existe."""
+    from belote_ia import agents
+
+    monkeypatch.setitem(agents.BOTS, "hybride_apprise", ("Hybride (prise apprise)", lambda s: agents.make_bot("regles", s)))
+    monkeypatch.setitem(agents.BOTS, "hybride_apprise_humain", ("variante", lambda s: agents.make_bot("bon", s)))
+    a = agents.table_bot("hybride_apprise", 1, partner_is_human=True)
+    b = agents.table_bot("hybride_apprise", 1, partner_is_human=False)
+    assert a.name == "Hybride (prise apprise)" and type(a).__name__ == type(b).__name__
+    assert agents.table_bot("regles", 1, partner_is_human=True) is not None

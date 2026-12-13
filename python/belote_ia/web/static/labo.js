@@ -380,6 +380,9 @@
     "bn-play": `Qui joue la carte pendant les donnes. « Réseau seul » : très rapide (300 000 donnes en une minute). « Bot hybride » :
       bien plus juste, environ 200 fois plus lent (environ 100 000 donnes par heure avec 8 mondes) ; il crée un réseau de prise à part
       et le bot « Hybride (prise apprise sur hybride) », à comparer par un duel.`,
+    "bn-partner": `« Un faux humain » : dans chaque donne, chaque équipe = un bot + un faux humain (surtout des joueurs moyens). Le bot
+      apprend ce que rapporte une prise quand son partenaire est un humain. Crée le bot « Hybride (prise apprise, partenaire humain) »,
+      utilisé automatiquement à une table quand le partenaire du bot est un humain.`,
     "bn-worlds": `Mondes du bot hybride quand c'est lui qui joue la carte. Moins = plus rapide.`,
     "bn-duel": `Donnes de chaque duel de sélection (prise apprise contre règles, et contre la prise actuelle).`,
     "it-rounds": `Un tour = le bot hybride (meilleur réseau + recherche) joue des donnes, un nouveau réseau apprend à l'imiter
@@ -521,6 +524,7 @@
           ${field("bn-deals", "Donnes par tour", numInput("bn-deals", 300000, 1000, 5000000, 10000), "")}
           ${field("bn-play", "Jeu de la carte", `<select id="bn-play"><option value="reseau">Réseau seul (rapide)</option><option value="hybride">Bot hybride (plus juste)</option></select>`, "")}
           ${field("bn-worlds", "Mondes (bot hybride)", numInput("bn-worlds", 8, 2, 64), "")}
+          ${field("bn-partner", "Partenaire", `<select id="bn-partner"><option value="bot">Un bot comme lui</option><option value="humain">Un faux humain (modélisation du partenaire)</option></select>`, "")}
           ${field("bn-epochs", "Époques", numInput("bn-epochs", 20, 1, 200), "")}
           ${field("bn-duel", "Donnes des duels de sélection", numInput("bn-duel", 10000, 500, 200000, 500), "")}
           ${field("bn-workers", "Cœurs utilisés", numInput("bn-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
@@ -550,7 +554,7 @@
     if (kind === "belief") return paramsBelief();
     if (kind === "bidnet") return {
       rounds: +v("bn-rounds"), deals: +v("bn-deals"), epochs: +v("bn-epochs"), duel: +v("bn-duel"), workers: +v("bn-workers"),
-      play: v("bn-play"), worlds: +v("bn-worlds"),
+      play: v("bn-play"), worlds: +v("bn-worlds"), partner: v("bn-partner"),
     };
     if (kind === "iterate") return {
       rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),
@@ -640,7 +644,8 @@
     if (!names.length) return "";
     return `<div class="job-charts">${names.map((name) => {
       const c = charts[name];
-      const fmt = c.fmt === "pct" ? (v) => `${num(100 * v, 1)} %` : c.fmt === "pts" ? (v) => (v >= 0 ? "+" : "") + num(v, 1) : (v) => num(v, 3);
+      const fmt = c.fmt === "pct" ? (v) => `${num(100 * v, 1)} %` : c.fmt === "pts" ? (v) => (v >= 0 ? "+" : "") + num(v, 1)
+        : c.fmt === "int" ? (v) => Math.round(v).toLocaleString("fr-FR") : (v) => num(v, 3);
       const series = Object.entries(c.series).map(([s, pts], i) => ({ name: s, color: CHART_COLORS[i % CHART_COLORS.length], points: pts }));
       return `<div class="chart-box"><div class="chart-title">${esc(name)}</div>${lineChart(series, { xLabel: c.x || "", yFmt: fmt, zero: c.fmt === "pts" })}</div>`;
     }).join("")}</div>`;

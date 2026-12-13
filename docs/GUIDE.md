@@ -1148,3 +1148,34 @@ jeu de la carte, l'hybride fait jeu égal avec le PIMC.
 2. **Fin de donne calculée dès 6 cartes** : bot « Hybride (prise apprise, fin 6) ». Passer de 4
    à 5 cartes avait rapporté environ 2 points ; 6 cartes coûte environ 3 fois plus de temps
    (0,66 s par donne au lieu de 0,21 s), mais reste plus rapide que le PIMC.
+
+### 6.6 Modélisation du partenaire (13 décembre)
+
+But : jouer mieux **avec un partenaire humain** (le jeu en ligne), alors que tous nos bots ont
+appris entre bots. Deux idées, mesurées dans le cloud avec le réseau de Loris (16 mondes), chaque
+équipe étant formée d'un bot et d'un faux humain :
+
+1. **Prise apprise avec des partenaires humains** (carte 6, « Partenaire : un faux humain » ;
+   `--partenaire humain`). Dans chaque donne, chaque équipe = un bot + un faux humain (surtout des
+   joueurs moyens, un peu de tous les profils) ; seules les enchères des bots sont notées.
+   Réseau à part : `models/prise/prise_humain.pt` ; bot « Hybride (prise apprise, partenaire
+   humain) », qui remplace automatiquement « Hybride (prise apprise) » à une table quand son
+   partenaire est un humain (`agents.table_bot`).
+2. **Modèle du partenaire au jeu de la carte** (`model_humans`). Dans les donnes imaginées par
+   l'hybride, la carte du partenaire (ou des trois autres joueurs) est jouée par le bot à règles,
+   comme un humain, au lieu du réseau (`HybridParams.humans`, fonction `human_action` dans
+   `hybrid.rs`). Bot « Hybride (prise apprise, modèle du partenaire) ».
+
+| Essai (partenaire « Joueur moyen » des deux côtés) | Écart contre Hybride (prise apprise) |
+|---|---|
+| Prise apprise avec partenaire humain (900 000 enchères), carte jouée par le réseau seul | +1,1 ± 1,1 (10 000 donnes) |
+| Même chose, carte jouée par l'hybride | +0,1 ± 2,1 environ (2 800 donnes) |
+| Modèle du partenaire au jeu de la carte | +1,6 ± 2,3 (2 000 donnes) |
+| Modèle des trois autres joueurs | 0,0 ± 2,3 (2 000 donnes) |
+| Modèle des trois autres, avec un partenaire « Débutant » | −4,3 ± 3,4 (1 500 donnes) |
+
+Conclusion : **pas de gain net**. Notre meilleur bot s'adapte déjà bien à un partenaire moyen,
+et imaginer les autres comme « le bot à règles » nuit quand ils jouent autrement (débutant). Les
+deux options restent disponibles pour de plus longues mesures (classement « avec un partenaire
+humain moyen » de l'arène), mais aucune n'est activée par défaut, sauf le remplacement à une
+table par la prise « partenaire humain » si ce réseau a été entraîné.

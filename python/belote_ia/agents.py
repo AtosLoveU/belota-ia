@@ -88,13 +88,15 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         # Bot hybride (phase 6.3) : le meilleur réseau (renforcement, sinon imitation) + recherche.
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
-            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5):
+            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5,
+                       model_humans=""):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
                     return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label, bidding=bidding,
-                                       bid_margin=margin, bid_net=bid_net, endgame=endgame)
+                                       bid_margin=margin, bid_net=bid_net, endgame=endgame,
+                                       model_humans=model_humans)
 
                 return make
 
@@ -122,6 +124,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_apprise_fin6"] = ("Hybride (prise apprise, fin 6)",
                                                 hybrid(best, "Hybride (prise apprise, fin 6)", bidding="apprise",
                                                        bid_net=str(prise), endgame=6))
+                # Modélisation du partenaire au jeu de la carte : dans les donnes imaginées, la carte du
+                # partenaire est jouée par le bot à règles (comme un humain) et non par le réseau.
+                bots["hybride_apprise_modele"] = ("Hybride (prise apprise, modèle du partenaire)",
+                                                  hybrid(best, "Hybride (prise apprise, modèle du partenaire)",
+                                                         bidding="apprise", bid_net=str(prise),
+                                                         model_humans="partenaire"))
                 if belief.exists():
                     bots["hybride_apprise_croyance"] = (
                         "Hybride (prise apprise) + croyance",
@@ -133,6 +141,18 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_apprise_hyb"] = ("Hybride (prise apprise sur hybride)",
                                                hybrid(best, "Hybride (prise apprise sur hybride)", bidding="apprise",
                                                       bid_net=str(prise_h)))
+            # Prise apprise avec un faux humain pour partenaire (modélisation du partenaire, --partenaire humain).
+            # Utilisée automatiquement à une table quand le partenaire du bot est un humain.
+            prise_hum = models_dir() / "prise" / "prise_humain.bin"
+            if prise_hum.exists():
+                bots["hybride_apprise_humain"] = ("Hybride (prise apprise, partenaire humain)",
+                                                  hybrid(best, "Hybride (prise apprise, partenaire humain)",
+                                                         bidding="apprise", bid_net=str(prise_hum)))
+                if belief.exists():
+                    bots["hybride_apprise_croyance_humain"] = (
+                        "Hybride (prise apprise) + croyance, partenaire humain",
+                        hybrid(best, "Hybride (prise apprise) + croyance, partenaire humain", str(belief),
+                               bidding="apprise", bid_net=str(prise_hum)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):
@@ -149,6 +169,21 @@ def refresh_bots() -> None:
     new = _catalog()
     BOTS.clear()
     BOTS.update(new)
+
+
+#: À une table, bot à utiliser à la place quand le partenaire est un humain (s'il existe).
+PARTNER_HUMAN_VARIANT = {"hybride_apprise": "hybride_apprise_humain",
+                         "hybride_apprise_croyance": "hybride_apprise_croyance_humain"}
+
+
+def table_bot(kind: str, seed: int | None, partner_is_human: bool) -> Agent:
+    """Crée le bot d'une place à une table : avec un partenaire humain, la variante qui a appris
+    à prendre avec des partenaires humains est utilisée si elle existe (modélisation du partenaire)."""
+    if partner_is_human and PARTNER_HUMAN_VARIANT.get(kind) in BOTS:
+        agent = make_bot(PARTNER_HUMAN_VARIANT[kind], seed)
+        agent.name = BOTS[kind][0]  # même nom affiché : c'est le même bot, adapté à son partenaire
+        return agent
+    return make_bot(kind, seed)
 
 
 def make_bot(kind: str, seed: int | None = None) -> Agent:

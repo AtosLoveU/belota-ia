@@ -194,6 +194,8 @@ def main() -> None:
         eta = el / done * (total - done)
         deals_done[0] = min(args.deals, done * shard)
         prog.update(done=deals_done[0], samples=samples)
+        prog.point("Décisions enregistrées", "décisions", round(el / 60, 1), samples, fmt="int",
+                   x_label="minutes")
         print(f"\r  {done}/{total} paquets · {samples} décisions · {el / 60:.1f} min (reste ~{eta / 60:.0f} min)",
               end="", flush=True)
 

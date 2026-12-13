@@ -111,7 +111,8 @@ def bot_version(bot: str) -> str:
         if "croyance" in bot:
             parts.append(stamp(md / "croyance" / "croyance.bin"))
         if "apprise" in bot:
-            parts.append(stamp(md / "prise" / ("prise_hybride.bin" if bot.endswith("_hyb") else "prise.bin")))
+            name = "prise_hybride.bin" if bot.endswith("_hyb") else "prise_humain.bin" if bot.endswith("_humain") else "prise.bin"
+            parts.append(stamp(md / "prise" / name))
         return "-".join(parts)
     if bot == "pimc_croyance":
         return "c" + stamp(md / "croyance" / "croyance.bin")

@@ -14,7 +14,15 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
-from ._moteur import DECLARE_YES, PASS, RustNet, Rules, canonical_action, hybrid_bid_scores, hybrid_scores
+from ._moteur import (
+    DECLARE_YES,
+    PASS,
+    Rules,
+    RustNet,
+    canonical_action,
+    hybrid_bid_scores,
+    hybrid_scores,
+)
 from .agents import Agent
 from .pimc import default_threads
 
@@ -52,6 +60,7 @@ class HybridAgent(Agent):
         bid_margin: float = 0.0,
         endgame: int = 5,
         bid_net: str | Path | None = None,
+        model_humans: str = "",
     ) -> None:
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
@@ -64,7 +73,10 @@ class HybridAgent(Agent):
         doit jouer, la suite des donnes imaginées est calculée exactement par le solveur au lieu
         d'être jouée par le réseau. 0 = jamais.
         bid_net : avec bidding="apprise", le réseau de prise (neural/bidnet.py) : l'enchère choisie
-        est celle dont la valeur prédite est la plus haute (annonces : bot à règles). 5 par défaut : mesuré +6 points par donne,
+        est celle dont la valeur prédite est la plus haute (annonces : bot à règles).
+        model_humans : modélisation des humains dans les donnes imaginées. « partenaire » : la carte
+        de mon partenaire y est jouée par le bot à règles (comme un humain), « autres » : celle des
+        trois autres joueurs ; « » : tout le monde est joué par le réseau. 5 par défaut : mesuré +6 points par donne,
         sans ralentir (le solveur est très rapide sur si peu de cartes)."""
         self.rng = random.Random(seed)
         self.net_path = str(net)
@@ -72,6 +84,7 @@ class HybridAgent(Agent):
         self.bidding = bidding
         self.bid_margin = bid_margin
         self.endgame = endgame
+        self.model_humans = model_humans
         self.bid_net = RustNet(str(bid_net)) if bidding == "apprise" else None
         if bidding in ("regles", "apprise"):
             from .heuristic import HeuristicAgent
@@ -107,9 +120,17 @@ class HybridAgent(Agent):
         perm = obs["suit_perm"]
         return max(tied, key=lambda c: z[canonical_action(c, perm)])
 
+    def humans_mask(self, obs: dict) -> int:
+        me = obs["seat"]
+        if self.model_humans == "partenaire":
+            return 1 << ((me + 2) % 4)
+        if self.model_humans == "autres":
+            return 0b1111 & ~(1 << me)
+        return 0
+
     def search_bid(self, obs: dict) -> int:
         scores = dict(hybrid_bid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
-                                        self.rules, self.endgame))
+                                        self.rules, self.endgame, self.humans_mask(obs)))
         if not scores:
             return self.policy.choose(obs)
         scores = {a: v - (self.bid_margin if a != PASS else 0.0) for a, v in scores.items()}
@@ -121,4 +142,4 @@ class HybridAgent(Agent):
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
         return hybrid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
-                             self.rules, self.belief, self.endgame)
+                             self.rules, self.belief, self.endgame, self.humans_mask(obs))

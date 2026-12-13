@@ -50,6 +50,8 @@ BOT_EXTRA_DESCRIPTIONS = {
     "hybride_apprise_croyance": "Hybride (prise apprise), avec le réseau de croyance pour imaginer des mondes plus probables.",
     "hybride_apprise_fin6": "Hybride (prise apprise), avec la fin de donne calculée exactement dès 6 cartes (plus juste, plus lent).",
     "hybride_apprise_hyb": "Hybride, avec un réseau de prise appris sur des donnes jouées par le bot hybride lui-même.",
+    "hybride_apprise_humain": "Hybride, avec le réseau de prise appris avec des faux humains pour partenaires. À une table, il remplace automatiquement « Hybride (prise apprise) » quand son partenaire est un humain.",
+    "hybride_apprise_modele": "Hybride (prise apprise), qui imagine son partenaire jouant comme un humain (le bot à règles) plutôt que comme lui-même. À mesurer avec un partenaire humain.",
 }
 
 #: Avancement du projet, affiché dans le Laboratoire.
@@ -98,8 +100,10 @@ ROADMAP = [
                ("6.4 Itération experte : le bot hybride devient le professeur du réseau (+10 points pour le "
                 "réseau seul)", "termine"),
                ("6.5 Réseau de prise appris sur les vrais résultats des donnes : premier bot devant le PIMC", "termine"),
-               ("Prise apprise sur des donnes jouées par l'hybride ; fin calculée dès 6 cartes", "en_cours"),
-               ("Modélisation du partenaire : adapter la prise et le jeu au niveau du partenaire humain", "a_venir")]},
+               ("Prise apprise sur des donnes jouées par l'hybride (plus de données en cours) ; fin calculée dès "
+                "6 cartes (pas de gain net)", "en_cours"),
+               ("6.6 Modélisation du partenaire (prise apprise avec des humains, modèle du partenaire au jeu "
+                "de la carte) : pas de gain net mesuré", "termine")]},
     {"phase": "7", "title": "Jeu en ligne", "status": "a_venir",
      "items": [("Plusieurs tables, comptes des joueurs", "a_venir"),
                ("Bots « faux humains » réalistes pour compléter les tables", "a_venir")]},

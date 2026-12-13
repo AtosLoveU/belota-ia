@@ -18,7 +18,7 @@ from .._moteur import (
     action_name,
     card_name,
 )
-from ..agents import BOTS, Agent, make_bot
+from ..agents import BOTS, Agent, table_bot
 from ..records import GameRecorder
 
 HUMAN = "humain"
@@ -58,7 +58,8 @@ class TableSession:
         self.rules = Rules(target_score=target_score)
         self.rng = random.Random(seed)
         self.agents: dict[int, Agent] = {
-            i: make_bot(s.bot, self.rng.getrandbits(32)) for i, s in enumerate(seats) if s.kind == BOT
+            i: table_bot(s.bot, self.rng.getrandbits(32), seats[(i + 2) % 4].kind == HUMAN)
+            for i, s in enumerate(seats) if s.kind == BOT
         }
         self.match = Match(self.rules)
         self.recorder = recorder

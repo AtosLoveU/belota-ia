@@ -273,11 +273,12 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
             "epochs": _num(p, "epochs", 1, 200),
             "duel": _num(p, "duel", 500, 200_000),
             "play": "hybride" if p.get("play") == "hybride" else "reseau",
+            "partner": "humain" if p.get("partner") == "humain" else "bot",
             "worlds": _num(p, "worlds", 2, 64) if p.get("worlds") else 8,
             "workers": _num(p, "workers", 1, cpu) if p.get("workers") else max(1, cpu - 1),
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--epochs", q["epochs"], "--duel", q["duel"],
-                "--jeu", q["play"], "--mondes", q["worlds"], "--workers", q["workers"]]
+                "--jeu", q["play"], "--mondes", q["worlds"], "--partenaire", q["partner"], "--workers", q["workers"]]
     elif kind == "calibrate":
         q, args = {}, []
     else:

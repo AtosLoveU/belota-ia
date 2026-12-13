@@ -46,10 +46,41 @@ from . import models_dir
 DATA_ROOT = Path("data") / "prise"
 
 
-def prise_path(play: str = "reseau") -> Path:
-    """Réseau de prise appris sur des donnes jouées par le réseau seul (« prise.pt ») ou par le
-    bot hybride (« prise_hybride.pt », un réseau à part : on les compare par de vrais duels)."""
-    return models_dir() / "prise" / ("prise_hybride.pt" if play == "hybride" else "prise.pt")
+#: Profils des faux humains utilisés comme partenaires (et adversaires) en mode « partenaire humain »,
+#: avec leur poids : surtout des joueurs moyens, un peu de tout le reste.
+HUMAN_PROFILES = [("moyen", 3), ("debutant", 2), ("bon", 2), ("prudent", 1), ("audacieux", 1), ("distrait", 1)]
+
+
+def variant_tag(play: str = "reseau", partner: str = "bot") -> str:
+    """Étiquette d'une variante : « » (réseau seul, partenaire bot), « hybride », « humain »…"""
+    return "-".join(t for t in ("humain" if partner == "humain" else "", "hybride" if play == "hybride" else "") if t)
+
+
+def prise_path(play: str = "reseau", partner: str = "bot") -> Path:
+    """Réseau de prise de chaque variante, chacun à part (on les compare par de vrais duels) :
+    « prise.pt » (donnes jouées par le réseau seul, entre bots), « prise_hybride.pt » (jouées par
+    le bot hybride), « prise_humain.pt » (chaque bot a un faux humain pour partenaire)…"""
+    tag = variant_tag(play, partner)
+    return models_dir() / "prise" / (f"prise_{tag.replace('-', '_')}.pt" if tag else "prise.pt")
+
+
+def dataset_dirs(play: str = "reseau", partner: str = "bot") -> list[Path]:
+    """Jeux de données de cette variante (dossiers data/prise/<étiquette->date>), du plus ancien au plus récent."""
+    tag = variant_tag(play, partner)
+    prefix = f"{tag}-" if tag else ""
+    out = []
+    for p in sorted(DATA_ROOT.glob("*")) if DATA_ROOT.exists() else []:
+        rest = p.name[len(prefix):] if p.name.startswith(prefix) else ""
+        if p.is_dir() and rest[:8].isdigit() and any(p.glob("*.npz")):
+            out.append(p)
+    return out
+
+
+def _human(rng: random.Random, seed: int) -> Agent:
+    from ..heuristic import HeuristicAgent
+
+    names, weights = zip(*HUMAN_PROFILES, strict=True)
+    return HeuristicAgent(rng.choices(names, weights)[0], seed)
 
 
 class QBidder(Agent):
@@ -101,7 +132,8 @@ class Explorer(Agent):
 
 
 def _work(job: tuple) -> tuple[str, int]:
-    seed, n, eps, net, play, worlds, path, prise = job
+    seed, n, eps, net, play, worlds, path, prise = job[:8]
+    partner = job[8] if len(job) > 8 else "bot"
     os.environ["BELOTA_PIMC_THREADS"] = "1"
     from ..heuristic import HeuristicAgent
     from ..hybrid import HybridAgent, RustNetAgent
@@ -111,7 +143,13 @@ def _work(job: tuple) -> tuple[str, int]:
     for _ in range(n):
         log: list = []
         agents = []
+        # Partenaire humain : chaque équipe = un bot (qui explore et dont on note les enchères) et un
+        # faux humain, à une place tirée au hasard (comme une table en ligne complétée par des bots).
+        human_seats = {rng.choice((0, 2)), rng.choice((1, 3))} if partner == "humain" else set()
         for _seat in range(4):
+            if _seat in human_seats:
+                agents.append(_human(rng, rng.getrandbits(32)))
+                continue
             if play == "hybride":
                 player: Agent = HybridAgent(net, rng.getrandbits(32), worlds=worlds, threads=1, bidding="regles")
             else:
@@ -134,7 +172,7 @@ def _work(job: tuple) -> tuple[str, int]:
 
 def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "reseau", worlds: int = 16,
              eps: float = 1 / 3, seed: int | None = None, progress=None, should_stop=None,
-             prise: str | None = None) -> int:
+             prise: str | None = None, partner: str = "bot") -> int:
     """prise : réseau de prise de référence (.bin) ; None = le bot à règles."""
     from .workers import single_thread_children
 
@@ -143,7 +181,7 @@ def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "r
     jobs, k, left = [], 0, n_deals
     while left > 0:
         n = min(per, left)
-        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{k:05d}.npz"), prise))
+        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{k:05d}.npz"), prise, partner))
         left -= n
         k += 1
     total = done = 0
@@ -242,16 +280,19 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
     return {"samples": n, "val_mse": best, "baseline_mse": base}
 
 
-def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0, should_stop=None) -> tuple[float, float]:
+def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0, should_stop=None,
+               partner: str = "bot") -> tuple[float, float]:
     """Écart moyen (et marge) de la prise `a` contre la prise `b` (None = règles), même jeu de la
-    carte des deux côtés (réseau de jeu), en donnes dupliquées."""
+    carte des deux côtés (réseau de jeu), en donnes dupliquées. partner="humain" : chaque bot joue
+    avec un « Joueur moyen » pour partenaire."""
     from ..agents import BOTS
     from ..evaluation import mean_and_margin, team_duel
 
     BOTS["_prise_a"] = ("a", lambda s: PriseBot(net, a, s or 0))
     BOTS["_prise_b"] = ("b", lambda s: PriseBot(net, b, s or 0))
     try:
-        st = team_duel(("_prise_a", "_prise_a"), ("_prise_b", "_prise_b"), deals, seed, should_stop=should_stop)
+        mate_a, mate_b = ("moyen", "moyen") if partner == "humain" else ("_prise_a", "_prise_b")
+        st = team_duel(("_prise_a", mate_a), ("_prise_b", mate_b), deals, seed, should_stop=should_stop)
     finally:
         BOTS.pop("_prise_a", None)
         BOTS.pop("_prise_b", None)
@@ -260,7 +301,7 @@ def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0
 
 def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | None = None, window: int = 2,
         duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, worlds: int = 8, job=None,
-        log=print) -> list[dict]:
+        log=print, partner: str = "bot") -> list[dict]:
     """Tours d'apprentissage de la prise (voir le début du fichier)."""
     import json
     import shutil
@@ -270,7 +311,7 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
 
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     net = str(ensure_bin(best_network()))
-    target = prise_path(play)
+    target = prise_path(play, partner)
     folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
     history = []
@@ -287,35 +328,42 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         # « hybride ») la prise apprise sur le réseau seul, sinon les règles.
         reference = current or (bin_path(prise_path()) if prise_path().exists() else None)
         t0 = time.time()
-        s = step("1/3 donnes jouées", 0.0, 0.3)
+        # Part de chaque étape dans la durée d'un tour (pour la barre et le temps restant) : avec le bot
+        # hybride, jouer les donnes prend presque tout le temps ; avec le réseau seul, c'est rapide.
+        g_end, t_end = (0.9, 0.98) if play == "hybride" else (0.3, 0.85)
+        s = step("1/3 donnes jouées", 0.0, g_end)
         s.update(phase=f"{deals} donnes, prise de référence : " + ("réseau de prise" if reference else "règles"),
                  done=0, total=1, force=True)
-        prefix = "hybride-" if play == "hybride" else ""
-        out_dir = DATA_ROOT / (prefix + time.strftime("%Y%m%d-%H%M%S"))
+        tag = variant_tag(play, partner)
+        out_dir = DATA_ROOT / ((tag + "-" if tag else "") + time.strftime("%Y%m%d-%H%M%S"))
         n = generate(deals, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
+                     partner=partner,
                      should_stop=s.should_stop,
-                     progress=lambda d, t, c, s=s: s.update(phase=f"{c} enchères", done=d, total=t))
+                     progress=lambda d, t, c, s=s, t0=t0: (
+                         s.update(phase=f"{c} enchères", done=d, total=t),
+                         s.point("Enchères enregistrées", "enchères", round((time.time() - t0) / 60, 1), c, fmt="int",
+                                 x_label="minutes depuis le début du tour")))
         log(f"Tour {k} : {n} enchères enregistrées ({(time.time() - t0) / 60:.0f} min)")
         if s.should_stop():
             break
-        s = step("2/3 apprentissage", 0.3, 0.85)
-        # Seulement les données jouées de la même façon (réseau seul, ou hybride).
-        dirs = sorted(p for p in DATA_ROOT.glob("*") if p.is_dir() and any(p.glob("*.npz"))
-                      and p.name.startswith("hybride-") == (play == "hybride"))[-max(1, window):]
+        s = step("2/3 apprentissage", g_end, t_end)
+        # Seulement les données de la même variante (réseau seul ou hybride, partenaire bot ou humain).
+        dirs = dataset_dirs(play, partner)[-max(1, window):]
         cand = folder / "candidat.pt"
         res = train(dirs, cand, epochs, job=s, log=log)
         if s.should_stop():
             break
-        s = step("3/3 duels de sélection", 0.85, 1.0)
+        s = step("3/3 duels de sélection", t_end, 1.0)
         s.update(phase=f"contre les règles ({duel_deals} donnes)", done=0, total=2, force=True)
         from ..evaluation import Cancelled
 
         cand_bin = str(bin_path(cand))
         try:
-            vs_rules = duel_prise(net, cand_bin, None, duel_deals, seed=k, should_stop=s.should_stop)
+            vs_rules = duel_prise(net, cand_bin, None, duel_deals, seed=k, should_stop=s.should_stop, partner=partner)
             if current:
                 s.update(phase=f"contre la prise actuelle ({duel_deals} donnes)", done=1, total=2, force=True)
-                vs_cur = duel_prise(net, cand_bin, str(current), duel_deals, seed=100 + k, should_stop=s.should_stop)
+                vs_cur = duel_prise(net, cand_bin, str(current), duel_deals, seed=100 + k, should_stop=s.should_stop,
+                                    partner=partner)
                 adopted = vs_cur[0] > vs_cur[1] / 2
             else:
                 vs_cur = None
@@ -357,6 +405,8 @@ def main() -> None:
     parser.add_argument("--jeu", choices=["hybride", "reseau"], default="reseau",
                         help="qui joue la carte pendant la génération")
     parser.add_argument("--mondes", type=int, default=8, help="mondes du bot hybride (avec --jeu hybride)")
+    parser.add_argument("--partenaire", choices=["bot", "humain"], default="bot",
+                        help="« humain » : chaque bot a un faux humain pour partenaire (modélisation du partenaire)")
     parser.add_argument("--exploration", type=float, default=1 / 3, help="part d'enchères choisies au hasard")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--fenetre", type=int, default=2, help="nombre de derniers jeux de données utilisés")
@@ -371,7 +421,8 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = run(args.tours, args.donnes, args.epochs, args.workers, args.fenetre, args.duel, args.jeu,
-                   args.exploration, args.mondes, job=job, log=lambda m: print(m, flush=True))
+                   args.exploration, args.mondes, job=job, log=lambda m: print(m, flush=True),
+                   partner=args.partenaire)
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

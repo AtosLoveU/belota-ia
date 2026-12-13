@@ -30,6 +30,7 @@ use crate::nn::Mlp;
 use crate::pimc::{infer, sample_world_with, Belief, PimcInput};
 use crate::rng::Rng;
 use crate::rules::Rules;
+use crate::heuristic::{card_scores, HeuristicInput};
 use crate::solver::{Position, Solver};
 use crate::trick::team_of;
 
@@ -56,6 +57,37 @@ pub struct HybridParams {
     /// (ou moins), la suite n'est plus jouée par le réseau mais calculée exactement par le
     /// solveur, à cartes visibles. 0 = jamais (tout est joué par le réseau).
     pub endgame: u32,
+    /// Modélisation des joueurs humains : places (masque de bits, place p = bit p) dont le jeu de la
+    /// carte est imité, dans les donnes imaginées, par le bot à règles au lieu du réseau (un
+    /// humain moyen joue « comme les règles », pas comme le réseau, ni parfaitement en fin de donne).
+    pub humans: u8,
+}
+
+/// Carte qu'aurait jouée le bot à règles (modèle d'un joueur humain), ou None s'il ne s'agit
+/// pas de jouer une carte (choix d'annoncer : laissé au réseau).
+fn human_action(deal: &Deal, p: u8) -> Option<Action> {
+    if !matches!(deal.legal_actions().first(), Some(Action::Play(_))) {
+        return None;
+    }
+    let legal: Vec<Card> = deal.legal_cards().iter().collect();
+    if legal.len() == 1 {
+        return Some(Action::Play(legal[0]));
+    }
+    let o = deal.observation(p);
+    let inp = HeuristicInput {
+        seat: p,
+        trump: o.trump?,
+        taker: o.taker,
+        hand: o.hand,
+        tricks: o.tricks.iter().map(|t| t.cards.clone()).collect(),
+        current: o.current_trick.cards.clone(),
+        revealed: o.revealed.iter().map(|(s, d)| (*s, d.cards)).collect(),
+        turned: o.turned,
+        belote: o.belote,
+    };
+    let scores = card_scores(&inp, &legal, true);
+    let best = (0..legal.len()).max_by(|&a, &b| scores[a].total_cmp(&scores[b]))?;
+    Some(Action::Play(legal[best]))
 }
 
 /// Action choisie par le réseau (la plus probable parmi les actions autorisées).
@@ -142,9 +174,15 @@ pub fn rebuild(
 }
 
 /// Joue la fin de la donne avec le réseau ; renvoie l'écart de points (équipe de `seat` − l'autre).
-pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8, rules: &Rules, endgame: u32) -> f64 {
+pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8, rules: &Rules, endgame: u32, humans: u8) -> f64 {
     let mut solver: Option<Solver> = None;
     while let Some(p) = deal.current_player() {
+        if humans & (1 << p) != 0 && deal.phase() == Phase::Playing {
+            if let Some(a) = human_action(&deal, p) {
+                deal.apply(a).expect("action légale");
+                continue;
+            }
+        }
         // (pas pendant le choix d'annoncer au premier pli : ce choix reste au réseau)
         let solve = endgame > 0
             && deal.phase() == Phase::Playing
@@ -213,7 +251,7 @@ pub fn hybrid_scores(
                         for (k, &c) in cards.iter().enumerate() {
                             let mut dc = d.clone();
                             dc.apply(Action::Play(c)).expect("carte jouable");
-                            s[k] += rollout(net, dc, input.seat, rules, params.endgame);
+                            s[k] += rollout(net, dc, input.seat, rules, params.endgame, params.humans);
                         }
                     }
                     s
@@ -318,7 +356,7 @@ pub fn hybrid_bid_scores(
                             let mut dc = d.clone();
                             dc.apply(a).expect("enchère autorisée");
                             s[k] += if dc.current_player().is_some() {
-                                rollout(net, dc, info.seat, rules, params.endgame)
+                                rollout(net, dc, info.seat, rules, params.endgame, params.humans)
                             } else {
                                 // donne finie tout de suite (tout le monde a passé) : redistribution
                                 let pts = dc.outcome().expect("donne finie").points;

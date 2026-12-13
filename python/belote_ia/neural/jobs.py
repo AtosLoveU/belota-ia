@@ -183,6 +183,8 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         w = max(1, int(params.get("workers") or 1))
         speed = t["datagen_sec_per_deal_world"] / REFERENCE_TIMINGS["datagen_sec_per_deal_world"]
         per_deal = 0.0013 if params.get("play") != "hybride" else 0.035 * int(params.get("worlds") or 8)
+        if params.get("partner") == "humain":
+            per_deal = per_deal / 2 + 0.004  # deux places sur quatre jouées par des faux humains (Python)
         gen = int(params["deals"]) * per_deal * speed / datagen_capacity(w, t)
         fit = estimate("train", {"samples": int(params["deals"]) * 3.4 * 2, "epochs": params["epochs"]}, cuda, gpu_name)
         duels = 2 * int(params["duel"]) * 2 * 0.0014 * speed
@@ -242,7 +244,7 @@ class Progress:
     def point(self, chart: str, series: str, x: float, y: float, fmt: str = "num", x_label: str = "") -> None:
         """Ajoute un point à une courbe suivie pendant la tâche (affichée en direct dans le Laboratoire).
 
-        fmt : « pct » (0 à 1, affiché en %), « pts » (points, avec signe) ou « num »."""
+        fmt : « pct » (0 à 1, affiché en %), « pts » (points, avec signe), « int » (nombre entier) ou « num »."""
         charts = self.data.setdefault("charts", {})
         c = charts.setdefault(chart, {"fmt": fmt, "x": x_label, "series": {}})
         pts = c["series"].setdefault(series, [])

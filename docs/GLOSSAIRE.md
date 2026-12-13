@@ -181,6 +181,8 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   pour apprendre aussi ce que rapportent les choix qu'on ne fait pas d'habitude.
 - **Version d'un bot (arène)** : une étiquette qui change quand le bot change (par exemple la
   date du réseau qu'il utilise). Les résultats obtenus avec une ancienne version sont ignorés.
+- **Modélisation du partenaire** : tenir compte de la façon dont joue le partenaire réel (un
+  humain, pas une copie du bot) dans ses propres décisions.
 - **Candidat** : nouveau réseau produit par un tour d'itération experte. Il ne remplace le réseau
   actuel que s'il le bat en duel (« sélection »).
 - **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine

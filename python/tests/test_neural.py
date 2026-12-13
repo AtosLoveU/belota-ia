@@ -336,6 +336,9 @@ def test_tours_du_reseau_de_prise(tmp_path, monkeypatch):
     hist = bidnet.run(rounds=2, deals=20, epochs=1, workers=1, duel_deals=10, log=lambda m: None)
     assert len(hist) == 2
     assert (tmp_path / "models" / "prise" / "historique.jsonl").exists()
+    # Partenaire humain : réseau de prise à part (prise_humain.pt), jeux de données à part.
+    hist = bidnet.run(rounds=1, deals=6, epochs=1, workers=1, duel_deals=4, partner="humain", log=lambda m: None)
+    assert hist[0]["jeux_de_donnees"] == 1 and bidnet.prise_path("reseau", "humain").name == "prise_humain.pt"
     # Données jouées par le bot hybride : réseau de prise à part, jeux de données à part.
     hist = bidnet.run(rounds=1, deals=4, epochs=1, workers=1, duel_deals=10, play="hybride", worlds=2,
                       log=lambda m: None)
@@ -374,3 +377,17 @@ def test_reprise_de_l_imitation(tmp_path):
     assert resume_params("datagen", {"deals": 1000, "dataset": "x"}, {"state": "stopped", "done": 400})["params"]["deals"] == 600
     assert resume_params("bidnet", {"rounds": 3}, {"state": "stopped", "rounds_done": 1})["params"]["rounds"] == 2
     assert resume_params("bidnet", {"rounds": 3}, {"state": "done", "rounds_done": 3}) is None
+
+
+def test_modele_des_humains_dans_les_donnes_imaginees(tmp_path):
+    """Avec le partenaire (ou les autres) joués par le bot à règles dans les déroulés, les donnes restent légales."""
+    from belote_ia import Deal
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.table import play_deal
+
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    for mh in ("partenaire", "autres"):
+        agents = [HybridAgent(tmp_path / "n.bin", k, worlds=2, threads=1, bidding="regles", model_humans=mh) for k in range(4)]
+        assert agents[1].humans_mask({"seat": 1}) == (0b1000 if mh == "partenaire" else 0b1101)
+        for seed in range(2):
+            play_deal(Deal.from_seed(seed, seed % 4), agents)
