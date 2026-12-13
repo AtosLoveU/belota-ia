@@ -445,3 +445,23 @@ def test_reprise_garde_temps_et_courbes(tmp_path, monkeypatch):
     assert len(pts) == 3 and pts[-1][1] == 2050
     st = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
     assert st["elapsed"] >= 600
+
+
+def test_lignes_de_commande_des_tours(tmp_path):
+    """Les commandes des cartes 5 et 6 vont jusqu'au bout et écrivent leur état final."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "models").mkdir()
+    save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
+    env = dict(os.environ, BELOTA_MODELS=str(tmp_path / "models"))
+    for cmd in (["belote_ia.neural.bidnet", "--tours", "1", "--donnes", "10", "--epochs", "1", "--duel", "4"],
+                ["belote_ia.neural.iterate", "--tours", "1", "--donnes", "6", "--mondes", "2", "--epochs", "1",
+                 "--iterations", "0", "--duel", "4"]):
+        st = tmp_path / "st.json"
+        r = subprocess.run([sys.executable, "-m", *cmd, "--workers", "1", "--status", str(st)], cwd=tmp_path, env=env,
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-500:]
+        assert json.loads(st.read_text(encoding="utf-8"))["state"] == "done"

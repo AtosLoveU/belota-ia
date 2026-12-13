@@ -237,7 +237,7 @@ def main() -> None:
         raise
     adopted = sum(r["adopte"] for r in hist)
     job.finish("stopped" if job.should_stop() else "done",
-               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)", rounds_done=skip + len(hist))
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)", rounds_done=args.deja + len(hist))
 
 
 if __name__ == "__main__":
