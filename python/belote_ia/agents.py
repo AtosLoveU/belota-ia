@@ -89,12 +89,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
             def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5,
-                       model_humans=""):
+                       model_humans="", worlds=32):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
-                    return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label, bidding=bidding,
+                    return HybridAgent(ensure_bin(pt), seed, worlds=worlds, belief=belief_bin, name=label, bidding=bidding,
                                        bid_margin=margin, bid_net=bid_net, endgame=endgame,
                                        model_humans=model_humans)
 
@@ -124,6 +124,14 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_apprise_fin6"] = ("Hybride (prise apprise, fin 6)",
                                                 hybrid(best, "Hybride (prise apprise, fin 6)", bidding="apprise",
                                                        bid_net=str(prise), endgame=6))
+                # Plus de mondes imaginés (plus juste, plus lent), et fin calculée dès 6 cartes.
+                for w in (64, 128):
+                    bots[f"hybride_apprise_m{w}"] = (f"Hybride (prise apprise, {w} mondes)",
+                                                     hybrid(best, f"Hybride (prise apprise, {w} mondes)", bidding="apprise",
+                                                            bid_net=str(prise), worlds=w))
+                bots["hybride_apprise_m64_fin6"] = ("Hybride (prise apprise, 64 mondes, fin 6)",
+                                                    hybrid(best, "Hybride (prise apprise, 64 mondes, fin 6)",
+                                                           bidding="apprise", bid_net=str(prise), worlds=64, endgame=6))
                 # Modélisation du partenaire au jeu de la carte : dans les donnes imaginées, la carte du
                 # partenaire est jouée par le bot à règles (comme un humain) et non par le réseau.
                 bots["hybride_apprise_modele"] = ("Hybride (prise apprise, modèle du partenaire)",

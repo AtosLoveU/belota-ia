@@ -288,6 +288,11 @@ def test_iteration_experte(tmp_path, monkeypatch):
     (tmp_path / "models").mkdir()
     save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
     hist = iterate.iterate(rounds=1, deals=4, worlds=2, epochs=1, rl_iterations=0, duel_deals=4, workers=1, log=lambda m: None)
+    # Réseau neuf d'une autre taille
+    hist = iterate.iterate(rounds=1, deals=4, worlds=2, epochs=1, rl_iterations=0, duel_deals=4, workers=1,
+                           log=lambda m: None, size=96)
+    import torch
+    assert torch.load(tmp_path / "models" / "iteration" / "candidat.pt", weights_only=False)["hidden"] == 96
     assert len(hist) == 1 and hist[0]["decisions"] > 0
     assert (tmp_path / "models" / "iteration" / "historique.jsonl").exists()
     assert (tmp_path / "models" / "reseau.bin").exists()

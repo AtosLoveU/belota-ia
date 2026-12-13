@@ -292,6 +292,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--mondes", q["worlds"], "--epochs", q["epochs"],
                 "--iterations", q["iterations"], "--duel", q["duel"], "--workers", q["workers"]]
+        if p.get("size"):
+            q["size"] = _num(p, "size", 128, 2048)
+            args += ["--taille", q["size"]]
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")

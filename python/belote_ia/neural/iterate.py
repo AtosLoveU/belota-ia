@@ -93,7 +93,11 @@ def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float
 
 def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
             duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, window: int = 3,
-            lr: float = 3e-4, job=None, log=print, resume: bool = False, skip: int = 0) -> list[dict]:
+            lr: float = 3e-4, job=None, log=print, resume: bool = False, skip: int = 0,
+            size: int = 0) -> list[dict]:
+    """size : taille du réseau candidat. 0 (ou la taille actuelle) : le candidat part du réseau
+    actuel. Une autre taille : un réseau neuf de cette taille, entraîné sur les données des
+    derniers tours (il lui faut beaucoup de données : augmenter `deals`)."""
     import torch
 
     from .ppo import Config
@@ -115,6 +119,9 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
 
         current = best_network()
         hidden = torch.load(current, map_location="cpu", weights_only=False)["hidden"]
+        fresh = bool(size) and size != hidden  # nouvelle taille : réseau neuf
+        if fresh:
+            hidden = size
         belief = models_dir() / "croyance" / "croyance.bin"
         stamp = time.strftime("%Y%m%d-%H%M%S")
         data = DATA_ROOT / f"iteration-{stamp}"
@@ -161,8 +168,8 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         # Le candidat part du réseau actuel (il garde ce qu'il sait déjà) et apprend sur les
         # données des derniers tours (fenêtre glissante : pas seulement les 20 000 dernières donnes).
         sets = recent_datasets(window)
-        res = train_imitation(sets, out=cand, epochs=epochs, hidden=hidden, lr=lr, init=current, job=s,
-                              keep_version=False)
+        res = train_imitation(sets, out=cand, epochs=epochs, hidden=hidden, lr=1e-3 if fresh else lr,
+                              init=None if fresh else current, job=s, keep_version=False)
         acc = res["history"][-1]["val_accuracy"] if res.get("history") else None
         log(f"Tour {k} : imitation sur {len(sets)} jeu(x) de données, précision {acc:.1%}" if acc is not None else f"Tour {k} : imitation")
         if s.should_stop():
@@ -222,6 +229,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--reprendre", action="store_true", help="continuer la génération interrompue (pause)")
     parser.add_argument("--deja", type=int, default=0, help="tours déjà faits avant une pause (reprise)")
+    parser.add_argument("--taille", type=int, default=0,
+                        help="taille du réseau candidat (0 : celle du réseau actuel, qu'il continue)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -231,7 +240,7 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
-                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, log=lambda m: print(m, flush=True))
+                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, size=args.taille, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise
