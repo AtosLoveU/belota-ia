@@ -445,6 +445,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(404, str(e)) from e
 
+    @app.post("/api/conseil")
+    async def conseil(body: dict) -> dict:
+        """Le conseiller : état de la donne vu par le bot, et son choix quand c'est à lui (voir advisor.py)."""
+        from ..advisor import AdvisorError, advise
+
+        try:
+            return await asyncio.to_thread(advise, body)
+        except AdvisorError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/conseil/bots")
+    async def conseil_bots() -> list:
+        return [{"key": k, "label": v[0]} for k, v in BOTS.items()]
+
     @app.get("/api/labo/duels")
     async def labo_duels() -> dict:
         db_path()

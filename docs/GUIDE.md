@@ -394,6 +394,34 @@ futurs réglages des faux humains.
 - **Arrêter la partie** : bouton en haut de l'écran (avec confirmation). La table disparaît ;
   les donnes déjà terminées restent enregistrées.
 
+## Le conseiller : un bot dans une vraie partie (onglet « Conseiller »)
+
+Pour faire jouer un bot autour d'une vraie table : on lui dit ce qu'il voit, il dit ce qu'il fait.
+
+**Déroulé** : on choisit le bot et le donneur, puis on clique ses 5 premières cartes et la carte
+retournée. Ensuite, à chaque tour, la page demande ce qu'il faut : l'enchère d'un autre joueur
+(boutons), ou, quand c'est au bot, son choix (« Le bot prend », « Le bot joue V♠ ») avec un bouton
+« C'est fait » (et, s'il a fait autre chose, les autres choix possibles). Après la prise, on
+clique les cartes reçues par le bot ; pendant le jeu, la carte posée par chaque autre joueur.
+Après le premier pli, on peut renseigner les cartes montrées en annonce par un autre joueur. Un
+bouton annule la dernière saisie. Les places suivent l'ordre du jeu : le bot, l'adversaire qui
+joue après lui, son partenaire, l'adversaire qui joue avant lui.
+
+**Comment c'est fait** (`advisor.py`, `/api/conseil`, `static/conseil.js`). La page garde tout ce
+qui a été saisi ; à chaque changement, le serveur reconstruit une donne complète compatible : les
+cartes du bot à leur place exacte dans le paquet (trouvée en distribuant un paquet « numéroté »),
+la carte retournée, les cartes jouées ou montrées par chaque autre joueur dans sa main, et le
+reste au hasard en respectant les couleurs qu'un joueur n'a plus (il n'a pas fourni). Il rejoue
+toutes les actions ; si l'une devient impossible avec ce tirage, il en essaie un autre (jusqu'à
+400). Le bot ne voit de cette donne que sa propre observation, exactement comme en vrai : les
+cartes inventées pour les autres ne lui sont jamais montrées. Un test le vérifie : sur 30 donnes,
+le bot voit la même main et les mêmes choix possibles que dans la vraie donne.
+
+Limites : les autres joueurs « n'annoncent pas » tant qu'on n'a pas renseigné les cartes qu'ils
+ont montrées (cela ne change que l'information « tel joueur a annoncé »). Une saisie impossible
+(par exemple une carte qu'un joueur ne pouvait pas jouer) est signalée : il suffit d'annuler la
+dernière saisie.
+
 ## Phase 2b : l'onglet Laboratoire
 
 Code : `python/belote_ia/stats.py` (calculs), les adresses `/api/labo/...` de `web/server.py`, et

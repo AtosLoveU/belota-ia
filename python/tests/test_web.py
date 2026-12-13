@@ -139,6 +139,9 @@ def test_laboratoire(tmp_path):
         assert len([x for x in review["steps"] if x["action"] < 32]) == 32
         assert client.get("/api/labo/deal/999999").status_code == 404
         assert client.get("/api/labo/roadmap").status_code == 200
+        r = client.post("/api/conseil", json={"bot": "regles", "dealer": 3, "hand5": [0, 9, 18, 27, 31], "turned": 5})
+        assert r.status_code == 200 and r.json()["to_play"] == 0 and r.json()["advice"] is not None
+        assert client.post("/api/conseil", json={"hand5": [0, 1], "turned": 5}).status_code == 400
         assert all(r["items"] for r in client.get("/api/labo/roadmap").json())
         o = client.get("/api/labo/overview").json()
         assert "elo" in o and "timeline" in o and o["games"]["matches"] >= 1

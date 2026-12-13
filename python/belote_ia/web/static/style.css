@@ -477,3 +477,24 @@ details.match[open] > :not(summary) { margin-top: 8px; }
 .rm-icon { width: 14px; flex: none; }
 .rm-card li.termine .rm-icon { color: var(--ok, #5fb37a); }
 .rm-card li.en_cours .rm-icon { color: #d9b341; }
+
+/* Conseiller */
+.conseil { max-width: 1200px; margin: 0 auto; padding: 16px 20px 40px; }
+.cs-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.cs-top h2 { margin: 0 12px 0 0; }
+.cs-main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 18px; margin-top: 10px; }
+.cs-step, .cs-side > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.cs-side { display: flex; flex-direction: column; gap: 10px; }
+.cs-step h3 { margin: 0 0 8px; }
+.cs-picker { display: flex; flex-direction: column; gap: 6px; }
+.cs-suit { display: flex; gap: 4px; flex-wrap: wrap; }
+.cs-picker .card { cursor: pointer; }
+.cs-picker .card.cs-off { opacity: .25; cursor: default; }
+.cs-picker .card.cs-selected { outline: 3px solid #4c9fe0; outline-offset: 1px; transform: translateY(-4px); }
+.cs-hand { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 6px; }
+.cs-advice { font-size: 20px; display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; }
+.cs-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.cs-error { color: #f9bebe; }
+.cs-trick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cs-played { display: flex; flex-direction: column; align-items: center; font-size: 12px; gap: 2px; }
+.cs-history ol { margin: 6px 0 0; padding-left: 22px; font-size: 13px; max-height: 260px; overflow: auto; columns: 2; }

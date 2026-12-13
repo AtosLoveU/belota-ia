@@ -185,14 +185,14 @@ function roundScore(deal) {
 // ------------------------------------------------------------------ écrans
 
 function show(id) {
-  for (const s of ["setup", "lobby", "game", "labo"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["setup", "lobby", "game", "labo", "conseil"]) $(s).classList.toggle("hidden", s !== id);
 }
 
 function render() {
   // En haut à droite : les boutons de la partie n'ont pas de sens dans le Laboratoire.
-  for (const id of ["btn-help", "btn-new"]) $(id).classList.toggle("hidden", currentView === "labo");
-  if (currentView === "labo") {
-    show("labo");
+  for (const id of ["btn-help", "btn-new"]) $(id).classList.toggle("hidden", currentView !== "jouer");
+  if (currentView === "labo" || currentView === "conseil") {
+    show(currentView);
     $("overlay").classList.add("hidden");
     for (const id of ["btn-sheet", "btn-stop", "scoreboard"]) $(id).classList.add("hidden");
     return;
@@ -637,6 +637,7 @@ for (const tab of document.querySelectorAll(".tab")) {
     currentView = tab.dataset.view;
     for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t === tab);
     if (currentView === "labo" && window.labo) window.labo.open();
+    if (currentView === "conseil" && window.conseil) window.conseil.open();
     render();
   };
 }
