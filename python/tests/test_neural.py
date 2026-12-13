@@ -336,3 +336,7 @@ def test_tours_du_reseau_de_prise(tmp_path, monkeypatch):
     hist = bidnet.run(rounds=2, deals=20, epochs=1, workers=1, duel_deals=10, log=lambda m: None)
     assert len(hist) == 2
     assert (tmp_path / "models" / "prise" / "historique.jsonl").exists()
+    # Données jouées par le bot hybride : réseau de prise à part, jeux de données à part.
+    hist = bidnet.run(rounds=1, deals=4, epochs=1, workers=1, duel_deals=10, play="hybride", worlds=2,
+                      log=lambda m: None)
+    assert hist[0]["jeux_de_donnees"] == 1

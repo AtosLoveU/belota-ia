@@ -88,13 +88,13 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         # Bot hybride (phase 6.3) : le meilleur réseau (renforcement, sinon imitation) + recherche.
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
-            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None):
+            def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
                     return HybridAgent(ensure_bin(pt), seed, belief=belief_bin, name=label, bidding=bidding,
-                                       bid_margin=margin, bid_net=bid_net)
+                                       bid_margin=margin, bid_net=bid_net, endgame=endgame)
 
                 return make
 
@@ -118,11 +118,21 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
             if prise.exists():
                 bots["hybride_apprise"] = ("Hybride (prise apprise)",
                                            hybrid(best, "Hybride (prise apprise)", bidding="apprise", bid_net=str(prise)))
+                # Même bot, fin de donne calculée dès 6 cartes (plus juste, environ 3 fois plus lent).
+                bots["hybride_apprise_fin6"] = ("Hybride (prise apprise, fin 6)",
+                                                hybrid(best, "Hybride (prise apprise, fin 6)", bidding="apprise",
+                                                       bid_net=str(prise), endgame=6))
                 if belief.exists():
                     bots["hybride_apprise_croyance"] = (
                         "Hybride (prise apprise) + croyance",
                         hybrid(best, "Hybride (prise apprise) + croyance", str(belief), bidding="apprise",
                                bid_net=str(prise)))
+            # Prise apprise sur des donnes jouées par le bot hybride (neural/bidnet.py --jeu hybride).
+            prise_h = models_dir() / "prise" / "prise_hybride.bin"
+            if prise_h.exists():
+                bots["hybride_apprise_hyb"] = ("Hybride (prise apprise sur hybride)",
+                                               hybrid(best, "Hybride (prise apprise sur hybride)", bidding="apprise",
+                                                      bid_net=str(prise_h)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

@@ -355,6 +355,10 @@
       par le résultat réel de la donne, puis un réseau apprend combien rapporte chaque enchère. À partir du 2e tour, les
       donnes suivent la prise apprise au lieu des règles. Le nouveau réseau n'est adopté que s'il bat nettement l'ancien.`,
     "bn-deals": `Donnes jouées à chaque tour (environ 3,4 enchères notées par donne). Une donne prend environ 1 ms.`,
+    "bn-play": `Qui joue la carte pendant les donnes. « Réseau seul » : très rapide (300 000 donnes en une minute). « Bot hybride » :
+      bien plus juste, environ 200 fois plus lent (environ 100 000 donnes par heure avec 8 mondes) ; il crée un réseau de prise à part
+      et le bot « Hybride (prise apprise sur hybride) », à comparer par un duel.`,
+    "bn-worlds": `Mondes du bot hybride quand c'est lui qui joue la carte. Moins = plus rapide.`,
     "bn-duel": `Donnes de chaque duel de sélection (prise apprise contre règles, et contre la prise actuelle).`,
     "it-rounds": `Un tour = le bot hybride (meilleur réseau + recherche) joue des donnes, un nouveau réseau apprend à l'imiter
       puis progresse par renforcement, et il remplace l'ancien seulement s'il le bat en duel. Le tour suivant part du
@@ -493,6 +497,8 @@
           <p class="explain">Apprend à prendre à partir des vrais résultats des donnes. Crée les bots « Hybride (prise apprise) ».</p>
           ${field("bn-rounds", "Tours", numInput("bn-rounds", 3, 1, 50), "")}
           ${field("bn-deals", "Donnes par tour", numInput("bn-deals", 300000, 1000, 5000000, 10000), "")}
+          ${field("bn-play", "Jeu de la carte", `<select id="bn-play"><option value="reseau">Réseau seul (rapide)</option><option value="hybride">Bot hybride (plus juste)</option></select>`, "")}
+          ${field("bn-worlds", "Mondes (bot hybride)", numInput("bn-worlds", 8, 2, 64), "")}
           ${field("bn-epochs", "Époques", numInput("bn-epochs", 20, 1, 200), "")}
           ${field("bn-duel", "Donnes des duels de sélection", numInput("bn-duel", 10000, 500, 200000, 500), "")}
           ${field("bn-workers", "Cœurs utilisés", numInput("bn-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
@@ -521,6 +527,7 @@
     if (kind === "belief") return paramsBelief();
     if (kind === "bidnet") return {
       rounds: +v("bn-rounds"), deals: +v("bn-deals"), epochs: +v("bn-epochs"), duel: +v("bn-duel"), workers: +v("bn-workers"),
+      play: v("bn-play"), worlds: +v("bn-worlds"),
     };
     if (kind === "iterate") return {
       rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),

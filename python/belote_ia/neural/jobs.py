@@ -182,7 +182,8 @@ def estimate(kind: str, params: dict, cuda: bool, gpu_name: str | None = None) -
         # apprentissage (~3,4 enchères par donne, 2 jeux de données), 2 duels de sélection.
         w = max(1, int(params.get("workers") or 1))
         speed = t["datagen_sec_per_deal_world"] / REFERENCE_TIMINGS["datagen_sec_per_deal_world"]
-        gen = int(params["deals"]) * 0.0013 * speed / datagen_capacity(w, t)
+        per_deal = 0.0013 if params.get("play") != "hybride" else 0.035 * int(params.get("worlds") or 8)
+        gen = int(params["deals"]) * per_deal * speed / datagen_capacity(w, t)
         fit = estimate("train", {"samples": int(params["deals"]) * 3.4 * 2, "epochs": params["epochs"]}, cuda, gpu_name)
         duels = 2 * int(params["duel"]) * 2 * 0.0014 * speed
         return int(params["rounds"]) * (gen + fit + duels)

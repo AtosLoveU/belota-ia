@@ -1085,3 +1085,21 @@ Le réseau est enregistré dans `models/prise/prise.pt` (et `.bin`), les donnée
 `data/prise/`. Les bots « Hybride (prise apprise) » et « Hybride (prise apprise) + croyance »
 apparaissent dès que le fichier existe (redémarrer le serveur). L'apprentissage utilise la
 carte graphique si elle est disponible.
+
+#### Deux pistes pour aller plus loin (13 décembre)
+
+Classement du 13 décembre : Hybride (prise apprise) 1702, Hybride (prise Règles) 1657,
+Réseau 1623, Règles 1500 ; contre le PIMC, +6,5 ± 3,4. Tout le gain vient de la prise : au
+jeu de la carte, l'hybride fait jeu égal avec le PIMC.
+
+1. **Prise apprise sur des donnes jouées par l'hybride** (`--jeu hybride`, ou « Jeu de la
+   carte : bot hybride » dans la carte 6). Jusqu'ici, la carte des donnes d'apprentissage était
+   jouée par le réseau seul, nettement plus faible que l'hybride : le réseau de prise estime
+   donc mal ce que rapporte un contrat joué par l'hybride. Avec 8 mondes, une donne prend
+   environ 0,3 s par cœur (environ 100 000 donnes par heure chez Loris). Le résultat est un
+   réseau **à part** (`models/prise/prise_hybride.pt`, données `data/prise/hybride-…`), qui
+   part de la prise apprise actuelle comme référence, et un bot à part, « Hybride (prise apprise
+   sur hybride) », à comparer par un vrai duel.
+2. **Fin de donne calculée dès 6 cartes** : bot « Hybride (prise apprise, fin 6) ». Passer de 4
+   à 5 cartes avait rapporté environ 2 points ; 6 cartes coûte environ 3 fois plus de temps
+   (0,66 s par donne au lieu de 0,21 s), mais reste plus rapide que le PIMC.

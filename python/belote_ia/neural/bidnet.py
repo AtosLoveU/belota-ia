@@ -46,8 +46,10 @@ from . import models_dir
 DATA_ROOT = Path("data") / "prise"
 
 
-def prise_path() -> Path:
-    return models_dir() / "prise" / "prise.pt"
+def prise_path(play: str = "reseau") -> Path:
+    """Réseau de prise appris sur des donnes jouées par le réseau seul (« prise.pt ») ou par le
+    bot hybride (« prise_hybride.pt », un réseau à part : on les compare par de vrais duels)."""
+    return models_dir() / "prise" / ("prise_hybride.pt" if play == "hybride" else "prise.pt")
 
 
 class QBidder(Agent):
@@ -254,7 +256,8 @@ def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0
 
 
 def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | None = None, window: int = 2,
-        duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, job=None, log=print) -> list[dict]:
+        duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, worlds: int = 8, job=None,
+        log=print) -> list[dict]:
     """Tours d'apprentissage de la prise (voir le début du fichier)."""
     import json
     import shutil
@@ -264,7 +267,8 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
 
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     net = str(ensure_bin(best_network()))
-    folder = prise_path().parent
+    target = prise_path(play)
+    folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
     history = []
     for k in range(1, rounds + 1):
@@ -275,20 +279,26 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
             return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a))
 
-        current = bin_path(prise_path()) if prise_path().exists() else None
+        current = bin_path(target) if target.exists() else None
+        # Prise de référence pour jouer les donnes : ce réseau s'il existe, sinon (pour le réseau
+        # « hybride ») la prise apprise sur le réseau seul, sinon les règles.
+        reference = current or (bin_path(prise_path()) if prise_path().exists() else None)
         t0 = time.time()
         s = step("1/3 donnes jouées", 0.0, 0.3)
-        s.update(phase=f"{deals} donnes, prise de référence : " + ("réseau de prise" if current else "règles"),
+        s.update(phase=f"{deals} donnes, prise de référence : " + ("réseau de prise" if reference else "règles"),
                  done=0, total=1, force=True)
-        out_dir = DATA_ROOT / time.strftime("%Y%m%d-%H%M%S")
-        n = generate(deals, net, out_dir, workers, play, eps=eps, prise=str(current) if current else None,
+        prefix = "hybride-" if play == "hybride" else ""
+        out_dir = DATA_ROOT / (prefix + time.strftime("%Y%m%d-%H%M%S"))
+        n = generate(deals, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
                      should_stop=s.should_stop,
                      progress=lambda d, t, c, s=s: s.update(phase=f"{c} enchères", done=d, total=t))
         log(f"Tour {k} : {n} enchères enregistrées ({(time.time() - t0) / 60:.0f} min)")
         if s.should_stop():
             break
         s = step("2/3 apprentissage", 0.3, 0.85)
-        dirs = sorted(p for p in DATA_ROOT.glob("*") if p.is_dir() and any(p.glob("*.npz")))[-max(1, window):]
+        # Seulement les données jouées de la même façon (réseau seul, ou hybride).
+        dirs = sorted(p for p in DATA_ROOT.glob("*") if p.is_dir() and any(p.glob("*.npz"))
+                      and p.name.startswith("hybride-") == (play == "hybride"))[-max(1, window):]
         cand = folder / "candidat.pt"
         res = train(dirs, cand, epochs, job=s, log=log)
         if s.should_stop():
@@ -314,9 +324,9 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
                 vdir = folder / "versions"
                 vdir.mkdir(exist_ok=True)
                 stamp = time.strftime("%Y%m%d-%H%M%S")
-                shutil.copy2(prise_path(), vdir / f"prise_{stamp}.pt")
-            shutil.copy2(cand, prise_path())
-            shutil.copy2(bin_path(cand), bin_path(prise_path()))
+                shutil.copy2(target, vdir / f"{target.stem}_{stamp}.pt")
+            shutil.copy2(cand, target)
+            shutil.copy2(bin_path(cand), bin_path(target))
         row = {"tour": k, "date": time.strftime("%Y-%m-%d %H:%M:%S"), "donnees": out_dir.name, "encheres": n,
                "jeux_de_donnees": len(dirs), "erreur": res["val_mse"], "reference": res["baseline_mse"],
                "contre_regles": vs_rules, "contre_actuelle": vs_cur, "adopte": adopted,
@@ -338,6 +348,7 @@ def main() -> None:
     parser.add_argument("--donnes", type=int, default=300000, help="donnes jouées à chaque tour")
     parser.add_argument("--jeu", choices=["hybride", "reseau"], default="reseau",
                         help="qui joue la carte pendant la génération")
+    parser.add_argument("--mondes", type=int, default=8, help="mondes du bot hybride (avec --jeu hybride)")
     parser.add_argument("--exploration", type=float, default=1 / 3, help="part d'enchères choisies au hasard")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--fenetre", type=int, default=2, help="nombre de derniers jeux de données utilisés")
@@ -352,7 +363,7 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = run(args.tours, args.donnes, args.epochs, args.workers, args.fenetre, args.duel, args.jeu,
-                   args.exploration, job=job, log=lambda m: print(m, flush=True))
+                   args.exploration, args.mondes, job=job, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise
