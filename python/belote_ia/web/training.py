@@ -266,6 +266,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--mondes", q["worlds"], "--epochs", q["epochs"],
                 "--iterations", q["iterations"], "--duel", q["duel"], "--workers", q["workers"]]
+        if p.get("resume"):
+            q["resume"] = True
+            args.append("--reprendre")
     elif kind == "bidnet":
         q = {
             "rounds": _num(p, "rounds", 1, 50),
@@ -279,6 +282,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--epochs", q["epochs"], "--duel", q["duel"],
                 "--jeu", q["play"], "--mondes", q["worlds"], "--partenaire", q["partner"], "--workers", q["workers"]]
+        if p.get("resume"):
+            q["resume"] = True
+            args.append("--reprendre")
     elif kind == "calibrate":
         q, args = {}, []
     else:
@@ -335,7 +341,8 @@ def resume_params(kind: str, q: dict, st: dict) -> dict | None:
         left = int(q["rounds"]) - int(st.get("rounds_done") or 0)
         if left < 1:
             return None
-        p["rounds"] = left  # le tour en cours au moment de l'arrêt est recommencé
+        p["rounds"] = left
+        p["resume"] = True  # le tour interrompu continue sa génération là où elle en était
     else:
         return None
     return {"kind": kind, "params": p}

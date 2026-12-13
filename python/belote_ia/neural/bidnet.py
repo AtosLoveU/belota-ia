@@ -42,6 +42,7 @@ import numpy as np
 from .._moteur import Deal, canonical_action
 from ..agents import Agent
 from . import models_dir
+from .resume import mark_done, partial, samples_in
 
 DATA_ROOT = Path("data") / "prise"
 
@@ -166,7 +167,7 @@ def _work(job: tuple) -> tuple[str, int]:
             Y.append((pts[team] - pts[1 - team]) / 100.0)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, X=np.stack(X) if X else np.zeros((0, 0), np.float16),
-                        action=np.asarray(A, dtype=np.int16), value=np.asarray(Y, dtype=np.float32))
+                        action=np.asarray(A, dtype=np.int16), value=np.asarray(Y, dtype=np.float32), deals=np.int32(n))
     return path, len(A)
 
 
@@ -178,10 +179,13 @@ def generate(n_deals: int, net: str, out_dir: Path, workers: int, play: str = "r
 
     rng = random.Random(seed)
     per = max(5, min(100, n_deals // (workers * 20) or 5))
-    jobs, k, left = [], 0, n_deals
+    stamp = time.strftime("%H%M%S")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Noms uniques : une reprise ajoute des paquets au même dossier, à la suite des anciens.
+    jobs, k, left = [], len(list(out_dir.glob("*.npz"))), n_deals
     while left > 0:
         n = min(per, left)
-        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{k:05d}.npz"), prise, partner))
+        jobs.append((rng.getrandbits(32), n, eps, net, play, worlds, str(out_dir / f"{stamp}-{k:05d}.npz"), prise, partner))
         left -= n
         k += 1
     total = done = 0
@@ -301,7 +305,7 @@ def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0
 
 def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | None = None, window: int = 2,
         duel_deals: int = 10000, play: str = "reseau", eps: float = 1 / 3, worlds: int = 8, job=None,
-        log=print, partner: str = "bot") -> list[dict]:
+        log=print, partner: str = "bot", resume: bool = False) -> list[dict]:
     """Tours d'apprentissage de la prise (voir le début du fichier)."""
     import json
     import shutil
@@ -336,16 +340,26 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
                  done=0, total=1, force=True)
         tag = variant_tag(play, partner)
         out_dir = DATA_ROOT / ((tag + "-" if tag else "") + time.strftime("%Y%m%d-%H%M%S"))
-        n = generate(deals, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
+        todo, already = deals, 0
+        # Reprise après une pause : on continue la génération interrompue, dans le même dossier.
+        # (Les paquets écrits avant cette version ne disent pas leur nombre de donnes : 100.)
+        part = partial(dataset_dirs(play, partner), legacy=100) if resume and k == 1 else None
+        if part:
+            out_dir, already = part
+            todo = max(0, deals - already)
+            log(f"Tour {k} : reprise de {out_dir.name} ({already} donnes déjà jouées, encore {todo})")
+        n = generate(todo, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
                      partner=partner,
                      should_stop=s.should_stop,
-                     progress=lambda d, t, c, s=s, t0=t0: (
-                         s.update(phase=f"{c} enchères", done=d, total=t),
+                     progress=lambda d, t, c, s=s, t0=t0, a=already, td=todo: (
+                         s.update(phase=f"{c} enchères", done=a + td * d / t, total=deals),
                          s.point("Enchères enregistrées", "enchères", round((time.time() - t0) / 60, 1), c, fmt="int",
                                  x_label="minutes depuis le début du tour")))
-        log(f"Tour {k} : {n} enchères enregistrées ({(time.time() - t0) / 60:.0f} min)")
         if s.should_stop():
             break
+        mark_done(out_dir, deals)
+        n = samples_in(out_dir)
+        log(f"Tour {k} : {n} enchères enregistrées ({(time.time() - t0) / 60:.0f} min)")
         s = step("2/3 apprentissage", g_end, t_end)
         # Seulement les données de la même variante (réseau seul ou hybride, partenaire bot ou humain).
         dirs = dataset_dirs(play, partner)[-max(1, window):]
@@ -412,6 +426,7 @@ def main() -> None:
     parser.add_argument("--fenetre", type=int, default=2, help="nombre de derniers jeux de données utilisés")
     parser.add_argument("--duel", type=int, default=10000, help="donnes de chaque duel de sélection")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--reprendre", action="store_true", help="continuer la génération interrompue (pause)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -422,7 +437,7 @@ def main() -> None:
     try:
         hist = run(args.tours, args.donnes, args.epochs, args.workers, args.fenetre, args.duel, args.jeu,
                    args.exploration, args.mondes, job=job, log=lambda m: print(m, flush=True),
-                   partner=args.partenaire)
+                   partner=args.partenaire, resume=args.reprendre)
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

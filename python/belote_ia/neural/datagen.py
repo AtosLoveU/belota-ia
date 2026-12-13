@@ -105,6 +105,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
         value=np.asarray(V, dtype=np.float32),
         phase=np.asarray(P, dtype=np.int8),
         owner=np.stack(O) if O else np.zeros((0, 32), np.int8),
+        deals=np.int32(n),
     )
     return path, len(A)
 
@@ -125,7 +126,7 @@ def generate(n_deals: int, out_dir: str | Path = DEFAULT_OUT, workers: int | Non
         # Des paquets assez petits pour une barre de progression fluide (au moins ~4 par cœur).
         deals_per_shard = max(10, min(200, n_deals // (workers * 4) or 10))
     jobs = []
-    k = 0
+    k = len(list(out_dir.glob("*.npz")))  # à la suite des paquets déjà là (reprise)
     remaining = n_deals
     while remaining > 0:
         n = min(deals_per_shard, remaining)

@@ -632,7 +632,7 @@
     if (r.kind === "datagen") return `encore ${p.deals.toLocaleString("fr-FR")} donnes, ajoutées au jeu « ${p.dataset} »`;
     if (r.kind === "train") return "l'apprentissage repart de la dernière époque terminée";
     if (r.kind === "selfplay") return `encore ${p.iterations} itération(s), à partir du réseau enregistré à l'arrêt`;
-    return `encore ${p.rounds} tour(s) (le tour interrompu est recommencé)`;
+    return `encore ${p.rounds} tour(s) (le tour interrompu reprend sa génération là où elle en était)`;
   }
 
   const CHART_COLORS = ["#4c9fe0", "#e07a4f", "#5fb37a", "#c38be0", "#e0c14c", "#7fd1d1"];

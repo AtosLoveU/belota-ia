@@ -443,8 +443,12 @@ jouaient des humains. Il comporte cinq pages :
     terminée, exactement comme si rien ne s'était passé. Le fichier est effacé à la fin ;
   - renforcement (carte 3) : les itérations qui manquent, à partir du réseau enregistré à
     l'arrêt (l'« élan » de l'optimiseur repart de zéro, sans conséquence notable) ;
-  - itération experte et réseau de prise (cartes 5 et 6) : les tours qui manquent (le tour
-    interrompu est recommencé) ;
+  - itération experte et réseau de prise (cartes 5 et 6) : les tours qui manquent ; si la pause
+    a eu lieu pendant la génération des données (l'étape la plus longue), la reprise **continue
+    dans le même dossier** et ne joue que les donnes qui manquent. Chaque paquet dit combien de
+    donnes il contient, et un dossier terminé reçoit un fichier `termine.json` : un dossier sans
+    ce fichier est une génération interrompue (module `neural/resume.py`). Une pause pendant
+    l'apprentissage ou les duels recommence seulement ces étapes, courtes ;
   - réseau de croyance : pas de reprise (tâche courte).
 - **Cartes repliables** : les six cartes, la liste des jeux de données et celle des réseaux
   sont repliées par défaut ; un clic sur le titre les ouvre (la page s'en souvient tant qu'elle

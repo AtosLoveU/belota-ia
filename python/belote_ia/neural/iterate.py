@@ -29,6 +29,7 @@ from pathlib import Path
 from . import models_dir, save_version
 from .datagen import DATA_ROOT, generate
 from .export import ensure_bin
+from .resume import mark_done, partial, samples_in
 
 
 class Step:
@@ -89,7 +90,7 @@ def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float
 
 def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
             duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, window: int = 3,
-            lr: float = 3e-4, job=None, log=print) -> list[dict]:
+            lr: float = 3e-4, job=None, log=print, resume: bool = False) -> list[dict]:
     import torch
 
     from .ppo import Config
@@ -115,18 +116,30 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         stamp = time.strftime("%Y%m%d-%H%M%S")
         data = DATA_ROOT / f"iteration-{stamp}"
         t0 = time.time()
+        todo, already = deals, 0
+        # Reprise après une pause : on continue la génération interrompue, dans le même dossier.
+        # (Les paquets écrits avant cette version ne disent pas leur nombre de donnes : 50.)
+        olds = sorted(p for p in DATA_ROOT.glob("iteration-*") if p.is_dir())
+        part = partial(olds, legacy=50) if resume and k == 1 else None
+        if part:
+            data, already = part
+            todo = max(0, deals - already)
+            log(f"Tour {k} : reprise de {data.name} ({already} donnes déjà jouées, encore {todo})")
 
         # 1. Le bot hybride joue (l'étape la plus longue).
         s = step("1/4 génération par le bot hybride", 0.0, 0.7)
         s.update(phase=f"{deals} donnes sur {workers} cœurs", done=0, total=1, force=True)
         # Petits paquets : une donne du bot hybride est lente, la barre avance ainsi régulièrement.
         shard = max(5, min(50, deals // (workers * 20) or 5))
-        n = generate(deals, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),
+        n = generate(todo, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),
                      teacher_belief=str(belief) if belief.exists() else None, should_stop=s.should_stop,
-                     progress=lambda d, t, samples, s=s: s.update(phase=f"{samples} décisions", done=d, total=t))
-        log(f"Tour {k} : {n} décisions du bot hybride ({(time.time() - t0) / 60:.0f} min)")
+                     progress=lambda d, t, samples, s=s, a=already, td=todo: s.update(
+                         phase=f"{samples} décisions", done=a + td * d / t, total=deals))
         if s.should_stop():
             break
+        mark_done(data, deals)
+        n = samples_in(data)
+        log(f"Tour {k} : {n} décisions du bot hybride ({(time.time() - t0) / 60:.0f} min)")
 
         # 2. Imitation.
         s = step("2/4 imitation", 0.7, 0.75)
@@ -195,6 +208,7 @@ def main() -> None:
     parser.add_argument("--fenetre", type=int, default=3, help="nombre de derniers jeux de données utilisés")
     parser.add_argument("--lr", type=float, default=3e-4, help="vitesse d'apprentissage de l'imitation")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--reprendre", action="store_true", help="continuer la génération interrompue (pause)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -204,7 +218,7 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
-                       args.workers, args.forts, args.fenetre, args.lr, job=job, log=lambda m: print(m, flush=True))
+                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

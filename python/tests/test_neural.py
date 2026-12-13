@@ -391,3 +391,37 @@ def test_modele_des_humains_dans_les_donnes_imaginees(tmp_path):
         assert agents[1].humans_mask({"seat": 1}) == (0b1000 if mh == "partenaire" else 0b1101)
         for seed in range(2):
             play_deal(Deal.from_seed(seed, seed % 4), agents)
+
+
+def test_reprise_au_milieu_d_un_tour(tmp_path, monkeypatch):
+    """Pause pendant la génération d'un tour du réseau de prise, puis reprise dans le même dossier."""
+    from belote_ia.neural import bidnet
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path / "models"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "models").mkdir()
+    save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
+
+    class Job:
+        def __init__(self, stop):
+            self.stop, self.calls = stop, 0
+
+        def update(self, **kw):
+            if kw.get("done") and kw.get("total") and kw["done"] > 0:
+                self.calls += 1
+
+        def point(self, *a, **kw):
+            pass
+
+        def should_stop(self):
+            return self.stop and self.calls > 0
+
+    hist = bidnet.run(rounds=1, deals=40, epochs=1, workers=1, duel_deals=4, job=Job(True), log=lambda m: None)
+    assert hist == []
+    (folder,) = bidnet.DATA_ROOT.glob("*")
+    first = len(list(folder.glob("*.npz")))
+    assert 0 < first < 8 and not (folder / "termine.json").exists()
+    hist = bidnet.run(rounds=1, deals=40, epochs=1, workers=1, duel_deals=4, job=Job(False), log=lambda m: None,
+                      resume=True)
+    assert len(hist) == 1 and len(list(bidnet.DATA_ROOT.glob("*"))) == 1  # même dossier
+    assert (folder / "termine.json").exists() and len(list(folder.glob("*.npz"))) == 8
