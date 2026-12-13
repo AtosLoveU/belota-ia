@@ -353,6 +353,7 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
                      force=True)
             if job is not None and hasattr(job, "data"):
                 job.offset = job.data.get("done") or 0
+                job.write(force=True)  # temps restant recalculé tout de suite (sans la partie déjà faite)
         n = generate(todo, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
                      partner=partner,
                      should_stop=s.should_stop,

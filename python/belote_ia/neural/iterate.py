@@ -135,6 +135,7 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
                      force=True)
             if job is not None and hasattr(job, "data"):
                 job.offset = job.data.get("done") or 0
+                job.write(force=True)  # temps restant recalculé tout de suite (sans la partie déjà faite)
         # Petits paquets : une donne du bot hybride est lente, la barre avance ainsi régulièrement.
         shard = max(5, min(50, deals // (workers * 20) or 5))
         n = generate(todo, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),
