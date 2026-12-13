@@ -398,7 +398,7 @@ futurs réglages des faux humains.
 
 Pour faire jouer un bot autour d'une vraie table : on lui dit ce qu'il voit, il dit ce qu'il fait.
 
-**Déroulé** : on choisit le bot et le donneur, puis on clique ses 5 premières cartes et la carte
+**Déroulé** : on choisit le bot et le 1er joueur (celui qui parle en premier aux enchères), puis on clique ses 5 premières cartes et la carte
 retournée. Ensuite, à chaque tour, la page demande ce qu'il faut : l'enchère d'un autre joueur
 (boutons), ou, quand c'est au bot, son choix (« Le bot prend », « Le bot joue V♠ ») avec un bouton
 « C'est fait » (et, s'il a fait autre chose, les autres choix possibles). Après la prise, on

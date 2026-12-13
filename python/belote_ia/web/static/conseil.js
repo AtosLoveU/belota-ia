@@ -14,7 +14,9 @@
   let error = "";
   let picking = [];   // cartes en cours de sélection (5 premières, cartes reçues, cartes montrées)
   let showFor = null; // joueur dont on renseigne les cartes montrées en annonce
-  let prefs = { bot: "hybride_apprise", dealer: 3 };
+  let prefs = { bot: "hybride_apprise", dealer: 3 }; // donneur 3 : le bot parle en premier
+  // Le moteur veut le donneur ; on demande plutôt le 1er joueur à parler (celui qui suit le donneur).
+  const firstOf = (dealer) => (dealer + 1) % 4;
 
   function fresh() {
     st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {} };
@@ -119,8 +121,14 @@
       step = `<h3>Enchère de ${esc(NAMES[view.to_play])}</h3>
         <div class="cs-buttons">${view.legal.map((a) => `<button class="${a === 32 ? "ghost" : "primary"}" data-act="${a}">${esc(actionName(a))}</button>`).join("")}</div>`;
     } else {
-      step = `<h3>Carte jouée par <span class="${TEAM(view.to_play)}">${esc(NAMES[view.to_play])}</span></h3>
-        ${picker(new Set([...seen].filter((c) => !(st.shown[view.to_play] || []).includes(c) || st.actions.some(([, a]) => a === c))), [], trump)}`;
+      // Cartes déjà connues de ce joueur et pas encore jouées : ses cartes montrées en annonce, et
+      // la carte retournée s'il a pris. Elles restent cliquables pour lui.
+      const p = view.to_play;
+      const his = new Set(st.shown[p] || []);
+      if (view.taker === p && st.turned !== null) his.add(st.turned);
+      const played = new Set(st.actions.filter(([, a]) => a < 32).map(([, a]) => a));
+      step = `<h3>Carte jouée par <span class="${TEAM(p)}">${esc(NAMES[p])}</span></h3>
+        ${picker(new Set([...seen].filter((c) => !his.has(c) || played.has(c))), [], trump)}`;
     }
 
     // Main du bot : seulement ce qu'on sait vraiment (avant la saisie des cartes reçues, la donne
@@ -131,13 +139,14 @@
       <div class="cs-top">
         <h2>Conseiller</h2>
         <label>Bot <select id="cs-bot">${bots.map((b) => `<option value="${esc(b.key)}" ${b.key === st.bot ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
-        <label>Donneur <select id="cs-dealer">${NAMES.map((n, i) => `<option value="${i}" ${i === st.dealer ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label>1er joueur <select id="cs-dealer" title="Le joueur qui parle en premier aux enchères (et joue la première carte)">${NAMES.map((n, i) =>
+          `<option value="${i}" ${i === firstOf(st.dealer) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
         <button class="ghost" id="cs-undo">↶ Annuler la dernière saisie</button>
         <button class="ghost" id="cs-new">Nouvelle donne</button>
       </div>
       <p class="explain">Le bot joue une vraie partie : renseignez ce qu'il voit, il dit ce qu'il fait. Places dans l'ordre du jeu :
         le bot, puis l'adversaire qui joue après lui, son partenaire, et l'adversaire qui joue avant lui.
-        ${st.actions.length ? "" : "Le bot et le donneur se choisissent avant la première enchère."}</p>
+        ${st.actions.length ? "" : "Le bot et le 1er joueur (celui qui parle en premier) se choisissent avant la première enchère."}</p>
       <div class="cs-main">
         <div class="cs-step">${step}</div>
         <div class="cs-side">
@@ -152,7 +161,7 @@
       </div>`;
 
     $("cs-bot").onchange = (e) => { prefs.bot = st.bot = e.target.value; refresh(); };
-    $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = +e.target.value; refresh(); };
+    $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = (+e.target.value + 3) % 4; refresh(); };
     $("cs-dealer").disabled = st.actions.length > 0;
     $("cs-new").onclick = () => { fresh(); draw(); };
     $("cs-undo").onclick = undo;
