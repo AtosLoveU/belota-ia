@@ -407,6 +407,14 @@ Après le premier pli, on peut renseigner les cartes montrées en annonce par un
 bouton annule la dernière saisie. Les places suivent l'ordre du jeu : le bot, l'adversaire qui
 joue après lui, son partenaire, l'adversaire qui joue avant lui.
 
+**Parties** : le conseiller suit une partie entière en 501. À la fin de chaque donne, il affiche
+les points de la donne et le score de la partie (avec les points en litige reportés, comme le
+moteur) ; « Donne suivante » passe à la donne d'après, où c'est au joueur suivant de commencer
+(y compris après une donne où tout le monde a passé). Le bot et le 1er joueur restent modifiables
+avant la première enchère. Le score est aussi transmis au bot (utile seulement au bot « prise
+selon le score » de la branche `prise-score`). Dans la grille, les cartes sont rangées par
+lignes : trèfle, cœur, pique, carreau ; la main du bot aussi (l'atout en premier).
+
 **Comment c'est fait** (`advisor.py`, `/api/conseil`, `static/conseil.js`). La page garde tout ce
 qui a été saisi ; à chaque changement, le serveur reconstruit une donne complète compatible : les
 cartes du bot à leur place exacte dans le paquet (trouvée en distribuant un paquet « numéroté »),

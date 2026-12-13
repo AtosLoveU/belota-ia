@@ -15,12 +15,18 @@
   let picking = [];   // cartes en cours de sélection (5 premières, cartes reçues, cartes montrées)
   let showFor = null; // joueur dont on renseigne les cartes montrées en annonce
   let prefs = { bot: "hybride_apprise", dealer: 3 }; // donneur 3 : le bot parle en premier
+  const TARGET = 501;
+  // La partie en cours : score (équipe du bot, adversaires), points en litige, donnes jouées.
+  let match = null;
+  const newMatch = () => ({ scores: [0, 0], pot: 0, deals: [], winner: null });
+  // Ordre des couleurs dans la grille : trèfle, cœur, pique, carreau.
+  const PICK_ORDER = [3, 1, 0, 2];
   // Le moteur veut le donneur ; on demande plutôt le 1er joueur à parler (celui qui suit le donneur).
   const firstOf = (dealer) => (dealer + 1) % 4;
 
   function fresh() {
     st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {},
-      scores: prefs.scores || [0, 0], pot: 0 };
+      scores: match ? [...match.scores] : [0, 0], pot: match ? match.pot : 0 };
     view = null; error = ""; picking = []; showFor = null;
   }
 
@@ -52,9 +58,15 @@
     return s;
   }
 
+  /** Main triée : l'atout d'abord, puis trèfle, cœur, pique, carreau. */
+  function handSort(cards, trump) {
+    const order = trump === null || trump === undefined ? PICK_ORDER : [trump, ...PICK_ORDER.filter((x) => x !== trump)];
+    return order.flatMap((su) => sortHand(cards.filter((c) => suitOf(c) === su), trump));
+  }
+
   function picker(disabled, selected, trump) {
     let html = `<div class="cs-picker">`;
-    for (let s = 0; s < 4; s++) {
+    for (const s of PICK_ORDER) {
       html += `<div class="cs-suit">${[...Array(8).keys()].map((r) => {
         const c = s * 8 + r;
         const cls = [disabled.has(c) ? "cs-off" : "cs-pick", selected.includes(c) ? "cs-selected" : ""].join(" ");
@@ -99,8 +111,14 @@
       step = `<p class="muted">…</p>`;
     } else if (view.outcome) {
       const o = view.outcome;
-      step = `<h3>Donne terminée</h3><p>${{ reussi: "Contrat réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Tout le monde a passé : on redistribue" }[o.kind] || o.kind}
-        · équipe du bot <b>${o.points[0]}</b>, adversaires <b>${o.points[1]}</b></p>`;
+      const next = after(o);
+      step = `<h3>Donne terminée</h3><p>${{ reussi: "Contrat réussi", dedans: "Dedans", litige: "Litige (points mis en attente)", capot: "Capot", redistribution: "Tout le monde a passé : on redistribue" }[o.kind] || o.kind}
+        · équipe du bot <b>+${o.points[0]}</b>, adversaires <b>+${o.points[1]}</b></p>
+        <p>Score de la partie après cette donne : <b>${next.scores[0]}</b> – <b>${next.scores[1]}</b>${next.pot ? ` · ${next.pot} points en litige` : ""}</p>
+        ${next.winner !== null ? `<p class="cs-advice">${next.winner === 0 ? "L'équipe du bot gagne la partie !" : "Les adversaires gagnent la partie."}</p>
+          <div class="cs-buttons"><button class="primary" id="cs-new-match">Nouvelle partie</button></div>`
+          : `<div class="cs-buttons"><button class="primary" id="cs-next">Donne suivante</button>
+             <span class="muted">${esc(NAMES[(st.dealer + 2) % 4])} commencera</span></div>`}`;
     } else if (showFor !== null) {
       step = `<h3>Cartes montrées en annonce par ${esc(NAMES[showFor])}</h3>
         <p class="explain">Cliquez les cartes de son annonce (tierce, cinquante…), puis validez.</p>
@@ -142,20 +160,20 @@
         <label>Bot <select id="cs-bot">${bots.map((b) => `<option value="${esc(b.key)}" ${b.key === st.bot ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
         <label>1er joueur <select id="cs-dealer" title="Le joueur qui parle en premier aux enchères (et joue la première carte)">${NAMES.map((n, i) =>
           `<option value="${i}" ${i === firstOf(st.dealer) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-        <label title="Score de la partie avant cette donne (utile au bot « prise selon le score »)">Score bot
-          <input type="number" id="cs-s0" min="0" max="2000" step="10" value="${st.scores[0]}" style="width:70px"></label>
-        <label>adversaires <input type="number" id="cs-s1" min="0" max="2000" step="10" value="${st.scores[1]}" style="width:70px"></label>
-        <label>litige <input type="number" id="cs-pot" min="0" max="500" step="10" value="${st.pot}" style="width:60px"></label>
         <button class="ghost" id="cs-undo">↶ Annuler la dernière saisie</button>
-        <button class="ghost" id="cs-new">Nouvelle donne</button>
+        <button class="ghost" id="cs-new" title="Recommencer la donne en cours (le score de la partie ne change pas)">Recommencer la donne</button>
+        <button class="ghost" id="cs-restart" title="Remettre le score à 0">Nouvelle partie</button>
       </div>
+      <div class="cs-score">Partie en ${TARGET} · donne ${match.deals.length + 1} · <span class="team-a-text">équipe du bot ${match.scores[0]}</span>
+        – <span class="team-b-text">adversaires ${match.scores[1]}</span>${match.pot ? ` · ${match.pot} points en litige` : ""}
+        ${match.deals.length ? `<span class="muted"> · ${match.deals.map((d, i) => `d${i + 1} : ${d.points[0]}–${d.points[1]}`).join(", ")}</span>` : ""}</div>
       <p class="explain">Le bot joue une vraie partie : renseignez ce qu'il voit, il dit ce qu'il fait. Places dans l'ordre du jeu :
         le bot, puis l'adversaire qui joue après lui, son partenaire, et l'adversaire qui joue avant lui.
         ${st.actions.length ? "" : "Le bot et le 1er joueur (celui qui parle en premier) se choisissent avant la première enchère."}</p>
       <div class="cs-main">
         <div class="cs-step">${step}</div>
         <div class="cs-side">
-          ${handNow.length ? `<div><b>Main du bot</b><div class="cs-hand">${sortHand(handNow, trump).map((c) => cardHtml(c, trump, "", true)).join("")}</div></div>` : ""}
+          ${handNow.length ? `<div><b>Main du bot</b><div class="cs-hand">${handSort(handNow, trump).map((c) => cardHtml(c, trump, "", true)).join("")}</div></div>` : ""}
           ${st.turned !== null ? `<div><b>Carte retournée</b> ${cardHtml(st.turned, trump, "", true)}
             ${view && view.taker !== null && view.taker !== undefined ? `<span class="muted">· preneur : ${esc(NAMES[view.taker])}, atout ${SUITS[view.trump]}</span>` : ""}</div>` : ""}
           ${trickHtml()}
@@ -169,13 +187,11 @@
     $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = (+e.target.value + 3) % 4; refresh(); };
     $("cs-dealer").disabled = st.actions.length > 0;
     $("cs-new").onclick = () => { fresh(); draw(); };
-    const scoreChange = () => {
-      st.scores = [Math.max(0, +$("cs-s0").value || 0), Math.max(0, +$("cs-s1").value || 0)];
-      st.pot = Math.max(0, +$("cs-pot").value || 0);
-      prefs.scores = st.scores;
-      refresh();
+    if ($("cs-next")) $("cs-next").onclick = nextDeal;
+    $("cs-restart").onclick = () => {
+      if (!match.deals.length || window.confirm("Recommencer une nouvelle partie (score à 0) ?")) { match = newMatch(); fresh(); draw(); }
     };
-    for (const id of ["cs-s0", "cs-s1", "cs-pot"]) $(id).onchange = scoreChange;
+    if ($("cs-new-match")) $("cs-new-match").onclick = () => { match = newMatch(); fresh(); draw(); };
     $("cs-undo").onclick = undo;
     for (const el of root().querySelectorAll(".cs-step .card.cs-pick")) el.onclick = () => pick(+el.dataset.card);
     for (const el of root().querySelectorAll("[data-act]")) el.onclick = () => act(+el.dataset.act);
@@ -185,6 +201,31 @@
       showFor = null; picking = []; refresh();
     };
     if ($("cs-show-cancel")) $("cs-show-cancel").onclick = () => { showFor = null; picking = []; draw(); };
+  }
+
+  /** Score de la partie après une donne (mêmes règles que le moteur : litige reporté, 501). */
+  function after(o) {
+    const scores = [match.scores[0] + o.points[0], match.scores[1] + o.points[1]];
+    let pot = match.pot;
+    if (o.kind === "litige") pot += o.litige_points || 0;
+    else if (o.kind !== "redistribution" && o.points[0] !== o.points[1]) {
+      scores[o.points[0] > o.points[1] ? 0 : 1] += pot;
+      pot = 0;
+    }
+    const [a, b] = scores;
+    const winner = (a >= TARGET || b >= TARGET) && a !== b ? (a > b ? 0 : 1) : null;
+    return { scores, pot, winner };
+  }
+
+  /** Donne suivante : le score est mis à jour, et le joueur suivant commence. */
+  function nextDeal() {
+    const o = view.outcome;
+    const next = after(o);
+    match.deals.push({ points: o.points, kind: o.kind });
+    match.scores = next.scores; match.pot = next.pot; match.winner = next.winner;
+    prefs.dealer = (st.dealer + 1) % 4;
+    fresh();
+    draw();
   }
 
   function toggle(list, c) {
@@ -235,6 +276,7 @@
       if (!bots) {
         try { bots = await api("/api/conseil/bots"); } catch (e) { bots = []; }
         if (!bots.some((b) => b.key === prefs.bot)) prefs.bot = bots.length ? bots[0].key : "regles";
+        match = newMatch();
         fresh();
       }
       draw();
