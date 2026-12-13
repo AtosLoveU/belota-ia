@@ -404,11 +404,11 @@ jouaient des humains. Il comporte cinq pages :
 
 | Page | Contenu |
 |---|---|
-| Résumé | Nombre de parties et de donnes, prises au 1er et au 2e tour, victoires par équipe, répartition des résultats (réussi, dedans, litige, capot, redistribution) |
+| Résumé | Où en sont les bots : meilleur bot au classement, meilleur écart contre le PIMC, réseaux et données d'apprentissage, classement Elo actuel, dernier duel de chaque bot contre le PIMC, fil des derniers entraînements (réseaux enregistrés, tours d'itération experte et de réseau de prise), derniers duels |
 | Joueurs | Pour chaque humain (par son nom) et chaque type de bot : donnes jouées, taux de prise, taux de réussite quand il prend, dedans, capots, points moyens de son équipe par donne |
 | Duels entre bots | Lancer un duel en donnes dupliquées (il tourne en arrière-plan avec une barre de progression), historique des duels avec la conclusion : « A est meilleur », « B est meilleur » ou « pas de différence nette » |
-| Revoir une donne | Les 100 dernières donnes ; pour chacune, les 5 premières cartes de chaque joueur (pendant la prise) puis les cartes reçues ensuite (la carte retournée, chez le preneur, est entourée), la prise, les annonces (quelle équipe les remporte, lesquelles ne comptent pas) et les 8 plis. Pour chaque décision, si elle diffère de ce qu'aurait choisi le bot « Règles », sa préférence et l'écart de note |
-| Avancement | Les phases du projet et leur état |
+| Revoir les parties | Les 50 dernières parties (joueurs, score, gagnant) ; un clic ouvre la liste de ses donnes (preneur, résultat, score après chaque donne) ; un clic sur une donne la rejoue : les 5 premières cartes de chaque joueur (pendant la prise) puis les cartes reçues ensuite (la carte retournée, chez le preneur, est entourée), la prise, les annonces (quelle équipe les remporte, lesquelles ne comptent pas) et les 8 plis. Pour chaque décision, si elle diffère de ce qu'aurait choisi le bot « Règles », sa préférence et l'écart de note |
+| Avancement | Chaque phase du projet, ses étapes (faites, en cours, à venir) et son résultat principal |
 
 ### Comment ça marche
 
@@ -453,6 +453,12 @@ jouaient des humains. Il comporte cinq pages :
   époque, gain par itération, écart des duels par tour…), et le panneau de la tâche les dessine
   pendant l'entraînement et après. Coût : quelques octets par point, négligeable.
 - Dans le Laboratoire, les boutons de la partie (en haut à droite) sont masqués.
+- « Arrêter proprement » s'appelle « Arrêter proprement (pause) » : la tâche s'arrête à la fin de
+  l'étape en cours et peut être reprise.
+- Filtre « Seulement les parties avec des humains » (pages Joueurs et Revoir les parties) : il
+  écarte les parties où les quatre places sont des bots. Les duels et tournois entre bots ne
+  sont jamais comptés dans ces pages. La page Joueurs indique combien de parties sont prises en
+  compte et combien sont mises de côté.
 
 ## Phase 3 : l'arène et le classement Elo
 

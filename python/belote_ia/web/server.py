@@ -52,16 +52,58 @@ BOT_EXTRA_DESCRIPTIONS = {
 }
 
 #: Avancement du projet, affiché dans le Laboratoire.
+#: Avancement du projet : phases, étapes (avec leur état) et résultat principal.
 ROADMAP = [
-    ("0", "Moteur de règles (Rust) + tests", "termine"),
-    ("0b", "Pont Python ↔ Rust", "termine"),
-    ("2a", "Interface web pour jouer", "termine"),
-    ("1", "Bot à règles, faux humains, enregistrement des parties", "termine"),
-    ("2b", "Laboratoire : statistiques, duels, relecture des donnes", "termine"),
-    ("3", "Arène : classement Elo des bots", "termine"),
-    ("4", "Bot PIMC (recherche par échantillonnage)", "termine"),
-    ("5", "Réseau de neurones : imitation du PIMC puis renforcement (self-play)", "termine"),
-    ("6", "IA hybride (niveau 5)", "en_cours"),
+    {"phase": "0", "title": "Moteur de règles en Rust", "status": "termine",
+     "items": [("Règles de la belote classique avec annonces, règles maison (monter à l'atout, pisser…)", "termine"),
+               ("Comptage : contrat, dedans, capot, litige reporté, belote, partie en 501", "termine"),
+               ("Tests automatiques du moteur", "termine")]},
+    {"phase": "0b", "title": "Pont Python ↔ Rust", "status": "termine",
+     "items": [("Module compilé _moteur (PyO3, maturin)", "termine"),
+               ("Observation d'un joueur (ce qu'il voit) et numéros d'actions communs", "termine")]},
+    {"phase": "1", "title": "Bot à règles et faux humains", "status": "termine",
+     "items": [("Bot « Règles » (prise, annonces, jeu de la carte)", "termine"),
+               ("Profils de faux humains : bon joueur, moyen, débutant, prudent, audacieux, distrait", "termine"),
+               ("Enregistrement des parties dans data/belota.db", "termine"),
+               ("Bot à règles porté en Rust (notes identiques, beaucoup plus rapide)", "termine")]},
+    {"phase": "2a", "title": "Interface web pour jouer", "status": "termine",
+     "items": [("Table, prise, annonces, plis, feuille de score, vitesses des bots", "termine"),
+               ("Parties entre bots à regarder", "termine"),
+               ("Cartes proposées en jaune pendant la prise, annonces remportées, arrêt de la partie", "termine")]},
+    {"phase": "2b", "title": "Laboratoire", "status": "termine",
+     "items": [("Statistiques par joueur, résumé des bots et des entraînements", "termine"),
+               ("Duels entre bots, avec estimation du temps", "termine"),
+               ("Revoir les parties donne par donne, avec l'avis du bot à règles", "termine"),
+               ("Entraînement depuis l'interface : reprise, courbes en direct, estimation des durées", "termine")]},
+    {"phase": "3", "title": "Arène : classement Elo des bots", "status": "termine",
+     "items": [("Donnes dupliquées, modèle de Bradley-Terry, repère Règles = 1500", "termine"),
+               ("Classement avec un partenaire humain moyen", "termine"),
+               ("Tournois qui ne jouent que ce qui manque, versions des bots", "termine")]},
+    {"phase": "4", "title": "Bot PIMC (recherche par échantillonnage)", "status": "termine",
+     "result": "Elo 1672 (Règles 1500)",
+     "items": [("Mondes imaginés compatibles avec ce qu'on sait", "termine"),
+               ("Solveur à cartes visibles (alpha-bêta, MTD(f)), 2,7 fois plus rapide après optimisation", "termine")]},
+    {"phase": "5", "title": "Réseau de neurones", "status": "termine",
+     "result": "Réseau (renforcement) : Elo 1621",
+     "items": [("Imitation du PIMC", "termine"),
+               ("Renforcement en jouant contre lui-même (PPO), en parallèle sur tous les cœurs", "termine")]},
+    {"phase": "6", "title": "IA hybride (niveau 5)", "status": "en_cours",
+     "result": "Hybride (prise apprise) : Elo 1703, +6,5 ± 3,4 par donne contre le PIMC",
+     "items": [("6.1 Réseau calculé par le moteur Rust (42 µs par décision)", "termine"),
+               ("6.2 Réseau de croyance : qui a quelles cartes (54 % de bonnes réponses contre 33 % au hasard) ; "
+                "peu d'effet sur la force", "termine"),
+               ("6.3 Recherche hybride : le réseau joue la suite des mondes imaginés ; fin de donne calculée "
+                "par le solveur (5 dernières cartes) ; jeu de la carte égal au PIMC, 10 fois plus rapide", "termine"),
+               ("6.4 Itération experte : le bot hybride devient le professeur du réseau (+10 points pour le "
+                "réseau seul)", "termine"),
+               ("6.5 Réseau de prise appris sur les vrais résultats des donnes : premier bot devant le PIMC", "termine"),
+               ("Prise apprise sur des donnes jouées par l'hybride ; fin calculée dès 6 cartes", "en_cours"),
+               ("Modélisation du partenaire : adapter la prise et le jeu au niveau du partenaire humain", "a_venir")]},
+    {"phase": "7", "title": "Jeu en ligne", "status": "a_venir",
+     "items": [("Plusieurs tables, comptes des joueurs", "a_venir"),
+               ("Bots « faux humains » réalistes pour compléter les tables", "a_venir")]},
+    {"phase": "8", "title": "Application", "status": "a_venir",
+     "items": [("Seulement si on la décide, à la fin", "a_venir")]},
 ]
 
 
@@ -482,7 +524,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/labo/roadmap")
     async def labo_roadmap() -> list:
-        return [{"phase": p, "title": t, "status": s} for p, t, s in ROADMAP]
+        return [{**r, "items": [{"text": t, "status": st} for t, st in r["items"]]} for r in ROADMAP]
+
+    @app.get("/api/labo/overview")
+    async def labo_overview() -> dict:
+        from .overview import overview
+
+        recorder = room.recorder
+        return await asyncio.to_thread(overview, recorder, recorder.path if recorder else None)
+
+    @app.get("/api/labo/matches")
+    async def labo_matches(humains: int = 0, limit: int = 30) -> list:
+        return stats.recent_matches(db_path(), min(limit, 200), bool(humains))
 
     @app.websocket("/ws")
     async def websocket(ws: WebSocket) -> None:

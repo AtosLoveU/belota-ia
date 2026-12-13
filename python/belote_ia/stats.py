@@ -146,6 +146,43 @@ def recent_deals(db_path: str | Path, limit: int = 50, humans_only: bool = False
     ]
 
 
+def recent_matches(db_path: str | Path, limit: int = 50, humans_only: bool = False) -> list[dict]:
+    """Les dernières parties, chacune avec la liste de ses donnes (pour « Revoir les parties »)."""
+    db = _connect(db_path)
+    where = "WHERE has_humans = 1" if humans_only else ""
+    matches = db.execute(
+        f"""SELECT id, started_at, finished_at, seats_json, has_humans, winner, score_a, score_b
+            FROM matches {where} ORDER BY id DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    out = []
+    for m in matches:
+        deals = db.execute(
+            """SELECT id, number, played_at, kind, taker, trump, points_a, points_b FROM deals
+               WHERE match_id = ? ORDER BY number""",
+            (m["id"],),
+        ).fetchall()
+        seats = json.loads(m["seats_json"])
+        # Score à la fin de chaque donne (les points de chaque donne s'additionnent).
+        running = [0, 0]
+        rows = []
+        for d in deals:
+            running = [running[0] + d["points_a"], running[1] + d["points_b"]]
+            rows.append({"id": d["id"], "number": d["number"], "played_at": d["played_at"], "kind": d["kind"],
+                         "taker": d["taker"], "trump": d["trump"], "points": [d["points_a"], d["points_b"]],
+                         "scores": running})
+        out.append({
+            "id": m["id"], "started_at": m["started_at"], "finished_at": m["finished_at"],
+            "names": [s.get("name") for s in seats],
+            "players": [display_name(player_label(s)) if s.get("kind") != "humain" else s.get("name") for s in seats],
+            "humans": bool(m["has_humans"]), "winner": m["winner"],
+            "scores": [m["score_a"], m["score_b"]] if m["score_a"] is not None else running,
+            "deals": rows,
+        })
+    db.close()
+    return out
+
+
 def deal_review(db_path: str | Path, deal_id: int) -> dict:
     """Rejoue une donne enregistrée, décision par décision, avec l'avis du bot « Règles ».
 

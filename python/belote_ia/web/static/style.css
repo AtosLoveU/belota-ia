@@ -453,3 +453,27 @@ details.train-card[open] { display: flex; flex-direction: column; }
 .train-lists { margin-top: 18px; }
 .train-lists > details.collapsible { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 .train-lists > details.collapsible[open] > :not(summary) { margin-top: 8px; }
+
+/* Résumé */
+.timeline { list-style: none; padding: 0; margin: 0; max-width: 900px; }
+.timeline li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+/* Revoir les parties */
+.matches { display: flex; flex-direction: column; gap: 8px; max-width: 1000px; }
+details.match { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+details.match > summary { flex-wrap: wrap; gap: 6px 16px; }
+details.match[open] > :not(summary) { margin-top: 8px; }
+.m-date { color: var(--muted); font-size: 13px; }
+/* Avancement */
+.roadmap-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+.rm-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.rm-card.en_cours { border-color: #d9b341; }
+.rm-head { display: flex; align-items: center; gap: 10px; }
+.rm-head .ph { font-weight: 700; color: var(--muted); min-width: 26px; }
+.rm-head .chip { margin-left: auto; }
+.rm-result { font-size: 13px; margin: 6px 0 0; }
+.rm-card ul { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13.5px; }
+.rm-card li { display: flex; gap: 8px; padding: 3px 0; }
+.rm-card li.a_venir { color: var(--muted); }
+.rm-icon { width: 14px; flex: none; }
+.rm-card li.termine .rm-icon { color: var(--ok, #5fb37a); }
+.rm-card li.en_cours .rm-icon { color: #d9b341; }

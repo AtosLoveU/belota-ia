@@ -139,6 +139,11 @@ def test_laboratoire(tmp_path):
         assert len([x for x in review["steps"] if x["action"] < 32]) == 32
         assert client.get("/api/labo/deal/999999").status_code == 404
         assert client.get("/api/labo/roadmap").status_code == 200
+        assert all(r["items"] for r in client.get("/api/labo/roadmap").json())
+        o = client.get("/api/labo/overview").json()
+        assert "elo" in o and "timeline" in o and o["games"]["matches"] >= 1
+        m = client.get("/api/labo/matches").json()
+        assert m and sum(len(x["deals"]) for x in m) == len(client.get("/api/labo/deals?limit=500").json())
         # Duel en arrière-plan
         assert client.post("/api/labo/duels", json={"a": "regles", "b": "aleatoire", "n": 20}).status_code == 200
         for _ in range(100):

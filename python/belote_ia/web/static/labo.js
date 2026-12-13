@@ -52,7 +52,7 @@
     sub = name;
     for (const b of document.querySelectorAll(".labo-nav .sub")) b.classList.toggle("active", b.dataset.sub === name);
     // Le filtre « parties avec des humains » ne concerne que ces pages.
-    document.querySelector(".humans-only").hidden = !["resume", "joueurs", "donnes"].includes(name);
+    document.querySelector(".humans-only").hidden = !["joueurs", "donnes"].includes(name);
     clearTimeout(pollTimer);
     // Indicateur de chargement si la page met du temps à arriver.
     const loading = setTimeout(() => { content().innerHTML = `<p class="hint"><span class="spinner"></span> Chargement…</p>`; }, 250);
@@ -74,36 +74,50 @@
   // ---------------------------------------------------------------- résumé
 
   async function renderSummary() {
-    const s = await api(`/api/labo/summary?humains=${humansOnly()}`);
-    const played = s.deals - (s.outcomes.find((o) => o.kind === "redistribution") || { count: 0 }).count;
-    const max = Math.max(1, ...s.outcomes.map((o) => o.count));
-    const winsA = s.wins["0"] || 0, winsB = s.wins["1"] || 0;
+    const o = await api("/api/labo/overview");
+    const best = o.elo[0];
+    const bestPimc = o.vs_pimc[0];
+    const signed = (v) => (v >= 0 ? "+" : "") + num(v, 1);
+    const verdict = (m, mg) => (m - mg > 0 ? `<span class="verdict-good">meilleur</span>` : m + mg < 0 ? `<span class="verdict-bad">moins bon</span>` : `<span class="muted">pas de différence nette</span>`);
     content().innerHTML = `
-      <h2>Vue d'ensemble</h2>
+      <h2>Où en sont les bots</h2>
       <div class="tiles">
-        <div class="tile"><div class="v">${s.matches}</div><div class="l">parties commencées (${s.finished} terminées)</div></div>
-        <div class="tile"><div class="v">${s.deals}</div><div class="l">donnes enregistrées</div></div>
-        <div class="tile"><div class="v">${s.takes_round[0]}</div><div class="l">prises au 1er tour</div></div>
-        <div class="tile"><div class="v">${s.takes_round[1]}</div><div class="l">prises au 2e tour</div></div>
-        <div class="tile"><div class="v">${winsA} – ${winsB}</div><div class="l">parties gagnées par l'équipe A – B</div></div>
+        <div class="tile"><div class="v">${best ? esc(best.name) : "—"}</div><div class="l">${best ? `meilleur bot au classement · Elo ${num(best.elo, 0)} ± ${num(best.margin, 0)}` : "aucun tournoi pour l'instant"}</div></div>
+        <div class="tile"><div class="v">${bestPimc ? signed(bestPimc.mean) : "—"}</div><div class="l">${bestPimc ? `meilleur écart contre le PIMC (${esc(bestPimc.name)}), points par donne` : "aucun duel contre le PIMC"}</div></div>
+        <div class="tile"><div class="v">${o.models.length}</div><div class="l">réseaux entraînés (+ ${o.versions} versions gardées)</div></div>
+        <div class="tile"><div class="v">${(o.data.decisions / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M</div><div class="l">décisions d'imitation dans ${o.data.datasets} jeu(x) de données</div></div>
+        ${o.games ? `<div class="tile"><div class="v">${o.games.human_matches}</div><div class="l">parties jouées avec des humains (${o.games.human_deals} donnes)</div></div>` : ""}
       </div>
-      <h2>Résultat des donnes</h2>
-      <p class="explain">Sur ${played} donnes jouées (hors redistributions) : part des contrats réussis, des dedans, litiges et capots.</p>
-      <div class="bars">${s.outcomes.map((o) => `
-        <div class="bar-row" title="${OUTCOME_LABELS[o.kind]} : ${o.count} donnes">
-          <span>${OUTCOME_LABELS[o.kind]}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${(100 * o.count) / max}%"></div></div>
-          <span class="val">${o.count}${o.kind !== "redistribution" && played ? ` · ${Math.round((100 * o.count) / played)} %` : ""}</span>
-        </div>`).join("")}
-      </div>`;
+      ${o.elo.length ? `<h2>Classement Elo actuel</h2>${whiskerChart(o.elo, { value: (r) => r.elo, margin: (r) => r.margin,
+        fmt: (v) => num(v, 0), ref: 1500, refLabel: "Règles (1500)" })}` : ""}
+      ${o.vs_pimc.length ? `<h2>Contre le PIMC</h2>
+        <p class="explain">Dernier duel de chaque bot contre le PIMC (points gagnés par donne, au-dessus de 0 : meilleur que le PIMC).</p>
+        <table class="data"><tr><th class="l">Bot</th><th>Écart</th><th>Donnes</th><th class="l">Conclusion</th><th class="l">Date</th></tr>
+        ${o.vs_pimc.map((r) => `<tr><td class="l">${esc(r.name)}</td><td>${signed(r.mean)} ± ${num(r.margin, 1)}</td><td>${r.deals}</td>
+          <td class="l">${verdict(r.mean, r.margin)}</td><td class="l">${date(r.date)}</td></tr>`).join("")}</table>` : ""}
+      ${o.timeline.length ? `<h2>Derniers entraînements</h2>
+        <ul class="timeline">${o.timeline.map((e) => `<li><span class="muted">${date(e.date)}</span> <b>${esc(e.what)}</b>
+          ${e.detail ? `<span class="muted">· ${esc(e.detail)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+      ${o.duels.length ? `<h2>Derniers duels</h2>
+        <table class="data"><tr><th class="l">Bot A</th><th class="l">Bot B</th><th>A − B par donne</th><th>Donnes</th><th class="l">Date</th></tr>
+        ${o.duels.map((d) => `<tr><td class="l">${esc(d.name_a)}</td><td class="l">${esc(d.name_b)}</td>
+          <td>${signed(d.mean_diff)} ± ${num(d.margin, 1)}</td><td>${d.deals}</td><td class="l">${date(d.created_at)}</td></tr>`).join("")}</table>` : ""}
+      <h2>Réseaux</h2>
+      <table class="data"><tr><th class="l">Réseau</th><th>Taille</th><th class="l">Mis à jour</th></tr>
+        ${o.models.map((m) => `<tr><td class="l">${esc(m.label)}</td><td>${m.size_kb.toLocaleString("fr-FR")} Ko</td><td class="l">${esc(m.updated)}</td></tr>`).join("")}</table>`;
   }
 
   // ---------------------------------------------------------------- joueurs
 
   async function renderPlayers() {
     const rows = await api(`/api/labo/players?humains=${humansOnly()}`);
+    const s = await api(`/api/labo/summary?humains=${humansOnly()}`);
+    const all = humansOnly() ? await api("/api/labo/summary?humains=0") : s;
     content().innerHTML = `
       <h2>Statistiques par joueur</h2>
+      <p class="explain"><b>${s.matches} partie(s), ${s.deals} donnes</b> prises en compte${humansOnly()
+        ? ` (sur ${all.matches} partie(s) en tout : ${all.matches - s.matches} sans humain mise(s) de côté)` : ""}.
+        Les duels et tournois entre bots ne sont pas comptés ici (voir « Duels » et « Classement »).</p>
       <p class="explain">Chaque humain (par son nom) et chaque type de bot. « Points de l'équipe » = points marqués en moyenne
         par son équipe sur une donne. Comparer des joueurs n'a de sens qu'avec assez de donnes (quelques centaines).</p>
       ${rows.length ? `<table class="data">
@@ -663,7 +677,7 @@
       <div class="track"><div class="fill ${running && !job.total ? "indeterminate" : ""}" style="width:${running && !job.total ? 100 : pct}%"></div></div>
       <div class="job-times">${job.total ? `${Math.round(pct)} % · ` : ""}écoulé ${fmtDuration(running ? job.since : (job.elapsed ?? job.since))}
         ${running ? ` · reste ~${fmtDuration(eta)}` : ""}${job.estimate ? ` · estimé au départ ${fmtDuration(job.estimate)}` : ""}</div>
-      ${running ? `<div class="job-buttons"><button id="job-stop">Arrêter proprement</button>
+      ${running ? `<div class="job-buttons"><button id="job-stop" title="La tâche s'arrête à la fin de l'étape en cours ; on peut ensuite la reprendre">Arrêter proprement (pause)</button>
         <button class="ghost" id="job-kill" title="À utiliser seulement si l'arrêt propre ne répond pas">Forcer l'arrêt</button></div>` : ""}
       ${job.resume ? `<div class="job-buttons"><button class="primary" id="job-resume">Reprendre là où elle s'est arrêtée</button>
         <span class="muted" style="font-size:12.5px">${esc(resumeText(job.resume))}</span></div>` : ""}
@@ -859,20 +873,33 @@
 
   // ---------------------------------------------------------------- relecture des donnes
 
+  const openMatches = new Set();
+
   async function renderDeals() {
-    const rows = await api(`/api/labo/deals?humains=${humansOnly()}&limit=100`);
+    const matches = await api(`/api/labo/matches?humains=${humansOnly()}&limit=50`);
+    const short = { reussi: "Réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution" };
     content().innerHTML = `
-      <h2>Revoir une donne</h2>
-      <p class="explain">Les 100 dernières donnes enregistrées. Cliquez sur une donne pour la revoir pli par pli, avec toutes les mains
-        et l'avis du bot « Règles » sur chaque décision.</p>
-      ${rows.length ? `<table class="data">
-        <tr><th>N°</th><th class="l">Date</th><th class="l">Joueurs (A : places 1 et 3 · B : places 2 et 4)</th>
-          <th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th></tr>
-        ${rows.map((r) => `<tr class="click" data-id="${r.id}">
-          <td>${r.id}</td><td class="l">${date(r.played_at)}</td><td class="l">${r.names.map(esc).join(", ")}</td>
-          <td class="l">${r.taker === null ? "—" : esc(r.names[r.taker]) + " " + SUITS[r.trump]}</td>
-          <td class="l">${OUTCOME_LABELS[r.kind]}</td><td>${r.points[0]}</td><td>${r.points[1]}</td></tr>`).join("")}
-      </table>` : `<p class="hint">Aucune donne enregistrée pour l'instant.</p>`}`;
+      <h2>Revoir les parties</h2>
+      <p class="explain">Les 50 dernières parties. Cliquez sur une partie pour voir ses donnes, puis sur une donne pour la revoir pli par
+        pli, avec toutes les mains et l'avis du bot « Règles » sur chaque décision.</p>
+      ${matches.length ? `<div class="matches">${matches.map((m) => `
+        <details class="match collapsible" data-match="${m.id}" ${openMatches.has(m.id) ? "open" : ""}>
+          <summary><span class="m-date">${date(m.started_at)}</span>
+            <span class="m-players"><span class="team-a-text">${esc(m.names[0])} + ${esc(m.names[2])}</span> contre
+              <span class="team-b-text">${esc(m.names[1])} + ${esc(m.names[3])}</span></span>
+            <span class="m-score"><b>${m.scores[0]} – ${m.scores[1]}</b>${m.winner === null || m.winner === undefined
+              ? ` <span class="muted">${m.finished_at ? "" : "· non terminée"}</span>` : ` · équipe ${m.winner ? "B" : "A"} gagne`}</span>
+            <span class="muted">${m.deals.length} donne(s)</span></summary>
+          <div class="m-detail muted">Joueurs : ${m.players.map((p, i) => `${esc(m.names[i])} (${esc(p)})`).join(" · ")}</div>
+          ${m.deals.length ? `<table class="data"><tr><th>Donne</th><th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th><th>Score</th></tr>
+            ${m.deals.map((d) => `<tr class="click" data-id="${d.id}"><td>${d.number}</td>
+              <td class="l">${d.taker === null ? "—" : esc(m.names[d.taker]) + " " + SUITS[d.trump]}</td>
+              <td class="l">${short[d.kind]}</td><td>${d.points[0]}</td><td>${d.points[1]}</td><td>${d.scores[0]} – ${d.scores[1]}</td></tr>`).join("")}
+          </table>` : `<p class="hint">Aucune donne terminée.</p>`}
+        </details>`).join("")}</div>` : `<p class="hint">Aucune partie enregistrée pour l'instant.</p>`}`;
+    for (const det of content().querySelectorAll("details.match")) {
+      det.addEventListener("toggle", () => { const id = +det.dataset.match; if (det.open) openMatches.add(id); else openMatches.delete(id); });
+    }
     for (const tr of content().querySelectorAll("tr.click")) tr.onclick = () => renderReview(+tr.dataset.id);
   }
 
@@ -887,7 +914,7 @@
     const plays = r.steps.filter((s) => s.phase === "jeu" && s.action < 32);
     const o = r.outcome;
 
-    let html = `<button class="ghost" id="review-back">← Retour à la liste</button>
+    let html = `<button class="ghost" id="review-back">← Retour aux parties</button>
       <h2>Donne n° ${r.id}</h2>
       <div class="review-head">
         <span>Donneur : <b class="${teamCls(r.dealer)}">${esc(names[r.dealer])}</b></span>
@@ -944,9 +971,15 @@
   async function renderRoadmap() {
     const rows = await api("/api/labo/roadmap");
     const label = { termine: "terminé", en_cours: "en cours", a_venir: "à venir" };
+    const icon = { termine: "✓", en_cours: "●", a_venir: "○" };
+    const done = rows.filter((r) => r.status === "termine").length;
     content().innerHTML = `<h2>Avancement du projet</h2>
-      <ul class="roadmap">${rows.map((r) => `<li><span class="ph">${esc(r.phase)}</span>${esc(r.title)}
-        <span class="chip ${r.status}">${label[r.status]}</span></li>`).join("")}</ul>`;
+      <p class="explain">${done} phase(s) terminée(s) sur ${rows.length}. Le détail de chaque étape est dans le guide (docs/GUIDE.md).</p>
+      <div class="roadmap-cards">${rows.map((r) => `<div class="rm-card ${r.status}">
+        <div class="rm-head"><span class="ph">${esc(r.phase)}</span><b>${esc(r.title)}</b><span class="chip ${r.status}">${label[r.status]}</span></div>
+        ${r.result ? `<div class="rm-result">Résultat : <b>${esc(r.result)}</b></div>` : ""}
+        <ul>${r.items.map((it) => `<li class="${it.status}"><span class="rm-icon">${icon[it.status]}</span>${esc(it.text)}</li>`).join("")}</ul>
+      </div>`).join("")}</div>`;
   }
 
   for (const b of document.querySelectorAll(".labo-nav .sub")) b.onclick = () => show(b.dataset.sub);
