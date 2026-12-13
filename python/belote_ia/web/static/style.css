@@ -498,3 +498,4 @@ details.match[open] > :not(summary) { margin-top: 8px; }
 .cs-trick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cs-played { display: flex; flex-direction: column; align-items: center; font-size: 12px; gap: 2px; }
 .cs-history ol { margin: 6px 0 0; padding-left: 22px; font-size: 13px; max-height: 260px; overflow: auto; columns: 2; }
+.cs-score { margin: 8px 0 2px; font-size: 14px; }
