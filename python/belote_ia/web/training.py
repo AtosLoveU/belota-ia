@@ -69,9 +69,9 @@ def gpu_info() -> dict:
     return _gpu_cache
 
 
-def _count_rows(path: Path) -> tuple[int, int]:
+def _count_rows(path: Path, mtime: float | None = None) -> tuple[int, int]:
     """(décisions pour l'imitation, situations avec les vraies mains pour le réseau de croyance)."""
-    key = (str(path), path.stat().st_mtime)
+    key = (str(path), mtime if mtime is not None else path.stat().st_mtime)
     if key not in _count_cache:
         import numpy as np
 
@@ -85,22 +85,48 @@ def _count_rows(path: Path) -> tuple[int, int]:
     return _count_cache[key]
 
 
+_dir_cache: dict[str, tuple[tuple, dict]] = {}
+
+
+def _dataset_summary(d: Path) -> dict | None:
+    """Résumé d'un jeu de données, recalculé seulement quand le dossier change.
+
+    Un dossier peut contenir des milliers de paquets : on ne les relit pas (ni même leur date) à
+    chaque rafraîchissement de la page. On lit le contenu du dossier en une seule fois (os.scandir,
+    qui donne aussi les dates sous Windows) et on garde le résultat tant que le dossier n'a pas
+    changé (même nombre de paquets, même date du plus récent)."""
+    entries = [e for e in os.scandir(d) if e.name.endswith(".npz") and e.is_file()]
+    if not entries:
+        return None
+    newest = max(e.stat().st_mtime for e in entries)
+    key = (len(entries), newest)
+    cached = _dir_cache.get(str(d))
+    if cached and cached[0] == key:
+        return cached[1]
+    counts = [_count_rows(Path(e.path), e.stat().st_mtime) for e in entries]
+    res = {
+        "name": d.name,
+        "files": len(entries),
+        # décisions du PIMC (imitation) ; situations avec les vraies mains (croyance)
+        "decisions": sum(c[0] for c in counts),
+        "situations": sum(c[1] for c in counts),
+        "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(newest)),
+    }
+    _dir_cache[str(d)] = (key, res)
+    return res
+
+
 def list_datasets() -> list[dict]:
     out = []
     if DATA_ROOT.exists():
         for d in sorted(p for p in DATA_ROOT.iterdir() if p.is_dir()):
-            files = sorted(d.glob("*.npz"))
-            if not files:
-                continue
-            counts = [_count_rows(f) for f in files]
-            out.append({
-                "name": d.name,
-                "files": len(files),
-                # décisions du PIMC (imitation) ; situations avec les vraies mains (croyance)
-                "decisions": sum(c[0] for c in counts),
-                "situations": sum(c[1] for c in counts),
-                "updated": time.strftime("%d/%m/%Y %H:%M", time.localtime(max(f.stat().st_mtime for f in files))),
-            })
+            try:
+                res = _dataset_summary(d)
+            except OSError:
+                # (Windows peut refuser momentanément, sous forte charge : on garde l'ancien résumé)
+                res = _dir_cache.get(str(d), (None, None))[1]
+            if res:
+                out.append(res)
     return out
 
 
