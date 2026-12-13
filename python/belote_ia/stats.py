@@ -171,6 +171,7 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
 
     adviser = HeuristicAgent("regles")
     deal = Deal.from_deck(deck, r["dealer"], rules)
+    first_hands = [deal.observation(s)["hand"] for s in range(4)]  # les 5 cartes de la prise
     steps = []
     for seat, action in history:
         obs = deal.observation(seat)
@@ -191,7 +192,9 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         "turned": deck[20],
         "taker": final.taker,
         "trump": final.trump,
+        "first_hands": first_hands,
         "starting_hands": final.starting_hands(),
+        "announced": final.observation(0)["announced"],
         "tricks": final.observation(0)["tricks"],
         "revealed": final.observation(0)["revealed"],
         "steps": steps,

@@ -287,6 +287,12 @@ class Room:
                 old = self.session
                 self.session = TableSession(old.seats, old.target_score, recorder=self.recorder)
                 self.seen_event = 0
+            elif kind == "stop":
+                # Arrêter la partie en cours (la table disparaît ; les donnes finies restent enregistrées).
+                self.session = None
+                self.seen_event = 0
+                for c in self.clients:
+                    self.clients[c] = None
             elif kind == "speed":
                 if msg.get("speed") in SPEEDS:
                     self.speed = msg["speed"]

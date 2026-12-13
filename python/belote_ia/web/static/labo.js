@@ -842,15 +842,22 @@
         ${declSteps.map((s) => `<div><b class="${teamCls(s.seat)}">${esc(names[s.seat])}</b> ${actionText(s.action)}</div>`).join("")}
       </div>`;
 
+    // Les mains : les 5 cartes de la prise, puis les cartes reçues ensuite (3, ou 2 + la carte
+    // retournée pour le preneur).
+    const shownSuit = trump !== null ? trump : suitOf(r.turned);
+    html += `<h2>Les mains</h2><div class="hands-grid hands-split">
+      <span></span><span class="muted">5 premières cartes (pendant la prise)</span><span class="muted">${r.taker !== null ? "Reçues ensuite" : ""}</span>
+      ${r.first_hands.map((h, s) => {
+        const first = new Set(h);
+        const rest = r.taker !== null ? r.starting_hands[s].filter((c) => !first.has(c)) : [];
+        return `<b class="${teamCls(s)}">${esc(names[s])}${s === r.taker ? " (preneur)" : ""}</b>
+          <div class="cards">${sortHand(h, shownSuit).map((c) => cardHtml(c, trump, "", true)).join("")}</div>
+          <div class="cards">${sortHand(rest, shownSuit).map((c) => cardHtml(c, trump, c === r.turned ? "turned-card" : "", true)).join("")}</div>`;
+      }).join("")}
+    </div>`;
     if (r.taker !== null) {
-      html += `<h2>Mains au début du jeu</h2><div class="hands-grid">
-        ${r.starting_hands.map((h, s) => `<b class="${teamCls(s)}">${esc(names[s])}${s === r.taker ? " (preneur)" : ""}</b>
-          <div class="cards">${sortHand(h, trump).map((c) => cardHtml(c, trump, "", true)).join("")}</div>`).join("")}
-      </div>`;
-      if (r.revealed.length) {
-        html += `<p class="explain" style="margin-top:8px">Annonces valides : ${r.revealed.map(([s, k, cards]) =>
-          `${esc(names[s])} ${esc(k)} (${cards.map((c) => RANKS[rankOf(c)] + SUITS[suitOf(c)]).join(" ")})`).join(" · ")}</p>`;
-      }
+      const decl = declSummary(r.announced, r.revealed, names, trump);
+      if (decl) html += `<h2>Annonces</h2>${decl}`;
       html += `<h2>Les plis</h2>
         <p class="explain">Dans l'ordre de jeu. En doré : quand le choix diffère de celui du bot « Règles », sa préférence et l'écart de note
           (en points espérés). Le bot n'est pas parfait : un écart n'est pas forcément une erreur.</p>

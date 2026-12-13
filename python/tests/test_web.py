@@ -92,6 +92,13 @@ def test_serveur_websocket():
                     played += 1
             assert played > 0
             assert msg["waiting_next"] and msg["outcome"] is not None
+            # Arrêter la partie : la table disparaît.
+            ws.send_json({"type": "stop"})
+            for _ in range(50):
+                msg = ws.receive_json()
+                if msg["type"] == "lobby" and msg["table"] is None:
+                    break
+            assert msg["type"] == "lobby" and msg["table"] is None
 
 
 def test_laboratoire(tmp_path):
@@ -126,6 +133,9 @@ def test_laboratoire(tmp_path):
         played = next(d for d in deals if d["kind"] != "redistribution")
         review = client.get(f"/api/labo/deal/{played['id']}").json()
         assert len(review["tricks"]) == 8
+        assert all(len(h) == 5 for h in review["first_hands"]) and len(review["announced"]) == 4
+        for first, full in zip(review["first_hands"], review["starting_hands"], strict=True):
+            assert set(first) <= set(full) and len(full) == 8
         assert len([x for x in review["steps"] if x["action"] < 32]) == 32
         assert client.get("/api/labo/deal/999999").status_code == 404
         assert client.get("/api/labo/roadmap").status_code == 200

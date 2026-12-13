@@ -140,6 +140,28 @@ function declarationPoints(kind) {
   return 0;
 }
 
+/** Quelles annonces comptent : l'équipe qui les remporte, et celles qui ne comptent pas.
+ *  announced[place] = annonces faites ; revealed = [place, type, cartes] de l'équipe gagnante. */
+function declSummary(announced, revealed, names, trump, withCards = true) {
+  if (!announced || !announced.some((a) => a.length)) return "";
+  const who = (s) => `<b class="${teamOf(s) ? "team-b-text" : "team-a-text"}">${esc(names[s])}</b>`;
+  let html;
+  if (revealed.length) {
+    const team = teamOf(revealed[0][0]);
+    html = `<div class="decl-win">L'équipe <b class="${team ? "team-b-text" : "team-a-text"}">${teamName(team)}</b> remporte les annonces</div>` +
+      revealed.map(([s, kind, cards]) => `<div class="item">${who(s)} : ${esc(kind)} (${declarationPoints(kind)} pts)
+        ${withCards ? `<div class="cards">${cards.map((c) => cardHtml(c, trump, "", true)).join("")}</div>` : ""}</div>`).join("");
+    const lost = announced.map((k, s) => [s, k]).filter(([s, k]) => k.length && teamOf(s) !== team);
+    if (lost.length) {
+      html += `<div class="decl-lost">Ne compte${lost.length > 1 ? "nt" : ""} pas : ${lost.map(([s, k]) => `${who(s)} ${esc(k.join(", "))}`).join(" · ")}</div>`;
+    }
+  } else {
+    html = `<div class="decl-win">Aucune annonce ne compte</div><div class="decl-lost">${announced.map((k, s) => [s, k])
+      .filter(([, k]) => k.length).map(([s, k]) => `${who(s)} ${esc(k.join(", "))}`).join(" · ")} (égalité)</div>`;
+  }
+  return `<div class="decl-summary">${html}</div>`;
+}
+
 /** Score de la manche en cours, calculé à partir de ce qui est visible. */
 function roundScore(deal) {
   const trump = deal.trump;
@@ -171,6 +193,7 @@ function render() {
     show("labo");
     $("overlay").classList.add("hidden");
     $("btn-sheet").classList.add("hidden");
+    $("btn-stop").classList.add("hidden");
     return;
   }
   if (!lobby) return;
@@ -181,10 +204,12 @@ function render() {
 
   if (wantSetup || !table) {
     show("setup");
+    if (!table) $("overlay").classList.add("hidden"); // partie arrêtée : plus de résultat à afficher
     renderSetup();
     $("btn-cancel").classList.toggle("hidden", !table);
     $("scoreboard").classList.add("hidden");
     $("btn-sheet").classList.add("hidden");
+    $("btn-stop").classList.add("hidden");
     return;
   }
   if (!seated && !watching && hasHumans && freeHuman) {
@@ -375,10 +400,9 @@ function nextBanner() {
     html = `<div class="title">${nameOf(e.seat)} annonce : ${esc(e.kinds.join(", "))}</div>`;
     duration = 1800;
   } else if (e.kind === "reveal") {
-    html = `<div class="title">Annonce${e.items.length > 1 ? "s" : ""} valide${e.items.length > 1 ? "s" : ""}</div>` +
-      e.items.map(([s, kind, cards]) => `<div class="item">${nameOf(s)} : ${esc(kind)}
-        <div class="cards">${cards.map((c) => cardHtml(c, trump)).join("")}</div></div>`).join("");
-    duration = 3400;
+    html = `<div class="title">Annonces</div>` +
+      declSummary(e.announced || e.items.map(() => []), e.items, seats.map((s) => s.name), trump);
+    duration = 3800;
   }
   el.innerHTML = html;
   el.classList.remove("hidden");
@@ -396,6 +420,7 @@ function renderScoreboard(st) {
     <div class="team-score b"><b>${st.match.scores[1]}</b><div class="who"><span class="lbl">Équipe B${mine(1)}</span><span class="names">${names(1)}</span></div></div>
     <div class="target">partie en<br><b>${st.config.target_score}</b>${st.match.litige_pot ? `<br>litige : ${st.match.litige_pot}` : ""}</div>`;
   $("btn-sheet").classList.remove("hidden");
+  $("btn-stop").classList.remove("hidden");
 }
 
 function renderHand(st, myTurn) {
@@ -409,11 +434,18 @@ function renderHand(st, myTurn) {
     return;
   }
   const legal = new Set(deal.legal_actions);
-  const sorted = sortHand(deal.hand, deal.trump);
+  // Pendant la prise, les cartes de la couleur proposée (1er tour) ou des autres couleurs
+  // (2e tour) sont en jaune, comme des atouts.
+  const turnedSuit = has(deal.turned) ? suitOf(deal.turned) : null;
+  let shown = deal.trump;
+  let candidate = () => false;
+  if (deal.phase === "prise1") shown = turnedSuit;
+  else if (deal.phase === "prise2") candidate = (c) => suitOf(c) !== turnedSuit;
+  const sorted = sortHand(deal.hand, shown);
   let html = "";
   sorted.forEach((c, i) => {
     if (i > 0 && suitOf(c) !== suitOf(sorted[i - 1])) html += `<div class="gap"></div>`;
-    html += cardHtml(c, deal.trump, choosingCard && legal.has(c) ? "playable" : "");
+    html += cardHtml(c, shown, [choosingCard && legal.has(c) ? "playable" : "", candidate(c) ? "trump" : ""].join(" "));
   });
   hand.innerHTML = html;
   for (const el of hand.querySelectorAll(".card.playable")) {
@@ -483,9 +515,7 @@ function renderSide(st) {
       <div class="objective">Objectif du preneur (équipe ${teamName(t)}) : <b>${r.objective}</b> points
         · ${r.total[t] >= r.objective ? '<span style="color:var(--ok)">atteint</span>' : `encore ${r.objective - r.total[t]}`}</div>
       <div class="progress"><div class="a" style="width:${pct(r.total[0])}%"></div><div class="b" style="width:${pct(r.total[1])}%"></div></div>
-      ${deal.revealed.length ? `<div class="valid-decl">Annonces valides :
-        ${deal.revealed.map(([s, kind, cards]) => `<div><b class="${teamOf(s) ? "team-b-text" : "team-a-text"}">${esc(seats[s].name)}</b> ${esc(kind)}
-          <div class="cards">${cards.map((c) => cardHtml(c, trump, "", true)).join("")}</div></div>`).join("")}</div>` : ""}`;
+      ${deal.tricks.length ? `<div class="valid-decl">${declSummary(deal.announced, deal.revealed, seats.map((s) => s.name), trump)}</div>` : ""}`;
   } else {
     rb.innerHTML = `<h3>Manche en cours</h3><div class="muted">Le score de la manche s'affichera après la prise.</div>`;
   }
@@ -618,6 +648,9 @@ $("btn-new").onclick = () => {
 };
 $("btn-watch").onclick = () => { watching = true; send({ type: "join", seat: null }); render(); };
 $("btn-sheet").onclick = renderSheet;
+$("btn-stop").onclick = () => {
+  if (window.confirm("Arrêter la partie en cours ? (Les donnes déjà terminées restent enregistrées.)")) send({ type: "stop" });
+};
 $("btn-help").onclick = () => $("help").classList.remove("hidden");
 $("help-close").onclick = () => $("help").classList.add("hidden");
 $("speed-live").innerHTML = ["lent", "normal", "rapide", "instantane"].map((s) => `<option value="${s}">${s}</option>`).join("");

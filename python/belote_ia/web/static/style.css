@@ -424,3 +424,15 @@ button.del.confirm { background: var(--bad); border-color: var(--bad); color: #f
 .arena-bots { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 12px; }
 .arena-group { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
 .arena-group label { font-size: 13px; }
+
+/* Carte retournée bien au centre de la table */
+.center .turned { display: flex; flex-direction: column; align-items: center; }
+.center .turned .label { width: max-content; max-width: 260px; text-align: center; }
+/* Annonces : qui les remporte */
+.decl-summary .decl-win { font-weight: 600; margin-bottom: 4px; }
+.decl-summary .decl-lost { font-size: 12.5px; color: var(--muted, #9aa3ad); margin-top: 4px; }
+.decl-summary .item { margin: 2px 0; }
+.decl-summary .cards { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; }
+/* Relecture : 5 cartes puis les cartes reçues */
+.hands-split { grid-template-columns: max-content max-content 1fr; }
+.card.turned-card { outline: 2px dashed #f4d76a; outline-offset: 1px; }

@@ -151,8 +151,13 @@ class TableSession:
             if len(obs["tricks"]) == 1:
                 for s, kind, cards in obs["revealed"]:
                     self._log(f"Annonce valide : {self.seats[s].name}, {kind} ({' '.join(map(card_name, cards))})")
-                if obs["revealed"]:
-                    self._event({"kind": "reveal", "items": obs["revealed"]})
+                if any(obs["announced"]):
+                    if obs["revealed"]:
+                        team = "A" if obs["revealed"][0][0] % 2 == 0 else "B"
+                        self._log(f"L'équipe {team} remporte les annonces")
+                    else:
+                        self._log("Aucune annonce ne compte")
+                    self._event({"kind": "reveal", "items": obs["revealed"], "announced": obs["announced"]})
         if obs["belote"] and obs["belote"][0] == seat and action < 32:
             count = obs["belote"][1]
             if count > self._belote_logged:

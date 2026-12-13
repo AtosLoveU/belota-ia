@@ -384,6 +384,16 @@ futurs réglages des faux humains.
 
 ---
 
+### Ajouts du 13 décembre
+
+- **Pendant la prise**, les cartes de la couleur proposée (1er tour), puis celles des autres
+  couleurs (2e tour), sont en jaune dans la main, comme des atouts.
+- La **carte retournée** est bien centrée sur la table.
+- **Annonces** : à la fin du premier pli, le bandeau et le panneau « Manche en cours » disent
+  quelle équipe remporte les annonces, lesquelles comptent, et lesquelles ne comptent pas.
+- **Arrêter la partie** : bouton en haut de l'écran (avec confirmation). La table disparaît ;
+  les donnes déjà terminées restent enregistrées.
+
 ## Phase 2b : l'onglet Laboratoire
 
 Code : `python/belote_ia/stats.py` (calculs), les adresses `/api/labo/...` de `web/server.py`, et
@@ -397,7 +407,7 @@ jouaient des humains. Il comporte cinq pages :
 | Résumé | Nombre de parties et de donnes, prises au 1er et au 2e tour, victoires par équipe, répartition des résultats (réussi, dedans, litige, capot, redistribution) |
 | Joueurs | Pour chaque humain (par son nom) et chaque type de bot : donnes jouées, taux de prise, taux de réussite quand il prend, dedans, capots, points moyens de son équipe par donne |
 | Duels entre bots | Lancer un duel en donnes dupliquées (il tourne en arrière-plan avec une barre de progression), historique des duels avec la conclusion : « A est meilleur », « B est meilleur » ou « pas de différence nette » |
-| Revoir une donne | Les 100 dernières donnes ; pour chacune, les 4 mains, la prise, les annonces et les 8 plis. Pour chaque décision, si elle diffère de ce qu'aurait choisi le bot « Règles », sa préférence et l'écart de note |
+| Revoir une donne | Les 100 dernières donnes ; pour chacune, les 5 premières cartes de chaque joueur (pendant la prise) puis les cartes reçues ensuite (la carte retournée, chez le preneur, est entourée), la prise, les annonces (quelle équipe les remporte, lesquelles ne comptent pas) et les 8 plis. Pour chaque décision, si elle diffère de ce qu'aurait choisi le bot « Règles », sa préférence et l'écart de note |
 | Avancement | Les phases du projet et leur état |
 
 ### Comment ça marche
