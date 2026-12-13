@@ -425,6 +425,21 @@ toutes les actions ; si l'une devient impossible avec ce tirage, il en essaie un
 cartes inventées pour les autres ne lui sont jamais montrées. Un test le vérifie : sur 30 donnes,
 le bot voit la même main et les mêmes choix possibles que dans la vraie donne.
 
+**Notes du bot** : sous chaque conseil, les bots hybrides affichent leurs notes, en écart de points
+espéré pour l'équipe du bot à la fin de la donne : par exemple « passe +7 · prend −1 ». Pour la
+prise, c'est la prédiction du réseau de prise ; pour une carte, la moyenne des donnes imaginées.
+Elles montrent si le choix était net ou serré (deux notes proches : les deux se défendent).
+
+**Revoir les parties du Conseiller** : chaque donne terminée est enregistrée automatiquement
+(`/api/conseil/enregistrer`), avec le conseil et les notes du bot à chacune de ses décisions
+(colonne `notes_json` de la table `deals`). Une donne corrigée après coup (annuler, ressaisir)
+remplace l'ancienne. Dans Laboratoire › Revoir les parties, ces parties portent l'étiquette
+« Conseiller » ; on y revoit pour le bot « conseil suivi » ou « le bot conseillait … » avec ses
+notes. Les mains des autres sont exactes (toutes leurs cartes ont été jouées), sauf la répartition
+entre leurs 5 premières cartes et les suivantes, inconnue, donc reconstituée au hasard ; pour cette
+raison, l'avis de « Règles » n'est pas donné sur leurs choix, et ces parties ne comptent pas dans
+les statistiques des joueurs. Une donne abandonnée avant la fin n'est pas enregistrée.
+
 Limites : les autres joueurs « n'annoncent pas » tant qu'on n'a pas renseigné les cartes qu'ils
 ont montrées (cela ne change que l'information « tel joueur a annoncé »). Une saisie impossible
 (par exemple une carte qu'un joueur ne pouvait pas jouer) est signalée : il suffit d'annuler la

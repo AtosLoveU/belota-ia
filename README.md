@@ -179,7 +179,8 @@ python -m belote_ia.neural.bidnet --tours 3
 Aussi disponible dans le Laboratoire, page « Entraînement », carte 6.
 
 **Conseiller** (onglet du même nom) : faire jouer un bot dans une vraie partie, en lui disant ce
-qu'il voit ; il dit s'il prend, s'il annonce et quelle carte il joue.
+qu'il voit ; il dit s'il prend, s'il annonce et quelle carte il joue, avec ses notes. Les donnes
+finies se revoient dans Laboratoire › Revoir les parties (étiquette « Conseiller »).
 
 ### Utiliser le moteur depuis Python
 

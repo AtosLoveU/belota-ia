@@ -18,7 +18,12 @@
   const TARGET = 501;
   // La partie en cours : score (équipe du bot, adversaires), points en litige, donnes jouées.
   let match = null;
-  const newMatch = () => ({ scores: [0, 0], pot: 0, deals: [], winner: null });
+  const newMatch = () => ({ scores: [0, 0], pot: 0, deals: [], winner: null, id: null });
+  // Conseils donnés pendant la donne ({n° de l'action: {action, values}}) et enregistrement de la
+  // donne finie (pour la revoir dans Laboratoire › Revoir les parties).
+  let advices = {};
+  let saved = null;   // {key, deal_id} : la donne enregistrée (key = ses actions)
+  let saveError = "";
   // Ordre des couleurs dans la grille : trèfle, cœur, pique, carreau.
   const PICK_ORDER = [3, 1, 0, 2];
   // Le moteur veut le donneur ; on demande plutôt le 1er joueur à parler (celui qui suit le donneur).
@@ -28,6 +33,24 @@
     st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {},
       scores: match ? [...match.scores] : [0, 0], pot: match ? match.pot : 0 };
     view = null; error = ""; picking = []; showFor = null;
+    advices = {}; saved = null; saveError = "";
+  }
+
+  /** Enregistre la donne terminée (une seule fois ; si on l'a corrigée, elle remplace l'ancienne). */
+  async function save() {
+    const key = JSON.stringify([st.actions, st.rest, st.shown]);
+    if (saved && saved.key === key) return;
+    const o = view.outcome;
+    const next = after(o);
+    const kept = Object.fromEntries(Object.entries(advices).filter(([n]) => +n < st.actions.length));
+    try {
+      const r = await api("/api/conseil/enregistrer", {
+        state: st, advices: kept, match_id: match.id, deal_id: saved ? saved.deal_id : null,
+        number: match.deals.length + 1, scores: next.scores, winner: next.winner,
+      });
+      match.id = r.match_id; saved = { key, deal_id: r.deal_id }; saveError = "";
+    } catch (e) { saveError = e.message; }
+    draw();
   }
 
   async function api(path, body) {
@@ -43,10 +66,12 @@
   async function refresh() {
     if (st.hand5.length === 5 && st.turned !== null) {
       try { view = await api("/api/conseil", st); error = ""; } catch (e) { error = e.message; }
+      if (view && !error && view.advice) advices[st.actions.length] = { action: view.advice.action, values: view.advice.values };
     } else {
       view = null;
     }
     draw();
+    if (view && !error && view.outcome) save();
   }
 
   /** Toutes les cartes déjà connues (qu'on ne peut plus choisir pour un autre joueur). */
@@ -74,6 +99,14 @@
       }).join("")}</div>`;
     }
     return html + `</div>`;
+  }
+
+  const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v));
+  /** Les notes du bot : écart de points espéré pour son équipe, pour chaque choix (les 5 meilleurs). */
+  function valuesHtml(values) {
+    if (!values || values.length < 2) return "";
+    return `<div class="cs-values muted" title="Écart de points espéré pour l'équipe du bot à la fin de la donne, selon le bot">Notes du bot :
+      ${values.slice(0, 5).map(([a, v]) => `${esc(actionName(a))} <b>${signed(v)}</b>`).join(" · ")}</div>`;
   }
 
   const actionName = (a) => (a >= 32 ? { 32: "passe", 33: "prend", 34: "prend à ♠", 35: "prend à ♥", 36: "prend à ♦", 37: "prend à ♣", 38: "annonce", 39: "n'annonce pas" }[a]
@@ -115,6 +148,7 @@
       step = `<h3>Donne terminée</h3><p>${{ reussi: "Contrat réussi", dedans: "Dedans", litige: "Litige (points mis en attente)", capot: "Capot", redistribution: "Tout le monde a passé : on redistribue" }[o.kind] || o.kind}
         · équipe du bot <b>+${o.points[0]}</b>, adversaires <b>+${o.points[1]}</b></p>
         <p>Score de la partie après cette donne : <b>${next.scores[0]}</b> – <b>${next.scores[1]}</b>${next.pot ? ` · ${next.pot} points en litige` : ""}</p>
+        <p class="muted">${saveError ? `Donne non enregistrée : ${esc(saveError)}` : saved ? "Donne enregistrée : à revoir dans Laboratoire › Revoir les parties, avec les conseils du bot." : "Enregistrement…"}</p>
         ${next.winner !== null ? `<p class="cs-advice">${next.winner === 0 ? "L'équipe du bot gagne la partie !" : "Les adversaires gagnent la partie."}</p>
           <div class="cs-buttons"><button class="primary" id="cs-new-match">Nouvelle partie</button></div>`
           : `<div class="cs-buttons"><button class="primary" id="cs-next">Donne suivante</button>
@@ -134,6 +168,7 @@
       step = `<h3>À vous de jouer pour le bot</h3>
         <div class="cs-advice">Le bot ${view.phase === "jeu" && adv.action < 32 ? "joue" : ""} <b>${esc(adv.action < 32 ? RANKS[rankOf(adv.action)] + SUITS[suitOf(adv.action)] : adv.name)}</b>
           ${adv.action < 32 ? cardHtml(adv.action, trump) : ""}</div>
+        ${valuesHtml(adv.values)}
         <div class="cs-buttons"><button class="primary" data-act="${adv.action}">C'est fait</button>
           ${others.length ? `<span class="muted">Il a fait autre chose :</span>${others.map((a) => `<button class="ghost small" data-act="${a}">${esc(actionName(a))}</button>`).join("")}` : ""}</div>`;
     } else if (view.phase !== "jeu") {

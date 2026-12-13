@@ -79,6 +79,9 @@ class HybridAgent(Agent):
         trois autres joueurs ; « » : tout le monde est joué par le réseau. 5 par défaut : mesuré +6 points par donne,
         sans ralentir (le solveur est très rapide sur si peu de cartes)."""
         self.rng = random.Random(seed)
+        #: Notes de la dernière décision ({action: écart de points espéré pour son équipe}), ou None :
+        #: le Conseiller les affiche (« prendre +4, passer −10 »).
+        self.last_values: dict[int, float] | None = None
         self.net_path = str(net)
         self.policy = RustNetAgent(net)
         self.bidding = bidding
@@ -100,6 +103,7 @@ class HybridAgent(Agent):
 
     def choose(self, obs: dict) -> int:
         legal = obs["legal_actions"]
+        self.last_values = None
         if len(legal) == 1:
             return legal[0]
         if obs["phase"] != "jeu" or DECLARE_YES in legal:
@@ -108,9 +112,12 @@ class HybridAgent(Agent):
             if self.bid_net is not None and obs["phase"] != "jeu":
                 q = self.bid_net.forward(obs["features"])[0]
                 perm = obs["suit_perm"]
+                # Le réseau de prise prédit l'écart de points de la donne ÷ 100.
+                self.last_values = {a: 100.0 * q[canonical_action(a, perm)] for a in legal}
                 return max(legal, key=lambda a: q[canonical_action(a, perm)])
             return self.bidder.choose(obs)
         scores = dict(self.score_cards(obs))
+        self.last_values = dict(scores)
         best = max(scores.values())
         tied = [c for c, v in scores.items() if v >= best - 1e-9]
         if len(tied) == 1:
@@ -133,6 +140,7 @@ class HybridAgent(Agent):
                                         self.rules, self.endgame, self.humans_mask(obs)))
         if not scores:
             return self.policy.choose(obs)
+        self.last_values = dict(scores)
         scores = {a: v - (self.bid_margin if a != PASS else 0.0) for a, v in scores.items()}
         best = max(scores.values())
         tied = [a for a, v in scores.items() if v >= best - 1e-9]

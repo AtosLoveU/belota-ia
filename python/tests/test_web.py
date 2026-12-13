@@ -273,3 +273,57 @@ def test_pilotage_des_entrainements(tmp_path, monkeypatch):
 
     monkeypatch.undo()
     refresh_bots()  # on remet le catalogue normal pour les autres tests
+
+
+def test_conseiller_enregistre_les_donnes(tmp_path):
+    """Une donne finie du Conseiller est enregistrée avec les conseils du bot, et se revoit."""
+    from belote_ia import Deal
+    from belote_ia._moteur import DECLARE_NO, DECLARE_YES, TAKE, TAKE_SUIT_BASE
+    from belote_ia.agents import make_bot
+
+    app = create_app(tmp_path / "conseil.db")
+    with TestClient(app) as client:
+        match_id = None
+        for seed in (3, 8):
+            d = Deal.from_seed(seed, 3)
+            bots = [make_bot("regles", i) for i in range(4)]
+            hand5, turned = sorted(d.observation(0)["hand"]), d.observation(0)["turned"]
+            actions, rest, shown, advices = [], [], {}, {}
+            while (p := d.current_player()) is not None:
+                a = bots[p].choose(d.observation(p))
+                if p != 0 and a in (DECLARE_YES, DECLARE_NO):
+                    d.apply(a)
+                    continue
+                if p == 0:
+                    st = {"bot": "regles", "dealer": 3, "hand5": hand5, "turned": turned, "rest": rest,
+                          "actions": actions, "shown": shown}
+                    adv = client.post("/api/conseil", json=st).json()["advice"]
+                    if adv:
+                        advices[len(actions)] = {"action": adv["action"], "values": adv["values"]}
+                d.apply(a)
+                actions.append((p, a))
+                if a == TAKE or TAKE_SUIT_BASE <= a < TAKE_SUIT_BASE + 4:
+                    rest = sorted(set(d.observation(0)["hand"]) - set(hand5) - ({turned} if p == 0 else set()))
+                for s, _k, cards in d.observation(0)["revealed"]:
+                    if s != 0:
+                        shown[s] = sorted(set(shown.get(s, [])) | set(cards))
+            st = {"bot": "regles", "dealer": 3, "hand5": hand5, "turned": turned, "rest": rest, "actions": actions,
+                  "shown": shown}
+            r = client.post("/api/conseil/enregistrer", json={"state": st, "advices": advices, "match_id": match_id,
+                                                              "number": 1, "scores": [0, 0], "winner": None}).json()
+            match_id = r["match_id"]
+            # La donne est la même que la vraie (les mains, le résultat).
+            review = client.get(f"/api/labo/deal/{r['deal_id']}").json()
+            assert review["conseil"] and review["outcome"]["points"] == d.outcome()["points"]
+            assert [sorted(h) for h in review["starting_hands"]] == [sorted(h) for h in d.starting_hands()]
+            mine = [s for s in review["steps"] if s["seat"] == 0 and s.get("conseil")]
+            assert mine and all(s["conseil"]["followed"] for s in mine)  # « Règles » a suivi son propre conseil
+            assert all(s["advice"] is None for s in review["steps"])
+        # Corriger une donne déjà enregistrée la remplace ; les deux donnes sont dans la même partie.
+        again = client.post("/api/conseil/enregistrer", json={"state": st, "advices": advices, "match_id": match_id,
+                                                              "deal_id": r["deal_id"], "number": 2}).json()
+        matches = client.get("/api/labo/matches").json()
+        assert len(matches) == 1 and matches[0]["source"] == "conseiller" and len(matches[0]["deals"]) == 2
+        assert again["deal_id"] in [x["id"] for x in matches[0]["deals"]]
+        # Les statistiques des joueurs ignorent le Conseiller.
+        assert client.get("/api/labo/players").json() == []

@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS deals (
     taker         INTEGER,
     trump         INTEGER,
     points_a      INTEGER NOT NULL,
-    points_b      INTEGER NOT NULL
+    points_b      INTEGER NOT NULL,
+    notes_json    TEXT                   -- conseiller : les conseils du bot à chaque décision
 );
 CREATE INDEX IF NOT EXISTS deals_match ON deals(match_id);
 CREATE TABLE IF NOT EXISTS duels (
@@ -121,6 +122,8 @@ class GameRecorder:
         for c in ("version_a", "version_b"):
             if c not in cols:
                 self.db.execute(f"ALTER TABLE arena_pairs ADD COLUMN {c} TEXT")
+        if "notes_json" not in {r[1] for r in self.db.execute("PRAGMA table_info(deals)")}:
+            self.db.execute("ALTER TABLE deals ADD COLUMN notes_json TEXT")
         self.db.commit()
 
     def start_match(self, source: str, seats: list[dict], rules: Rules) -> int:
@@ -132,14 +135,15 @@ class GameRecorder:
         self.db.commit()
         return cur.lastrowid
 
-    def record_deal(self, match_id: int | None, number: int, deal: Deal) -> int:
+    def record_deal(self, match_id: int | None, number: int, deal: Deal, notes: dict | None = None) -> int:
+        """notes : informations en plus (pour le Conseiller : les conseils du bot)."""
         o = deal.outcome()
         if o is None:
             raise ValueError("la donne n'est pas terminée")
         cur = self.db.execute(
             """INSERT INTO deals (match_id, number, played_at, dealer, deck_json, history_json, outcome_json,
-                                  kind, taker, trump, points_a, points_b)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  kind, taker, trump, points_a, points_b, notes_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 match_id,
                 number,
@@ -153,10 +157,16 @@ class GameRecorder:
                 deal.trump,
                 o["points"][0],
                 o["points"][1],
+                json.dumps(notes, ensure_ascii=False) if notes is not None else None,
             ),
         )
         self.db.commit()
         return cur.lastrowid
+
+    def delete_deal(self, deal_id: int) -> None:
+        """Supprime une donne (le Conseiller la remplace quand on corrige une donne déjà finie)."""
+        self.db.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
+        self.db.commit()
 
     def finish_match(self, match_id: int, winner: int | None, scores: list[int]) -> None:
         self.db.execute(

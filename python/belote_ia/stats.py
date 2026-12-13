@@ -11,6 +11,7 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
+from ._moteur import DECLARE_NO, DECLARE_YES
 from .agents import BOTS
 from .heuristic import HeuristicAgent
 from .records import replay, rules_from_dict
@@ -41,7 +42,8 @@ def display_name(label: str) -> str:
 def summary(db_path: str | Path, humans_only: bool = False) -> dict:
     """Vue d'ensemble : nombre de parties et de donnes, répartition des résultats."""
     db = _connect(db_path)
-    where = "WHERE m.has_humans = 1" if humans_only else ""
+    # Les donnes du Conseiller (parties jouées ailleurs, en partie reconstituées) ne comptent pas.
+    where = "WHERE m.source != 'conseiller'" + (" AND m.has_humans = 1" if humans_only else "")
     matches = db.execute(f"SELECT COUNT(*) n, SUM(finished_at IS NOT NULL) f FROM matches m {where}").fetchone()
     rows = db.execute(
         f"""SELECT d.kind, d.history_json FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
@@ -74,7 +76,7 @@ def summary(db_path: str | Path, humans_only: bool = False) -> dict:
 def players(db_path: str | Path, humans_only: bool = False) -> list[dict]:
     """Statistiques par joueur (chaque bot et chaque humain, identifié par son nom)."""
     db = _connect(db_path)
-    where = "WHERE m.has_humans = 1" if humans_only else ""
+    where = "WHERE m.source != 'conseiller'" + (" AND m.has_humans = 1" if humans_only else "")
     rows = db.execute(
         f"""SELECT d.kind, d.taker, d.points_a, d.points_b, d.outcome_json, m.seats_json
             FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
@@ -151,7 +153,7 @@ def recent_matches(db_path: str | Path, limit: int = 50, humans_only: bool = Fal
     db = _connect(db_path)
     where = "WHERE has_humans = 1" if humans_only else ""
     matches = db.execute(
-        f"""SELECT id, started_at, finished_at, seats_json, has_humans, winner, score_a, score_b
+        f"""SELECT id, started_at, finished_at, source, seats_json, has_humans, winner, score_a, score_b
             FROM matches {where} ORDER BY id DESC LIMIT ?""",
         (limit,),
     ).fetchall()
@@ -175,7 +177,7 @@ def recent_matches(db_path: str | Path, limit: int = 50, humans_only: bool = Fal
             "id": m["id"], "started_at": m["started_at"], "finished_at": m["finished_at"],
             "names": [s.get("name") for s in seats],
             "players": [display_name(player_label(s)) if s.get("kind") != "humain" else s.get("name") for s in seats],
-            "humans": bool(m["has_humans"]), "winner": m["winner"],
+            "humans": bool(m["has_humans"]), "winner": m["winner"], "source": m["source"],
             "scores": [m["score_a"], m["score_b"]] if m["score_a"] is not None else running,
             "deals": rows,
         })
@@ -209,11 +211,27 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
     adviser = HeuristicAgent("regles")
     deal = Deal.from_deck(deck, r["dealer"], rules)
     first_hands = [deal.observation(s)["hand"] for s in range(4)]  # les 5 cartes de la prise
+    # Donne du Conseiller : les conseils donnés au bot (place 0), enregistrés pendant la partie. On
+    # ne donne pas l'avis de « Règles » sur les autres : leurs 5 premières cartes sont reconstituées.
+    notes = json.loads(r["notes_json"]) if "notes_json" in r.keys() and r["notes_json"] else None
+    conseil = notes if notes and notes.get("source") == "conseiller" else None
+    played_actions = []  # actions renseignées dans le Conseiller (sans les annonces automatiques des autres)
     steps = []
     for seat, action in history:
         obs = deal.observation(seat)
         step = {"seat": seat, "action": action, "phase": obs["phase"], "advice": None}
-        if len(obs["legal_actions"]) > 1:
+        if conseil is not None:
+            auto = seat != 0 and action in (DECLARE_YES, DECLARE_NO)
+            if not auto:
+                adv = conseil["advices"].get(str(len(played_actions)))
+                played_actions.append(action)
+                if seat == 0 and adv:
+                    values = {int(a): v for a, v in adv.get("values") or []}
+                    step["conseil"] = {"best": adv["action"], "followed": adv["action"] == action,
+                                       "values": adv.get("values"),
+                                       "gap": round(values[adv["action"]] - values[action], 1)
+                                       if adv["action"] in values and action in values else None}
+        elif len(obs["legal_actions"]) > 1:
             scores = adviser.score_actions(obs)
             best = max(scores, key=scores.get)
             if best != action:
@@ -221,8 +239,15 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         steps.append(step)
         deal.apply(action)
     final = replay(deck, r["dealer"], history, rules)
+    starting = final.starting_hands()
+    if conseil and final.outcome()["kind"] == "redistribution":
+        # Conseiller, tout le monde a passé : aucune carte des autres n'a été vue, leurs mains sont
+        # inventées. On ne montre que celle du bot.
+        first_hands = [first_hands[0], [], [], []]
+        starting = [starting[0], [], [], []]
     return {
         "id": deal_id,
+        "conseil": {"bot": conseil.get("bot_label") or conseil.get("bot")} if conseil else None,
         "names": [s.get("name") for s in seats],
         "kinds": [s.get("kind") for s in seats],
         "dealer": r["dealer"],
@@ -230,7 +255,7 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         "taker": final.taker,
         "trump": final.trump,
         "first_hands": first_hands,
-        "starting_hands": final.starting_hands(),
+        "starting_hands": starting,
         "announced": final.observation(0)["announced"],
         "tricks": final.observation(0)["tricks"],
         "revealed": final.observation(0)["revealed"],

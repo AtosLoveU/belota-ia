@@ -251,8 +251,28 @@ def advise(raw: dict) -> dict:
     if to_play == 0:
         agent = for_humans(make_bot(state.bot, 12345))  # (une vraie partie : 64 donnes imaginées)
         a = agent.choose(obs)
-        out["advice"] = {"action": a, "name": action_name(a) if a >= 32 else card_name(a)}
+        values = getattr(agent, "last_values", None)
+        out["advice"] = {"action": a, "name": action_name(a) if a >= 32 else card_name(a),
+                         # Notes de chaque choix (écart de points espéré), du meilleur au moins bon.
+                         "values": sorted(([int(k), round(float(v), 1)] for k, v in values.items()),
+                                          key=lambda kv: -kv[1]) if values else None}
         out["legal"] = legal
     elif obs["phase"] != "jeu":
         out["legal"] = legal  # les enchères possibles sont les mêmes pour tout le monde
     return out
+
+
+def bot_label(key: str) -> str:
+    return BOTS[key][0] if key in BOTS else key
+
+
+def finished_deal(raw: dict) -> tuple[AdvisorState, Deal]:
+    """La donne terminée, à enregistrer : toutes les cartes ont été jouées, donc chaque main est
+    connue ; seule la répartition des autres joueurs entre leurs 5 premières cartes et les
+    suivantes est inconnue (elle est tirée au hasard, de façon compatible)."""
+    state = AdvisorState.from_json(raw)
+    d = rebuild(state)
+    if d.outcome() is None:
+        raise AdvisorError("la donne n'est pas terminée")
+    return state, d
+
