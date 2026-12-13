@@ -189,11 +189,12 @@ function show(id) {
 }
 
 function render() {
+  // En haut à droite : les boutons de la partie n'ont pas de sens dans le Laboratoire.
+  for (const id of ["btn-help", "btn-new"]) $(id).classList.toggle("hidden", currentView === "labo");
   if (currentView === "labo") {
     show("labo");
     $("overlay").classList.add("hidden");
-    $("btn-sheet").classList.add("hidden");
-    $("btn-stop").classList.add("hidden");
+    for (const id of ["btn-sheet", "btn-stop", "scoreboard"]) $(id).classList.add("hidden");
     return;
   }
   if (!lobby) return;

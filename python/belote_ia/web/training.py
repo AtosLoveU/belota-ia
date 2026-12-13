@@ -11,6 +11,7 @@ une tâche lancée à la main. Une seule tâche à la fois.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -20,7 +21,13 @@ import time
 from pathlib import Path
 
 from ..agents import refresh_bots
-from ..neural import model_label, models_dir, torch_available, version_label, versions_dir
+from ..neural import (
+    model_label,
+    models_dir,
+    torch_available,
+    version_label,
+    versions_dir,
+)
 from ..neural.datagen import DATA_ROOT
 from ..neural.hardware import cpu_info, describe
 from ..neural.jobs import datagen_capacity, estimate, jobs_dir, load_timings
@@ -195,6 +202,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--dataset", ",".join(names), "--epochs", q["epochs"], "--batch", q["batch"], "--lr", q["lr"],
                 "--hidden", q["hidden"], "--name", q["name"]]
+        if p.get("resume"):
+            q["resume"] = True
+            args.append("--reprendre")
         if q["device"] != "auto":
             args += ["--device", q["device"]]
     elif kind == "belief":
@@ -301,6 +311,35 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.terminate()
 
 
+def resume_params(kind: str, q: dict, st: dict) -> dict | None:
+    """Réglages pour reprendre une tâche arrêtée là où elle en était (None : pas de reprise possible)."""
+    if st.get("state") != "stopped" or not q:
+        return None
+    p = dict(q)
+    if kind == "datagen":
+        left = int(q["deals"]) - int(st.get("done") or 0)
+        if left < 10:
+            return None
+        p["deals"] = left  # même jeu de données : les nouvelles donnes s'ajoutent aux anciennes
+    elif kind == "train":
+        if not st.get("resumable"):
+            return None
+        p["resume"] = True
+    elif kind == "selfplay":
+        left = int(q["iterations"]) - int(st.get("done") or 0)
+        if left < 1:
+            return None
+        p["iterations"], p["start"] = left, q["name"]  # on repart du réseau enregistré à l'arrêt
+    elif kind in ("iterate", "bidnet"):
+        left = int(q["rounds"]) - int(st.get("rounds_done") or 0)
+        if left < 1:
+            return None
+        p["rounds"] = left  # le tour en cours au moment de l'arrêt est recommencé
+    else:
+        return None
+    return {"kind": kind, "params": p}
+
+
 class TrainingRunner:
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None
@@ -321,6 +360,11 @@ class TrainingRunner:
     @property
     def log_file(self) -> Path:
         return jobs_dir() / "derniere_tache.log"
+
+    @property
+    def last_job_file(self) -> Path:
+        """Type et réglages de la dernière tâche (pour la reprendre, même après un redémarrage du serveur)."""
+        return jobs_dir() / "derniere_tache.json"
 
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -352,6 +396,9 @@ class TrainingRunner:
         self.kind, self.params = kind, q
         g = gpu_info()
         self.estimate = estimate(kind, q, g["cuda"], g["gpu"])
+        with contextlib.suppress(OSError):
+            self.last_job_file.write_text(json.dumps({"kind": kind, "params": q, "estimate": self.estimate},
+                                                     ensure_ascii=False), encoding="utf-8")
         self.started = time.time()
         self._refreshed = False
 
@@ -366,7 +413,19 @@ class TrainingRunner:
 
     def status(self) -> dict | None:
         if self.proc is None:
-            return None
+            # Serveur redémarré : on montre quand même la dernière tâche terminée ou arrêtée
+            # (pour ses courbes et pour pouvoir la reprendre).
+            try:
+                st = json.loads(self.status_file.read_text(encoding="utf-8"))
+                last = json.loads(self.last_job_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if st.get("state") not in ("done", "stopped", "error") or last.get("kind") != st.get("kind"):
+                return None
+            st.update({"kind": last["kind"], "label": LABELS.get(last["kind"], last["kind"]), "params": last["params"],
+                       "estimate": last.get("estimate"), "running": False, "since": st.get("elapsed", 0)})
+            st["resume"] = resume_params(last["kind"], last["params"], st)
+            return st
         try:
             st = json.loads(self.status_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -385,6 +444,7 @@ class TrainingRunner:
             if not self._refreshed:
                 refresh_bots()  # le nouveau réseau devient disponible comme bot
                 self._refreshed = True
+            st["resume"] = resume_params(self.kind, self.params, st)
         return st
 
     def delete(self, kind: str, name: str) -> str:

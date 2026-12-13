@@ -436,3 +436,20 @@ button.del.confirm { background: var(--bad); border-color: var(--bad); color: #f
 /* Relecture : 5 cartes puis les cartes reçues */
 .hands-split { grid-template-columns: max-content max-content 1fr; }
 .card.turned-card { outline: 2px dashed #f4d76a; outline-offset: 1px; }
+
+/* Laboratoire : cartes et listes repliables */
+.train-steps { align-items: start; }
+details.collapsible { display: block; }
+details.collapsible > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.collapsible > summary::-webkit-details-marker { display: none; }
+details.collapsible > summary::before { content: "▸"; color: var(--muted, #9aa3ad); font-size: 12px; width: 10px; }
+details.collapsible[open] > summary::before { content: "▾"; }
+details.collapsible > summary h2, details.collapsible > summary h3 { display: inline; margin: 0; }
+details.train-card[open] > :not(summary) { margin-top: 7px; }
+details.train-card[open] { display: flex; flex-direction: column; }
+/* Courbes de la tâche en cours */
+.job-charts { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
+.chart-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.train-lists { margin-top: 18px; }
+.train-lists > details.collapsible { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.train-lists > details.collapsible[open] > :not(summary) { margin-top: 8px; }

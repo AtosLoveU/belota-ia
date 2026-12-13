@@ -197,6 +197,7 @@ def train_belief(
         if progress:
             progress(row)
         if job is not None:
+            job.point("Bonne réponse (validation)", "croyance", ep, va, fmt="pct", x_label="époque")
             job.update(phase=f"Époque {ep}/{epochs} · bonne réponse {va:.1%}", done=ep * steps, total=epochs * steps, force=True)
     if not history:
         raise RuntimeError("arrêt avant la fin de la première époque : aucun réseau enregistré")

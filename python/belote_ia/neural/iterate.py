@@ -34,8 +34,8 @@ from .export import ensure_bin
 class Step:
     """Avancement d'une étape, ramené à l'avancement global (pour la barre de progression)."""
 
-    def __init__(self, job, label: str, start: float, width: float) -> None:
-        self.job, self.label, self.start, self.width = job, label, start, width
+    def __init__(self, job, label: str, start: float, width: float, tag: str = "") -> None:
+        self.job, self.label, self.start, self.width, self.tag = job, label, start, width, tag
 
     def update(self, phase: str | None = None, done: float | None = None, total: float | None = None,
                force: bool = False, **extra) -> None:
@@ -51,6 +51,10 @@ class Step:
 
     def should_stop(self) -> bool:
         return self.job is not None and self.job.should_stop()
+
+    def point(self, chart: str, series: str, x: float, y: float, **kw) -> None:
+        if self.job is not None and hasattr(self.job, "point"):
+            self.job.point(chart, f"{series} {self.tag}".strip(), x, y, **kw)
 
 
 def recent_datasets(window: int) -> list[Path]:
@@ -103,7 +107,7 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         span = 1 / rounds
 
         def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
-            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a))
+            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a), tag=f"(tour {k})")
 
         current = best_network()
         hidden = torch.load(current, map_location="cpu", weights_only=False)["hidden"]
@@ -168,6 +172,8 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
                     save_version(dst, name)
                 shutil.copy2(src, dst)
                 ensure_bin(dst)
+        if job is not None:
+            job.point("Candidat contre réseau actuel", "écart", k, mean, fmt="pts", x_label="tour")
         log(f"Tour {k} : candidat contre réseau actuel {mean:+.1f} ± {margin:.1f} → "
             + ("adopté" if promoted else "gardé l'ancien"))
         with open(log_path, "a", encoding="utf-8") as f:
@@ -204,7 +210,7 @@ def main() -> None:
         raise
     adopted = sum(r["adopte"] for r in hist)
     job.finish("stopped" if job.should_stop() else "done",
-               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)")
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) adopté(s)", rounds_done=len(hist))
 
 
 if __name__ == "__main__":

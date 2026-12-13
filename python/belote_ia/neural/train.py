@@ -36,6 +36,12 @@ def load_dataset(data_dir: str | Path | list) -> dict[str, np.ndarray]:
     return {k: np.concatenate([p[k] for p in parts]) for k in ("X", "mask", "action", "value", "phase")}
 
 
+def reprise_path(out: str | Path) -> Path:
+    """Point de reprise d'un apprentissage par imitation : models/reprise/<nom>.pt."""
+    out = Path(out)
+    return out.parent / "reprise" / out.name
+
+
 def pick_device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -56,10 +62,12 @@ def train(
     job=None,
     keep_version: bool = True,
     init: str | Path | None = None,
+    resume: bool = False,
 ) -> dict:
     """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif.
     keep_version : garder une copie datée dans models/versions (non pour un « candidat »).
-    init : réseau de départ (on continue son apprentissage au lieu de partir de zéro)."""
+    init : réseau de départ (on continue son apprentissage au lieu de partir de zéro).
+    resume : reprendre un apprentissage arrêté (fichier models/reprise/<nom>.pt, écrit à chaque époque)."""
     device = device or pick_device()
     out = Path(out) if out else models_dir() / "reseau.pt"
     log_path = Path(log_path) if log_path else out.with_name("train_log.jsonl")
@@ -128,9 +136,25 @@ def train(
     history = []
     t0 = time.time()
     run_id = time.strftime("%Y-%m-%d %H:%M:%S")
+    # Point de reprise : réseau, optimiseur et état du tirage, enregistrés à la fin de chaque époque
+    # (quelques Mo, une fraction de seconde : négligeable devant une époque).
+    # (dans un sous-dossier : il ne doit pas apparaître comme un réseau ni comme un bot)
+    ckpt_path = reprise_path(out)
+    first = 1
+    if resume and ckpt_path.exists():
+        ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        sched.load_state_dict(ck["sched"])
+        rng.bit_generator.state = ck["rng"]
+        history, run_id, first = ck["history"], ck["run"], ck["epoch"] + 1
+        if job is not None:
+            job.update(phase=f"Reprise après l'époque {ck['epoch']}", force=True)
+            for r in history:
+                job.point("Précision (validation)", "précision", r["epoch"], r["val_accuracy"], fmt="pct", x_label="époque")
     if job is not None:
         job.update(phase=f"Apprentissage sur {len(tr_idx):,} décisions ({device})".replace(",", " "), force=True)
-    for ep in range(1, epochs + 1):
+    for ep in range(first, epochs + 1):
         if job is not None and job.should_stop():
             break
         tp, tv, ta = run(tr_idx, True, ep)
@@ -146,11 +170,18 @@ def train(
             f.write(json.dumps(row) + "\n")
         if progress:
             progress(row)
+        ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+                    "rng": rng.bit_generator.state, "history": history, "run": run_id, "epoch": ep}, ckpt_path)
         if job is not None:
+            if hasattr(job, "point"):
+                job.point("Précision (validation)", "précision", ep, va, fmt="pct", x_label="époque")
             job.update(phase=f"Époque {ep}/{epochs} · précision {va:.1%}", done=ep * steps_per_epoch,
                        total=epochs * steps_per_epoch, force=True)
     if not history:
         raise RuntimeError("arrêt avant la fin de la première époque : aucun réseau enregistré")
+    if len(history) and history[-1]["epoch"] == epochs:
+        ckpt_path.unlink(missing_ok=True)  # apprentissage complet : plus besoin du point de reprise
     save_model(model.cpu(), out, {"kind": "imitation", "samples": int(n), "epochs": epochs,
                                    "val_accuracy": history[-1]["val_accuracy"]})
     version = save_version(out, "reseau") if keep_version else None
@@ -174,6 +205,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--device", default=None, help="cuda ou cpu (par défaut : cuda si disponible)")
+    parser.add_argument("--reprendre", action="store_true", help="reprendre un apprentissage arrêté")
     args = parser.parse_args()
 
     def show(r: dict) -> None:
@@ -189,11 +221,12 @@ def main() -> None:
     print(f"Appareil : {args.device or pick_device()}")
     try:
         res = train(data, out, args.epochs, args.batch, args.lr, hidden=args.hidden, device=args.device,
-                    progress=show, job=job)
+                    progress=show, job=job, resume=args.reprendre)
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise
-    job.finish("stopped" if job.should_stop() else "done",
+    ck = reprise_path(res["model"])
+    job.finish("stopped" if job.should_stop() and ck.exists() else "done", resumable=ck.exists(),
                phase=f"Réseau enregistré : {Path(res['model']).name} · précision {res['history'][-1]['val_accuracy']:.1%}")
     print(f"Réseau enregistré : {res['model']} (copie datée : {res['version']})")
 

@@ -241,6 +241,11 @@ def _loop(model, opt, pool, cfg, rng, device, out, log_path, progress, run_id, t
         if done is not None:
             done[0] = it
         if job is not None:
+            job.point("Gain moyen à l'entraînement", "gain", it, row["reward"] * 100, fmt="pts", x_label="itération")
+            if row.get("eval"):
+                e = row["eval"]
+                job.point("Évaluation", "contre Règles", it, e["vs_regles"]["mean"], fmt="pts", x_label="itération")
+                job.point("Évaluation", "avec partenaire moyen", it, e["avec_moyen"]["mean"], fmt="pts", x_label="itération")
             ev = row.get("eval")
             last = f" · dernière évaluation contre Règles {ev['vs_regles']['mean']:+.1f}" if ev else ""
             job.update(phase=f"Itération {it}/{cfg.iterations} · gain moyen {row['reward'] * 100:+.1f} pts/donne{last}",

@@ -340,3 +340,37 @@ def test_tours_du_reseau_de_prise(tmp_path, monkeypatch):
     hist = bidnet.run(rounds=1, deals=4, epochs=1, workers=1, duel_deals=10, play="hybride", worlds=2,
                       log=lambda m: None)
     assert hist[0]["jeux_de_donnees"] == 1
+
+
+def test_reprise_de_l_imitation(tmp_path):
+    """Arrêt après la 1re époque, puis reprise : l'apprentissage continue à l'époque 2."""
+    from belote_ia.neural.datagen import generate
+    from belote_ia.web.training import resume_params
+
+    class Job:
+        def __init__(self, stop_after):
+            self.n, self.stop_after, self.data = 0, stop_after, {}
+
+        def update(self, **kw):
+            pass
+
+        def point(self, chart, series, x, y, **kw):
+            self.data.setdefault(chart, []).append((x, y))
+
+        def should_stop(self):
+            self.n += 1
+            return self.stop_after is not None and len(self.data.get("Précision (validation)", [])) >= self.stop_after
+
+    data = tmp_path / "d"
+    generate(4, data, workers=1, worlds=2, deals_per_shard=2, seed=1)
+    out = tmp_path / "reseau.pt"
+    res = train(data, out, epochs=3, batch=64, device="cpu", job=Job(1), keep_version=False)
+    assert len(res["history"]) == 1 and (tmp_path / "reprise" / "reseau.pt").exists()
+    job = Job(None)
+    res = train(data, out, epochs=3, batch=64, device="cpu", job=job, keep_version=False, resume=True)
+    assert [r["epoch"] for r in res["history"]] == [1, 2, 3]
+    assert not (tmp_path / "reprise" / "reseau.pt").exists()
+    # Réglages de reprise calculés par le serveur
+    assert resume_params("datagen", {"deals": 1000, "dataset": "x"}, {"state": "stopped", "done": 400})["params"]["deals"] == 600
+    assert resume_params("bidnet", {"rounds": 3}, {"state": "stopped", "rounds_done": 1})["params"]["rounds"] == 2
+    assert resume_params("bidnet", {"rounds": 3}, {"state": "done", "rounds_done": 3}) is None

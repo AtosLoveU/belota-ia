@@ -239,6 +239,18 @@ class Progress:
                     return  # simple mise à jour : la suivante passera
                 time.sleep(0.05)
 
+    def point(self, chart: str, series: str, x: float, y: float, fmt: str = "num", x_label: str = "") -> None:
+        """Ajoute un point à une courbe suivie pendant la tâche (affichée en direct dans le Laboratoire).
+
+        fmt : « pct » (0 à 1, affiché en %), « pts » (points, avec signe) ou « num »."""
+        charts = self.data.setdefault("charts", {})
+        c = charts.setdefault(chart, {"fmt": fmt, "x": x_label, "series": {}})
+        pts = c["series"].setdefault(series, [])
+        pts.append([x, round(float(y), 5)])
+        if len(pts) > 600:  # au-delà, on garde un point sur deux (le fichier d'état reste petit)
+            c["series"][series] = pts[::2]
+        self.write()
+
     def should_stop(self) -> bool:
         return bool(self.stop_file and self.stop_file.exists())
 

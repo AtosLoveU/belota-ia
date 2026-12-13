@@ -432,6 +432,28 @@ jouaient des humains. Il comporte cinq pages :
 
 ---
 
+### Entraînement : reprise, cartes repliables, courbes en direct (13 décembre)
+
+- **Reprendre une tâche arrêtée.** Après « Arrêter proprement », un bouton « Reprendre là où elle
+  s'est arrêtée » apparaît (même après un redémarrage du serveur : les réglages de la dernière
+  tâche sont gardés dans `models/jobs/derniere_tache.json`) :
+  - génération (carte 1) : les donnes qui manquent, ajoutées au même jeu de données ;
+  - imitation (carte 2) : à chaque époque, un **point de reprise** (réseau, optimiseur, état du
+    tirage) est écrit dans `models/reprise/<nom>.pt` ; la reprise repart de la dernière époque
+    terminée, exactement comme si rien ne s'était passé. Le fichier est effacé à la fin ;
+  - renforcement (carte 3) : les itérations qui manquent, à partir du réseau enregistré à
+    l'arrêt (l'« élan » de l'optimiseur repart de zéro, sans conséquence notable) ;
+  - itération experte et réseau de prise (cartes 5 et 6) : les tours qui manquent (le tour
+    interrompu est recommencé) ;
+  - réseau de croyance : pas de reprise (tâche courte).
+- **Cartes repliables** : les six cartes, la liste des jeux de données et celle des réseaux
+  sont repliées par défaut ; un clic sur le titre les ouvre (la page s'en souvient tant qu'elle
+  reste ouverte).
+- **Courbes en direct** : chaque tâche envoie ses points dans son fichier d'état (précision par
+  époque, gain par itération, écart des duels par tour…), et le panneau de la tâche les dessine
+  pendant l'entraînement et après. Coût : quelques octets par point, négligeable.
+- Dans le Laboratoire, les boutons de la partie (en haut à droite) sont masqués.
+
 ## Phase 3 : l'arène et le classement Elo
 
 Code : `python/belote_ia/arena.py`. Lancement : `python -m belote_ia.arena --deals 200`, ou depuis

@@ -509,6 +509,7 @@
       <div id="train-lists"></div>
       <div id="train-charts"></div>`;
 
+    makeCollapsible(content());
     for (const b of content().querySelectorAll("button[data-start]")) b.onclick = () => startJob(b.dataset.start);
     for (const kind of ["datagen", "train", "selfplay", "belief", "iterate", "bidnet"]) {
       const card = content().querySelector(`button[data-start="${kind}"]`).closest(".train-card");
@@ -599,6 +600,50 @@
     } catch (e) { toast(e.message); }
   }
 
+  /** Ce que fera la reprise, en clair. */
+  function resumeText(r) {
+    const p = r.params;
+    if (r.kind === "datagen") return `encore ${p.deals.toLocaleString("fr-FR")} donnes, ajoutées au jeu « ${p.dataset} »`;
+    if (r.kind === "train") return "l'apprentissage repart de la dernière époque terminée";
+    if (r.kind === "selfplay") return `encore ${p.iterations} itération(s), à partir du réseau enregistré à l'arrêt`;
+    return `encore ${p.rounds} tour(s) (le tour interrompu est recommencé)`;
+  }
+
+  const CHART_COLORS = ["#4c9fe0", "#e07a4f", "#5fb37a", "#c38be0", "#e0c14c", "#7fd1d1"];
+
+  /** Courbes suivies pendant la tâche (envoyées par la tâche elle-même, sans la ralentir). */
+  function jobCharts(job) {
+    const charts = job.charts || {};
+    const names = Object.keys(charts);
+    if (!names.length) return "";
+    return `<div class="job-charts">${names.map((name) => {
+      const c = charts[name];
+      const fmt = c.fmt === "pct" ? (v) => `${num(100 * v, 1)} %` : c.fmt === "pts" ? (v) => (v >= 0 ? "+" : "") + num(v, 1) : (v) => num(v, 3);
+      const series = Object.entries(c.series).map(([s, pts], i) => ({ name: s, color: CHART_COLORS[i % CHART_COLORS.length], points: pts }));
+      return `<div class="chart-box"><div class="chart-title">${esc(name)}</div>${lineChart(series, { xLabel: c.x || "", yFmt: fmt, zero: c.fmt === "pts" })}</div>`;
+    }).join("")}</div>`;
+  }
+
+  // Cartes et listes repliables (repliées par défaut) ; on retient celles qu'on a ouvertes.
+  const openSections = new Set();
+  function makeCollapsible(root) {
+    for (const card of root.querySelectorAll(".train-card, .train-lists > div")) {
+      if (card.tagName === "DETAILS") continue;
+      const title = card.querySelector("h3, h2");
+      if (!title) continue;
+      const key = title.textContent.trim();
+      const det = document.createElement("details");
+      det.className = card.className + " collapsible";
+      const summary = document.createElement("summary");
+      summary.appendChild(title);
+      det.appendChild(summary);
+      while (card.firstChild) det.appendChild(card.firstChild);
+      det.open = openSections.has(key);
+      det.addEventListener("toggle", () => { if (det.open) openSections.add(key); else openSections.delete(key); });
+      card.replaceWith(det);
+    }
+  }
+
   function renderJobPanel(job) {
     const panel = $("job-panel");
     if (!panel) return;
@@ -620,8 +665,21 @@
         ${running ? ` · reste ~${fmtDuration(eta)}` : ""}${job.estimate ? ` · estimé au départ ${fmtDuration(job.estimate)}` : ""}</div>
       ${running ? `<div class="job-buttons"><button id="job-stop">Arrêter proprement</button>
         <button class="ghost" id="job-kill" title="À utiliser seulement si l'arrêt propre ne répond pas">Forcer l'arrêt</button></div>` : ""}
+      ${job.resume ? `<div class="job-buttons"><button class="primary" id="job-resume">Reprendre là où elle s'est arrêtée</button>
+        <span class="muted" style="font-size:12.5px">${esc(resumeText(job.resume))}</span></div>` : ""}
       ${job.log_tail ? `<details><summary>Voir le message d'erreur</summary><pre>${esc(job.log_tail)}</pre></details>` : ""}
+      ${jobCharts(job)}
     </div>`;
+    if ($("job-resume")) {
+      $("job-resume").onclick = async () => {
+        try {
+          await api("/api/labo/neural/start", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(job.resume) });
+          lastJobState = "running";
+          pollTraining(true);
+        } catch (e) { toast(e.message); }
+      };
+    }
     if ($("job-stop")) $("job-stop").onclick = () => api("/api/labo/neural/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     if ($("job-kill")) $("job-kill").onclick = () => api("/api/labo/neural/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) });
   }
@@ -647,6 +705,7 @@
         <p class="explain">Supprimer un réseau le retire aussi des bots. Ses versions datées restent : on peut repartir de l'une d'elles.
           La suppression est définitive (pas de corbeille).</p></div>
     </div>`;
+    makeCollapsible(el);
     for (const b of el.querySelectorAll("button[data-del-kind]")) {
       b.onclick = async () => {
         // Premier clic : demande de confirmation ; second clic dans les 5 secondes : suppression.

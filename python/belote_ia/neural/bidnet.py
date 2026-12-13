@@ -227,6 +227,9 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
         tr_loss = mse(tr, True)
         sched.step()
         v = mse(val, False)
+        if job is not None and hasattr(job, "point"):
+            job.point("Erreur du réseau de prise (validation)", "réseau", ep, v, x_label="époque")
+            job.point("Erreur du réseau de prise (validation)", "référence", ep, base, x_label="époque")
         log(f"époque {ep}/{epochs} : erreur {tr_loss:.4f} (apprentissage), {v:.4f} (validation), référence {base:.4f}")
         if v < best:
             best = v
@@ -277,7 +280,7 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         base, span = (k - 1) / rounds, 1 / rounds
 
         def step(label: str, a: float, b: float, k=k, base=base, span=span) -> Step:
-            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a))
+            return Step(job, f"Tour {k}/{rounds} · {label}", base + span * a, span * (b - a), tag=f"(tour {k})")
 
         current = bin_path(target) if target.exists() else None
         # Prise de référence pour jouer les donnes : ce réseau s'il existe, sinon (pour le réseau
@@ -334,6 +337,11 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         with open(folder / "historique.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         history.append(row)
+        if job is not None:
+            job.point("Duels de sélection (réseau seul à la carte)", "contre les règles", k, vs_rules[0], fmt="pts", x_label="tour")
+            if vs_cur:
+                job.point("Duels de sélection (réseau seul à la carte)", "contre la prise actuelle", k, vs_cur[0], fmt="pts",
+                          x_label="tour")
         msg = f"Tour {k} : contre les règles {vs_rules[0]:+.1f} ± {vs_rules[1]:.1f}"
         if vs_cur:
             msg += f", contre la prise actuelle {vs_cur[0]:+.1f} ± {vs_cur[1]:.1f}"
@@ -369,7 +377,8 @@ def main() -> None:
         raise
     adopted = sum(r["adopte"] for r in hist)
     job.finish("stopped" if job.should_stop() else "done",
-               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) de prise adopté(s)")
+               phase=f"{len(hist)} tour(s) terminé(s), {adopted} nouveau(x) réseau(x) de prise adopté(s)",
+               rounds_done=len(hist))
 
 
 if __name__ == "__main__":
