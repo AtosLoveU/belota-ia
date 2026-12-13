@@ -148,8 +148,13 @@ def missing_jobs(bots: list[str], target: int, existing: Iterable[PairResult], i
         wanted += [(MODE_PARTNER, a, "reference") for a in bots]
     for mode, a, b in wanted:
         need = target - have.get(pair_key(mode, a, b), 0)
-        if need > 0:
-            jobs.append((mode, a, b, need, rng.getrandbits(32)))
+        # Chaque paire est jouée par morceaux (50 donnes, 20 avec un bot lent), enregistrés dès
+        # qu'ils sont finis : une pause ne perd que les morceaux en cours.
+        size = 20 if max(bot_cost(a), bot_cost(b)) >= 1.0 else 50
+        while need > 0:
+            n = min(size, need)
+            jobs.append((mode, a, b, n, rng.getrandbits(32)))
+            need -= n
     return jobs
 
 

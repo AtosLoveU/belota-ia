@@ -186,6 +186,22 @@ def test_api_arene(tmp_path):
                 break
             time.sleep(0.1)
         assert len(a["elo"]) == 4
+        # Pause d'un tournoi puis reprise : il ne reste rien en pause à la fin.
+        assert client.post("/api/labo/arena", json={"deals": 200, "bots": ["regles", "bon"]}).status_code == 200
+        client.post("/api/labo/arena/cancel", json={"pause": True})
+        for _ in range(600):
+            a = client.get("/api/labo/arena").json()
+            if a["running"] is None:
+                break
+            time.sleep(0.1)
+        if a["paused"]:  # (le tournoi a pu finir avant la pause)
+            assert client.post("/api/labo/arena/resume").status_code == 200
+            for _ in range(600):
+                a = client.get("/api/labo/arena").json()
+                if a["running"] is None:
+                    break
+                time.sleep(0.1)
+        assert a["paused"] is None
         assert client.post("/api/labo/arena/clear").status_code == 200
         assert client.get("/api/labo/arena").json()["elo"] == []
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import time
 from pathlib import Path
@@ -22,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import arena, stats
 from ..agents import BOTS
-from ..evaluation import Cancelled, duel
+from ..evaluation import Cancelled, TeamDuelStats, duel
 from ..heuristic import PROFILES
 from ..records import GameRecorder
 from .session import HUMAN, SeatConfig, TableSession
@@ -108,43 +109,77 @@ ROADMAP = [
 
 
 class DuelRunner:
-    """Lance un duel à la fois, en arrière-plan, et retient son avancement."""
+    """Lance un duel à la fois, en arrière-plan, et retient son avancement.
+
+    Un duel peut être mis en pause : les donnes déjà jouées sont gardées dans un fichier
+    (data/duel_pause.json), et « Reprendre » joue celles qui manquent puis enregistre le tout."""
 
     def __init__(self, recorder: GameRecorder) -> None:
         self.recorder = recorder
         self.running: dict | None = None
 
-    async def start(self, bot_a: str, bot_b: str, n: int) -> None:
+    @property
+    def pause_file(self) -> Path:
+        return Path(self.recorder.path).parent / "duel_pause.json"
+
+    def paused(self) -> dict | None:
+        try:
+            p = json.loads(self.pause_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return {"bot_a": p["bot_a"], "bot_b": p["bot_b"], "done": p["stats"]["deals"], "total": p["total"]}
+
+    def discard(self) -> None:
+        self.pause_file.unlink(missing_ok=True)
+
+    async def resume(self) -> None:
+        try:
+            p = json.loads(self.pause_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise ValueError("aucun duel en pause") from e
+        before = TeamDuelStats(**{**p["stats"], "takes": tuple(p["stats"]["takes"]), "made": tuple(p["stats"]["made"])})
+        await self.start(p["bot_a"], p["bot_b"], p["total"], before=before)
+
+    async def start(self, bot_a: str, bot_b: str, n: int, before: TeamDuelStats | None = None) -> None:
         if self.running is not None:
             raise ValueError("un duel est déjà en cours")
         if bot_a not in BOTS or bot_b not in BOTS:
             raise ValueError("bot inconnu")
         if not 10 <= n <= 20_000:
             raise ValueError("nombre de donnes entre 10 et 20 000")
-        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": 0, "total": n, "cancelling": False,
-                        "started": time.time(), "last": time.time()}
+        if before is None and self.paused():
+            raise ValueError("un duel est en pause : le reprendre ou l'abandonner d'abord")
+        done0 = before.deals if before else 0
+        self.running = {"bot_a": bot_a, "bot_b": bot_b, "done": done0, "total": n, "cancelling": False,
+                        "pausing": False, "started": time.time(), "last": time.time(), "done_at_start": done0}
         state = self.running
 
         def progress(done: int, total: int) -> None:
-            # « started » et « last » servent à l'estimation du temps restant (affichée par la page).
-            state.update(done=done, last=time.time())
+            # « started », « last » et « done_at_start » servent à l'estimation du temps restant.
+            state.update(done=done0 + done, last=time.time())
 
         def work() -> None:
             try:
-                result = duel(bot_a, bot_b, n, seed=random.getrandbits(32), progress=progress,
-                              should_stop=lambda: state["cancelling"])
+                result = duel(bot_a, bot_b, n - done0, seed=random.getrandbits(32), progress=progress,
+                              should_stop=lambda: state["cancelling"] or state["pausing"], before=before)
                 self.recorder.record_duel(result)
-            except Cancelled:
-                pass  # annulé : rien n'est enregistré
+                self.discard()
+            except Cancelled as c:
+                if state["pausing"] and c.partial is not None:
+                    # Pause : on garde les donnes jouées pour reprendre plus tard.
+                    self.pause_file.write_text(json.dumps({"bot_a": bot_a, "bot_b": bot_b, "total": n,
+                                                           "stats": dataclasses.asdict(c.partial)}), encoding="utf-8")
+                else:
+                    self.discard()  # annulé : rien n'est gardé
             finally:
                 self.running = None
 
         asyncio.get_running_loop().run_in_executor(None, work)
 
-    def cancel(self) -> None:
-        """Arrête le duel à la fin de la donne en cours ; il n'est pas enregistré."""
+    def cancel(self, pause: bool = False) -> None:
+        """Arrête le duel à la fin de la donne en cours : en pause (reprise possible) ou annulé."""
         if self.running is not None:
-            self.running["cancelling"] = True
+            self.running["pausing" if pause else "cancelling"] = True
 
 
 class ArenaRunner:
@@ -153,6 +188,24 @@ class ArenaRunner:
     def __init__(self, recorder: GameRecorder) -> None:
         self.recorder = recorder
         self.running: dict | None = None
+
+    @property
+    def pause_file(self) -> Path:
+        return Path(self.recorder.path).parent / "tournoi_pause.json"
+
+    def paused(self) -> dict | None:
+        """Tournoi en pause : objectif et bots choisis (la reprise joue ce qui manque encore)."""
+        try:
+            return json.loads(self.pause_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    async def resume(self) -> None:
+        p = self.paused()
+        if p is None:
+            raise ValueError("aucun tournoi en pause")
+        self.pause_file.unlink(missing_ok=True)
+        await self.start(int(p["deals"]), list(p["bots"]))
 
     async def start(self, deals: int, bots: list[str]) -> None:
         """Joue, pour chaque paire des bots choisis, les donnes qui manquent pour atteindre
@@ -169,7 +222,8 @@ class ArenaRunner:
         if not jobs:
             raise ValueError("rien à jouer : toutes les paires choisies ont déjà assez de donnes "
                              "(augmenter l'objectif pour plus de précision)")
-        self.running = {"done": 0, "total": len(jobs), "deals": deals, "cancelling": False,
+        self.pause_file.unlink(missing_ok=True)
+        self.running = {"done": 0, "total": len(jobs), "deals": deals, "cancelling": False, "pausing": False,
                         "with_slow": any(b in arena.SLOW_BOTS for b in bots), "bots": len(bots)}
         state = self.running
 
@@ -180,19 +234,24 @@ class ArenaRunner:
             try:
                 run_id = self.recorder.start_arena_run(deals)
                 arena.run_tournament(bots, deals_per_pair=deals, progress=progress, jobs=jobs,
-                                     should_stop=lambda: state["cancelling"], status=state.update,
+                                     should_stop=lambda: state["cancelling"] or state["pausing"], status=state.update,
                                      on_result=lambda r: self.recorder.record_arena_pair(run_id, r))
             except Cancelled:
-                pass  # annulé : les duels déjà finis restent enregistrés
+                # Les morceaux de duels déjà finis restent enregistrés dans tous les cas ; en pause, on
+                # retient aussi l'objectif et les bots pour pouvoir reprendre.
+                if state["pausing"]:
+                    self.pause_file.write_text(json.dumps({"deals": deals, "bots": bots}), encoding="utf-8")
             finally:
                 self.running = None
 
         asyncio.get_running_loop().run_in_executor(None, work)
 
-    def cancel(self) -> None:
-        """Arrête le tournoi : les duels en cours sont interrompus, ceux déjà finis restent enregistrés."""
+    def cancel(self, pause: bool = False) -> None:
+        """Arrête le tournoi : les morceaux en cours sont interrompus, ceux déjà finis restent enregistrés."""
         if self.running is not None:
-            self.running["cancelling"] = True
+            self.running["pausing" if pause else "cancelling"] = True
+        elif not pause:
+            self.pause_file.unlink(missing_ok=True)  # abandonner un tournoi en pause
 
 
 class Room:
@@ -385,7 +444,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/labo/duels")
     async def labo_duels() -> dict:
         db_path()
-        return {"running": runner.running, "history": room.recorder.duels(), "bots": {k: v[0] for k, v in BOTS.items()}}
+        return {"running": runner.running, "paused": runner.paused(), "history": room.recorder.duels(),
+                "bots": {k: v[0] for k, v in BOTS.items()}}
 
     @app.post("/api/labo/duels")
     async def labo_duel_start(body: dict) -> dict:
@@ -425,6 +485,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                       "cost": arena.bot_cost(k), "deals": played.get(k, 0)} for k, v in BOTS.items()],
             "stale": len(all_pairs) - len(pairs),
             "running": arena_runner.running,
+            "paused": arena_runner.paused(),
             "elo": arena.elo_ratings(pairs),
             "partner": arena.partner_ratings(pairs),
             "info": room.recorder.arena_info(),
@@ -442,14 +503,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/labo/duels/cancel")
-    async def labo_duel_cancel() -> dict:
-        runner.cancel()
+    async def labo_duel_cancel(body: dict | None = None) -> dict:
+        """Arrêter le duel en cours : {"pause": true} le met en pause (reprise possible), sinon il est annulé."""
+        runner.cancel(bool((body or {}).get("pause", False)))
+        return {"ok": True}
+
+    @app.post("/api/labo/duels/resume")
+    async def labo_duel_resume() -> dict:
+        db_path()
+        try:
+            await runner.resume()
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/labo/duels/discard")
+    async def labo_duel_discard() -> dict:
+        db_path()
+        runner.discard()
         return {"ok": True}
 
     @app.post("/api/labo/arena/cancel")
-    async def labo_arena_cancel() -> dict:
+    async def labo_arena_cancel(body: dict | None = None) -> dict:
         db_path()
-        arena_runner.cancel()
+        arena_runner.cancel(bool((body or {}).get("pause", False)))
+        return {"ok": True}
+
+    @app.post("/api/labo/arena/resume")
+    async def labo_arena_resume() -> dict:
+        db_path()
+        try:
+            await arena_runner.resume()
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
         return {"ok": True}
 
     @app.post("/api/labo/arena/clear")

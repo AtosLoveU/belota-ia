@@ -453,6 +453,13 @@ jouaient des humains. Il comporte cinq pages :
   époque, gain par itération, écart des duels par tour…), et le panneau de la tâche les dessine
   pendant l'entraînement et après. Coût : quelques octets par point, négligeable.
 - Dans le Laboratoire, les boutons de la partie (en haut à droite) sont masqués.
+- **Duels et tournois en pause.** Un duel en cours peut être « mis en pause » : les donnes déjà
+  jouées sont gardées (`data/duel_pause.json`) et « Reprendre » joue celles qui manquent, puis
+  enregistre le duel entier comme s'il n'avait pas été interrompu (« Annuler » jette tout ;
+  « Abandonner » jette un duel en pause). Un tournoi joue désormais chaque paire **par morceaux**
+  (50 donnes, 20 avec un bot lent), enregistrés dès qu'ils sont finis : la pause ne perd que les
+  morceaux en cours, et « Reprendre » relance le même tournoi (même objectif, mêmes bots), qui
+  ne joue que ce qui manque. Les deux survivent à un redémarrage du serveur.
 - « Arrêter proprement » s'appelle « Arrêter proprement (pause) » : la tâche s'arrête à la fin de
   l'étape en cours et peut être reprise.
 - Filtre « Seulement les parties avec des humains » (pages Joueurs et Revoir les parties) : il

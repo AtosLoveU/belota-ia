@@ -207,11 +207,15 @@
         <button class="ghost" id="arena-clear" ${run ? "disabled" : ""}>Effacer les résultats</button>
         <span class="muted" style="font-size:12.5px">${a.info.runs} tournoi(s) enregistré(s)</span>
       </div>
-      ${run ? `<div class="duel-progress">Tournoi en cours${run.with_slow ? " (avec PIMC)" : ""} : ${run.done} / ${run.total || "…"} duels
+      ${!run && a.paused ? `<div class="duel-progress">Tournoi en pause (objectif ${a.paused.deals} donnes par paire,
+        ${a.paused.bots.length} bots) : les morceaux déjà joués sont enregistrés.
+        <button class="primary small" id="arena-resume">Reprendre</button><button class="ghost small" id="arena-discard">Abandonner</button></div>` : ""}
+      ${run ? `<div class="duel-progress">Tournoi en cours${run.with_slow ? " (avec PIMC)" : ""} : ${run.done} / ${run.total || "…"} morceaux de duels
         ${run.deals_total ? `· ${run.deals_done.toLocaleString("fr-FR")} / ${run.deals_total.toLocaleString("fr-FR")} donnes
-          · écoulé ${fmtDuration(run.elapsed)}${run.done ? ` · ≈ ${fmtDuration(run.elapsed / run.done)} par duel` : ""}
+          · écoulé ${fmtDuration(run.elapsed)}${run.done ? ` · ≈ ${fmtDuration(run.elapsed / run.done)} par morceau` : ""}
           · ${run.eta == null ? "temps restant : calcul…" : `reste ≈ ${fmtDuration(run.eta)}`}` : ""}
-        ${run.cancelling ? `<span class="muted">· annulation…</span>` : `<button class="ghost small" id="arena-cancel">Annuler</button>`}
+        ${run.cancelling || run.pausing ? `<span class="muted">· ${run.pausing ? "mise en pause" : "annulation"}…</span>`
+          : `<button class="ghost small" id="arena-pause">Mettre en pause</button><button class="ghost small" id="arena-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${run.deals_total ? (100 * run.deals_done) / run.deals_total : run.total ? (100 * run.done) / run.total : 0}%"></div></div></div>` : ""}
       ${a.elo.length ? `<h2>Bot contre bot</h2>${whiskerChart(a.elo, {
         value: (r) => r.elo, margin: (r) => r.margin, fmt: (v) => num(v, 0), ref: 1500, refLabel: `${a.anchor} (1500)`,
@@ -228,12 +232,16 @@
         $("arena-count").textContent = pairsText();
       };
     }
-    if ($("arena-cancel")) {
-      $("arena-cancel").onclick = async () => {
-        await api("/api/labo/arena/cancel", { method: "POST" });
-        renderArena();
-      };
-    }
+    const arenaPost = async (path, body) => {
+      try {
+        await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+      } catch (e) { toast(e.message); }
+      renderArena();
+    };
+    if ($("arena-cancel")) $("arena-cancel").onclick = () => arenaPost("/api/labo/arena/cancel", { pause: false });
+    if ($("arena-pause")) $("arena-pause").onclick = () => arenaPost("/api/labo/arena/cancel", { pause: true });
+    if ($("arena-resume")) $("arena-resume").onclick = () => arenaPost("/api/labo/arena/resume");
+    if ($("arena-discard")) $("arena-discard").onclick = () => arenaPost("/api/labo/arena/cancel", { pause: false });
     $("arena-go").onclick = async () => {
       try {
         await api("/api/labo/arena", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -808,8 +816,9 @@
   function duelTiming(run) {
     const now = Date.now() / 1000;
     const elapsed = now - run.started;
-    if (!run.done) return `écoulé ${fmtDuration(elapsed)} · première donne en cours…`;
-    const per = (run.last - run.started) / run.done;
+    const doneNow = run.done - (run.done_at_start || 0); // donnes jouées depuis le (re)démarrage
+    if (!doneNow) return `écoulé ${fmtDuration(elapsed)} · première donne en cours…`;
+    const per = (run.last - run.started) / doneNow;
     const rest = Math.max(0, per * (run.total - run.done) - (now - run.last));
     const perTxt = per < 1 ? `${Math.round(per * 1000)} ms` : `${per.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
     return `écoulé ${fmtDuration(elapsed)} · ≈ ${perTxt} par donne · reste ≈ ${fmtDuration(rest)}`;
@@ -841,8 +850,13 @@
       </div>
       ${run ? `<div class="duel-progress">Duel en cours : ${esc(bots[run.bot_a])} contre ${esc(bots[run.bot_b])} ·
         ${run.done} / ${run.total} donnes · ${duelTiming(run)}
-        ${run.cancelling ? `<span class="muted">· annulation à la fin de la donne en cours…</span>` : `<button class="ghost small" id="duel-cancel">Annuler</button>`}
+        ${run.cancelling || run.pausing ? `<span class="muted">· ${run.pausing ? "pause" : "annulation"} à la fin de la donne en cours…</span>`
+          : `<button class="ghost small" id="duel-pause">Mettre en pause</button><button class="ghost small" id="duel-cancel">Annuler</button>`}
         <div class="track"><div class="fill" style="width:${(100 * run.done) / run.total}%"></div></div></div>` : ""}
+      ${!run && d.paused ? `<div class="duel-progress">Duel en pause : ${esc(bots[d.paused.bot_a] || d.paused.bot_a)} contre
+        ${esc(bots[d.paused.bot_b] || d.paused.bot_b)} · ${d.paused.done} / ${d.paused.total} donnes déjà jouées
+        <button class="primary small" id="duel-resume">Reprendre</button><button class="ghost small" id="duel-discard">Abandonner</button>
+        <div class="track"><div class="fill" style="width:${(100 * d.paused.done) / d.paused.total}%"></div></div></div>` : ""}
       <h2>Historique</h2>
       ${d.history.length ? `<table class="data">
         <tr><th>Date</th><th class="l">Bot A</th><th class="l">Bot B</th><th>Donnes</th><th>A − B par donne</th>
@@ -852,12 +866,18 @@
           <td>${x.deals}</td><td>${x.mean_diff >= 0 ? "+" : ""}${num(x.mean_diff)} ± ${num(x.margin)}</td>
           <td class="l">${verdict(x)}</td><td>${pct(x.take_a)} / ${pct(x.take_b)}</td><td>${pct(x.made_a)} / ${pct(x.made_b)}</td></tr>`).join("")}
       </table>` : `<p class="hint">Aucun duel pour l'instant.</p>`}`;
-    if ($("duel-cancel")) {
-      $("duel-cancel").onclick = async () => {
-        await api("/api/labo/duels/cancel", { method: "POST" });
-        renderDuels();
-      };
-    }
+    const post = async (path, body) => {
+      try {
+        await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+      } catch (e) { toast(e.message); }
+      renderDuels();
+    };
+    if ($("duel-cancel")) $("duel-cancel").onclick = () => post("/api/labo/duels/cancel", { pause: false });
+    if ($("duel-pause")) $("duel-pause").onclick = () => post("/api/labo/duels/cancel", { pause: true });
+    if ($("duel-resume")) $("duel-resume").onclick = () => post("/api/labo/duels/resume");
+    if ($("duel-discard")) $("duel-discard").onclick = () => {
+      if (window.confirm("Abandonner le duel en pause ? Les donnes déjà jouées seront perdues.")) post("/api/labo/duels/discard");
+    };
     $("duel-go").onclick = async () => {
       try {
         await api("/api/labo/duels", {

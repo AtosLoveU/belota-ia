@@ -56,7 +56,13 @@ class TeamDuelStats:
 
 
 class Cancelled(Exception):
-    """Duel ou tournoi annulé avant la fin (bouton « Annuler »)."""
+    """Duel ou tournoi arrêté avant la fin (pause ou annulation).
+
+    partial : pour un duel, les donnes déjà jouées (TeamDuelStats), pour pouvoir le reprendre."""
+
+    def __init__(self, partial: "TeamDuelStats | None" = None) -> None:
+        super().__init__("arrêté")
+        self.partial = partial
 
 
 def team_duel(
@@ -80,9 +86,13 @@ def team_duel(
     diffs: list[float] = []
     takes = [0, 0]
     made = [0, 0]
+    def stats() -> TeamDuelStats:
+        return TeamDuelStats(len(diffs), list(diffs), sum(1 for x in diffs if x > 0), sum(1 for x in diffs if x == 0),
+                             sum(1 for x in diffs if x < 0), (takes[0], takes[1]), (made[0], made[1]))
+
     for i in range(n_deals):
         if should_stop is not None and should_stop():
-            raise Cancelled
+            raise Cancelled(stats())
         deal_seed = rng.getrandbits(64)
         dealer = i % 4
         diff = 0.0
@@ -122,6 +132,19 @@ def mean_and_margin(diffs: list[float]) -> tuple[float, float]:
     return mean, 1.96 * math.sqrt(var / n)
 
 
+def merge_stats(a: TeamDuelStats, b: TeamDuelStats) -> TeamDuelStats:
+    """Réunit deux morceaux d'un même duel (avant et après une pause)."""
+    return TeamDuelStats(a.deals + b.deals, a.diffs + b.diffs, a.wins_a + b.wins_a, a.ties + b.ties, a.wins_b + b.wins_b,
+                         (a.takes[0] + b.takes[0], a.takes[1] + b.takes[1]), (a.made[0] + b.made[0], a.made[1] + b.made[1]))
+
+
+def result_from_stats(bot_a: str, bot_b: str, st: TeamDuelStats) -> DuelResult:
+    mean, margin = mean_and_margin(st.diffs)
+    n = max(1, st.deals)
+    return DuelResult(bot_a, bot_b, st.deals, mean, margin, (st.takes[0] / (2 * n), st.takes[1] / (2 * n)),
+                      (st.made[0] / max(1, st.takes[0]), st.made[1] / max(1, st.takes[1])))
+
+
 def duel(
     bot_a: str,
     bot_b: str,
@@ -130,23 +153,22 @@ def duel(
     rules: Rules | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    before: TeamDuelStats | None = None,
 ) -> DuelResult:
     """Duel entre deux bots : chaque équipe est formée de deux exemplaires du même bot.
 
     progress(fait, total) est appelé après chaque donne (pour afficher l'avancement) ;
-    should_stop() est consulté avant chaque donne : s'il répond oui, le duel s'arrête (Cancelled)."""
-    st = team_duel((bot_a, bot_a), (bot_b, bot_b), n_deals, seed, rules, progress, should_stop)
-    mean, margin = mean_and_margin(st.diffs)
-    n = st.deals
-    return DuelResult(
-        bot_a,
-        bot_b,
-        n,
-        mean,
-        margin,
-        (st.takes[0] / (2 * n), st.takes[1] / (2 * n)),
-        (st.made[0] / max(1, st.takes[0]), st.made[1] / max(1, st.takes[1])),
-    )
+    should_stop() est consulté avant chaque donne : s'il répond oui, le duel s'arrête (Cancelled, avec
+    les donnes déjà jouées). before : donnes jouées avant une pause, ajoutées au résultat."""
+    try:
+        st = team_duel((bot_a, bot_a), (bot_b, bot_b), n_deals, seed, rules, progress, should_stop)
+    except Cancelled as c:
+        if before is not None and c.partial is not None:
+            c.partial = merge_stats(before, c.partial)
+        raise
+    if before is not None:
+        st = merge_stats(before, st)
+    return result_from_stats(bot_a, bot_b, st)
 
 
 if __name__ == "__main__":

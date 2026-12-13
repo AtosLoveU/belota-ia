@@ -91,3 +91,23 @@ def test_versions_et_duels_manquants(tmp_path, monkeypatch):
     assert arena.current_pairs([old, legacy]) == [legacy]
     jobs = arena.missing_jobs(["regles", "bon", "moyen"], 30, [legacy], include_partner=False)
     assert sorted((j[1], j[2], j[3]) for j in jobs) == [("bon", "moyen", 30), ("regles", "bon", 20), ("regles", "moyen", 30)]
+
+
+def test_duel_en_pause_puis_repris():
+    """Pause après 5 donnes : les donnes jouées sont gardées et la reprise les ajoute au résultat."""
+    from belote_ia.evaluation import Cancelled, duel
+
+    calls = [0]
+
+    def stop():
+        calls[0] += 1
+        return calls[0] > 5
+
+    try:
+        duel("regles", "aleatoire", 20, seed=1, should_stop=stop)
+        raise AssertionError("le duel aurait dû s'arrêter")
+    except Cancelled as c:
+        partial = c.partial
+    assert partial.deals == 5
+    res = duel("regles", "aleatoire", 15, seed=2, before=partial)
+    assert res.deals == 20
