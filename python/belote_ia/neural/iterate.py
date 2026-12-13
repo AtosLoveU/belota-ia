@@ -129,6 +129,12 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         # 1. Le bot hybride joue (l'étape la plus longue).
         s = step("1/4 génération par le bot hybride", 0.0, 0.7)
         s.update(phase=f"{deals} donnes sur {workers} cœurs", done=0, total=1, force=True)
+        if already:
+            # La barre repart de là où elle en était (et le temps restant ne compte que la suite).
+            s.update(phase=f"reprise : {already} donnes déjà jouées, encore {todo}", done=already, total=deals,
+                     force=True)
+            if job is not None and hasattr(job, "data"):
+                job.offset = job.data.get("done") or 0
         # Petits paquets : une donne du bot hybride est lente, la barre avance ainsi régulièrement.
         shard = max(5, min(50, deals // (workers * 20) or 5))
         n = generate(todo, data, workers, worlds, deals_per_shard=shard, teacher_net=str(ensure_bin(current)),

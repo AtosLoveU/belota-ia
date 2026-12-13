@@ -348,6 +348,11 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
             out_dir, already = part
             todo = max(0, deals - already)
             log(f"Tour {k} : reprise de {out_dir.name} ({already} donnes déjà jouées, encore {todo})")
+            # La barre repart de là où elle en était (et le temps restant ne compte que la suite).
+            s.update(phase=f"reprise : {already} donnes déjà jouées, encore {todo}", done=already, total=deals,
+                     force=True)
+            if job is not None and hasattr(job, "data"):
+                job.offset = job.data.get("done") or 0
         n = generate(todo, net, out_dir, workers, play, worlds, eps=eps, prise=str(reference) if reference else None,
                      partner=partner,
                      should_stop=s.should_stop,

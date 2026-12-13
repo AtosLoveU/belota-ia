@@ -225,7 +225,10 @@ class Progress:
         d = self.data
         d["elapsed"] = round(now - self.t0, 1)
         done, total = d.get("done") or 0, d.get("total") or 0
-        d["eta"] = round(d["elapsed"] / done * (total - done), 1) if done and total else None
+        # Temps restant : d'après la vitesse depuis le début (ou depuis la reprise : `offset` est
+        # l'avancement déjà acquis au démarrage, qu'il ne faut pas compter dans la vitesse).
+        off = getattr(self, "offset", 0)
+        d["eta"] = round(d["elapsed"] / (done - off) * (total - done), 1) if done > off and total else None
         d["pid"] = os.getpid()
         self.status_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.status_file.with_suffix(".tmp")
