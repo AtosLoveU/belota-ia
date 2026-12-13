@@ -1217,3 +1217,31 @@ et imaginer les autres comme « le bot à règles » nuit quand ils jouent autre
 deux options restent disponibles pour de plus longues mesures (classement « avec un partenaire
 humain moyen » de l'arène), mais aucune n'est activée par défaut, sauf le remplacement à une
 table par la prise « partenaire humain » si ce réseau a été entraîné.
+
+### 6.7 Prise selon le score de la partie (essai du 13 décembre, branche `prise-score`)
+
+Question de Loris : le bot tient-il compte du score de la partie ? Non : tous nos bots ne voient
+que la donne en cours et cherchent à rapporter le plus de points en moyenne sur cette donne.
+
+Essai (`neural/scorebid.py`) : un réseau de prise qui voit aussi le score (5 nombres en plus :
+mon score, celui des adversaires, ce qui manque à chacun, les points en litige ; `BeloteNet`
+accepte maintenant une taille d'entrée différente) et qui apprend la probabilité de **gagner la
+partie** selon chaque enchère. Données : 200 000 parties jouées à partir de scores tirés au hasard
+(souvent proches de la fin), carte jouée par le réseau seul, enchères par la prise apprise avec un
+tiers d'exploration (environ un million d'enchères). L'erreur de validation (0,76 contre 1,00 pour
+la référence) montre que le score prédit bien l'issue… mais cela ne suffit pas à mieux choisir.
+
+Sélection : parties complètes de 0 à 501, mêmes donnes des deux côtés (équipes échangées),
+contre la prise apprise, réseau de Loris :
+
+| Variante | Parties gagnées (8 000 parties) |
+|---|---|
+| Prise selon le score, toujours | 48,5 % ± 1,1 |
+| Selon le score seulement en fin de partie (une équipe à 300, 400 ou 450) | 50,6 à 50,8 % ± 1,1 |
+| Prise apprise contre elle-même (contrôle) | 50,0 % ± 1,1 |
+
+Conclusion : **pas de gain mesurable**. Maximiser les points de chaque donne est déjà presque
+optimal ; le score n'aide qu'en toute fin de partie, et l'effet (au plus un point de pourcentage
+de parties gagnées) est trop petit pour être mesuré. Le code reste disponible (bot « Hybride
+(prise selon le score) » si `models/prise/prise_score.pt` existe ; la table et le conseiller lui
+donnent le score), mais rien n'est activé par défaut.

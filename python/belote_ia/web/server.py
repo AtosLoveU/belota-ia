@@ -51,6 +51,7 @@ BOT_EXTRA_DESCRIPTIONS = {
     "hybride_apprise_fin6": "Hybride (prise apprise), avec la fin de donne calculée exactement dès 6 cartes (plus juste, plus lent).",
     "hybride_apprise_hyb": "Hybride, avec un réseau de prise appris sur des donnes jouées par le bot hybride lui-même.",
     "hybride_apprise_humain": "Hybride, avec le réseau de prise appris avec des faux humains pour partenaires. À une table, il remplace automatiquement « Hybride (prise apprise) » quand son partenaire est un humain.",
+    "hybride_score": "Hybride, avec une prise qui tient compte du score de la partie : plus de risques quand il est mené en fin de partie, moins quand il mène.",
     "hybride_apprise_modele": "Hybride (prise apprise), qui imagine son partenaire jouant comme un humain (le bot à règles) plutôt que comme lui-même. À mesurer avec un partenaire humain.",
 }
 

@@ -153,6 +153,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                         "Hybride (prise apprise) + croyance, partenaire humain",
                         hybrid(best, "Hybride (prise apprise) + croyance, partenaire humain", str(belief),
                                bidding="apprise", bid_net=str(prise_hum)))
+            # Prise selon le score de la partie (neural/scorebid.py) : la table lui donne le score.
+            prise_score = models_dir() / "prise" / "prise_score.bin"
+            if prise_score.exists():
+                bots["hybride_score"] = ("Hybride (prise selon le score)",
+                                         hybrid(best, "Hybride (prise selon le score)", bidding="score",
+                                                bid_net=str(prise_score)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

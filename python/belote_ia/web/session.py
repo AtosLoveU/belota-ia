@@ -118,7 +118,11 @@ class TableSession:
     def play_bot_move(self) -> None:
         assert self.bot_to_play()
         seat = self.deal.current_player()
-        action = self.agents[seat].choose(self.deal.observation(seat))
+        agent = self.agents[seat]
+        if hasattr(agent, "match"):  # bots qui tiennent compte du score de la partie
+            agent.match = {"scores": list(self.match.scores), "pot": self.match.litige_pot,
+                           "target": self.target_score}
+        action = agent.choose(self.deal.observation(seat))
         self._apply(seat, action)
 
     def human_action(self, seat: int, action: int) -> None:

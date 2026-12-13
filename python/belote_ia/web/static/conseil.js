@@ -19,7 +19,8 @@
   const firstOf = (dealer) => (dealer + 1) % 4;
 
   function fresh() {
-    st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {} };
+    st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {},
+      scores: prefs.scores || [0, 0], pot: 0 };
     view = null; error = ""; picking = []; showFor = null;
   }
 
@@ -141,6 +142,10 @@
         <label>Bot <select id="cs-bot">${bots.map((b) => `<option value="${esc(b.key)}" ${b.key === st.bot ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
         <label>1er joueur <select id="cs-dealer" title="Le joueur qui parle en premier aux enchères (et joue la première carte)">${NAMES.map((n, i) =>
           `<option value="${i}" ${i === firstOf(st.dealer) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label title="Score de la partie avant cette donne (utile au bot « prise selon le score »)">Score bot
+          <input type="number" id="cs-s0" min="0" max="2000" step="10" value="${st.scores[0]}" style="width:70px"></label>
+        <label>adversaires <input type="number" id="cs-s1" min="0" max="2000" step="10" value="${st.scores[1]}" style="width:70px"></label>
+        <label>litige <input type="number" id="cs-pot" min="0" max="500" step="10" value="${st.pot}" style="width:60px"></label>
         <button class="ghost" id="cs-undo">↶ Annuler la dernière saisie</button>
         <button class="ghost" id="cs-new">Nouvelle donne</button>
       </div>
@@ -164,6 +169,13 @@
     $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = (+e.target.value + 3) % 4; refresh(); };
     $("cs-dealer").disabled = st.actions.length > 0;
     $("cs-new").onclick = () => { fresh(); draw(); };
+    const scoreChange = () => {
+      st.scores = [Math.max(0, +$("cs-s0").value || 0), Math.max(0, +$("cs-s1").value || 0)];
+      st.pot = Math.max(0, +$("cs-pot").value || 0);
+      prefs.scores = st.scores;
+      refresh();
+    };
+    for (const id of ["cs-s0", "cs-s1", "cs-pot"]) $(id).onchange = scoreChange;
     $("cs-undo").onclick = undo;
     for (const el of root().querySelectorAll(".cs-step .card.cs-pick")) el.onclick = () => pick(+el.dataset.card);
     for (const el of root().querySelectorAll("[data-act]")) el.onclick = () => act(+el.dataset.act);

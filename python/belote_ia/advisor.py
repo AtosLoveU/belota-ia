@@ -51,6 +51,8 @@ class AdvisorState:
     rest: list[int] = field(default_factory=list)    # cartes reçues après la prise (3, ou 2 si le bot prend)
     actions: list[tuple[int, int]] = field(default_factory=list)  # (place, action) dans l'ordre
     shown: dict[int, list[int]] = field(default_factory=dict)       # cartes montrées en annonce par les autres
+    scores: list[int] = field(default_factory=lambda: [0, 0])        # score de la partie : [équipe du bot, adversaires]
+    pot: int = 0                                                     # points en litige
 
     @classmethod
     def from_json(cls, d: dict) -> AdvisorState:
@@ -62,6 +64,8 @@ class AdvisorState:
             rest=[int(c) for c in d.get("rest") or []],
             actions=[(int(s), int(a)) for s, a in d.get("actions") or []],
             shown={int(k): [int(c) for c in v] for k, v in (d.get("shown") or {}).items()},
+            scores=[int(x) for x in (d.get("scores") or [0, 0])][:2],
+            pot=int(d.get("pot") or 0),
         )
 
 
@@ -250,6 +254,8 @@ def advise(raw: dict) -> dict:
     legal = d.legal_actions()
     if to_play == 0:
         agent = make_bot(state.bot, 12345)
+        if hasattr(agent, "match"):  # (l'équipe du bot est l'équipe 0 : places 0 et 2)
+            agent.match = {"scores": list(state.scores), "pot": state.pot}
         a = agent.choose(obs)
         out["advice"] = {"action": a, "name": action_name(a) if a >= 32 else card_name(a)}
         out["legal"] = legal

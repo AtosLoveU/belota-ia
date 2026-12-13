@@ -65,7 +65,9 @@ class HybridAgent(Agent):
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
         « recherche » (chaque enchère est essayée dans des donnes imaginées, dont le réseau
-        joue toute la suite). Les annonces sont toujours décidées par le réseau.
+        joue toute la suite), « apprise » (le réseau de prise `bid_net`) ou « score » (un réseau de
+        prise qui voit aussi le score de la partie, donné par la table dans `self.match` : voir
+        neural/scorebid.py). Les annonces sont toujours décidées par le réseau.
         bid_margin : avec « recherche », points d'avance exigés pour prendre plutôt que passer
         (prudence : un réseau faible défend mal dans les donnes imaginées, ce qui rend la prise
         trop flatteuse).
@@ -85,8 +87,11 @@ class HybridAgent(Agent):
         self.bid_margin = bid_margin
         self.endgame = endgame
         self.model_humans = model_humans
-        self.bid_net = RustNet(str(bid_net)) if bidding == "apprise" else None
-        if bidding in ("regles", "apprise"):
+        self.bid_net = RustNet(str(bid_net)) if bidding in ("apprise", "score") else None
+        # Score de la partie, donné par la table avant chaque décision (prise selon le score) :
+        # {"scores": [équipe A, équipe B], "pot": points en litige, "target": score visé}.
+        self.match: dict | None = None
+        if bidding in ("regles", "apprise", "score"):
             from .heuristic import HeuristicAgent
 
             self.bidder: Agent = HeuristicAgent("regles", self.rng.getrandbits(32))
@@ -106,7 +111,14 @@ class HybridAgent(Agent):
             if self.bidding == "recherche" and obs["phase"] != "jeu":
                 return self.search_bid(obs)
             if self.bid_net is not None and obs["phase"] != "jeu":
-                q = self.bid_net.forward(obs["features"])[0]
+                x = obs["features"]
+                if self.bidding == "score":
+                    from .neural.scorebid import TARGET, context
+
+                    m = self.match or {}
+                    x = list(x) + context(obs["seat"] % 2, list(m.get("scores", [0, 0])), int(m.get("pot", 0)),
+                                          int(m.get("target", TARGET)))
+                q = self.bid_net.forward(x)[0]
                 perm = obs["suit_perm"]
                 return max(legal, key=lambda a: q[canonical_action(a, perm)])
             return self.bidder.choose(obs)

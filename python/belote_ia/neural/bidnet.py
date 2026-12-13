@@ -244,7 +244,7 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
 
     # Le réseau a la même forme que le réseau de jeu (pour être calculé par le moteur Rust) :
     # sa tête « politique » donne ici la valeur de chaque action ; la tête « valeur » ne sert pas.
-    model = BeloteNet(hidden).to(device)
+    model = BeloteNet(hidden, X.shape[1]).to(device)  # (taille d'entrée : celle des données)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
 

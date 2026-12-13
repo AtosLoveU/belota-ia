@@ -23,11 +23,14 @@ MODEL_VERSION = 1
 
 
 class BeloteNet(nn.Module):
-    def __init__(self, hidden: int = 512) -> None:
+    def __init__(self, hidden: int = 512, inputs: int = FEATURE_SIZE) -> None:
+        """inputs : taille de l'entrée (la donne vue par le joueur ; le réseau de prise selon le
+        score y ajoute quelques nombres sur le score de la partie)."""
         super().__init__()
         self.hidden = hidden
+        self.inputs = inputs
         self.trunk = nn.Sequential(
-            nn.Linear(FEATURE_SIZE, hidden),
+            nn.Linear(inputs, hidden),
             nn.ReLU(),
             nn.Linear(hidden, hidden),
             nn.ReLU(),
@@ -55,7 +58,8 @@ def save_model(model: nn.Module, path: str | Path, meta: dict | None = None) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     kind = "croyance" if isinstance(model, BeliefNet) else "jeu"
     torch.save(
-        {"version": MODEL_VERSION, "kind": kind, "hidden": model.hidden, "state": model.state_dict(), "meta": meta or {}},
+        {"version": MODEL_VERSION, "kind": kind, "hidden": model.hidden, "inputs": getattr(model, "inputs", FEATURE_SIZE),
+         "state": model.state_dict(), "meta": meta or {}},
         path,
     )
     export_bin(model, bin_path(path))
@@ -95,7 +99,8 @@ def load_any(path: str | Path, device: str = "cpu") -> tuple[nn.Module, dict]:
     if ckpt.get("version") != MODEL_VERSION:
         raise ValueError(f"version de modèle incompatible : {ckpt.get('version')}")
     cls = BeliefNet if ckpt.get("kind") == "croyance" else BeloteNet
-    model = cls(ckpt["hidden"]).to(device)
+    model = (BeliefNet(ckpt["hidden"]) if cls is BeliefNet
+             else BeloteNet(ckpt["hidden"], ckpt.get("inputs", FEATURE_SIZE))).to(device)
     model.load_state_dict(ckpt["state"])
     model.eval()
     return model, ckpt.get("meta", {})
@@ -105,7 +110,7 @@ def load_model(path: str | Path, device: str = "cpu") -> tuple[BeloteNet, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
     if ckpt.get("version") != MODEL_VERSION:
         raise ValueError(f"version de modèle incompatible : {ckpt.get('version')}")
-    model = BeloteNet(ckpt["hidden"]).to(device)
+    model = BeloteNet(ckpt["hidden"], ckpt.get("inputs", FEATURE_SIZE)).to(device)
     model.load_state_dict(ckpt["state"])
     model.eval()
     return model, ckpt.get("meta", {})

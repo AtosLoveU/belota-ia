@@ -447,6 +447,30 @@ def test_reprise_garde_temps_et_courbes(tmp_path, monkeypatch):
     assert st["elapsed"] >= 600
 
 
+def test_prise_selon_le_score(tmp_path, monkeypatch):
+    """Génération (parties à partir de scores au hasard), apprentissage, sélection, et bot hybride."""
+    from belote_ia import Deal
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.neural import scorebid
+    from belote_ia.table import play_deal
+
+    monkeypatch.setenv("BELOTA_MODELS", str(tmp_path / "models"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "models").mkdir()
+    save_model(BeloteNet(64), tmp_path / "models" / "reseau.pt")
+    row = scorebid.run(matches=6, epochs=1, workers=1, duel_pairs=2, log=lambda m: None)
+    assert row["encheres"] > 0
+    cand = scorebid.score_path().with_name("candidat_score.bin")
+    ag = [HybridAgent(tmp_path / "models" / "reseau.bin", k, worlds=2, threads=1, bidding="score", bid_net=cand)
+          for k in range(4)]
+    for a in ag:
+        a.match = {"scores": [480, 300], "pot": 0}
+    play_deal(Deal.from_seed(1, 0), ag)
+    m = scorebid.MatchState([495, 100], 0)
+    m.record({"kind": "reussi", "points": [20, 142]})
+    assert m.winner == 0 and m.scores == [515, 242]
+
+
 def test_lignes_de_commande_des_tours(tmp_path):
     """Les commandes des cartes 5 et 6 vont jusqu'au bout et écrivent leur état final."""
     import json
