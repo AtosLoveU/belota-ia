@@ -178,6 +178,9 @@ python -m belote_ia.neural.bidnet --tours 3
 
 Aussi disponible dans le Laboratoire, page « Entraînement », carte 6.
 
+Bot « Hybride (prise apprise, inférence) » : il déduit les mains cachées des cartes déjà jouées
+(les mondes imaginés où les autres auraient joué autrement comptent moins). Voir GUIDE 6.8.
+
 **Conseiller** (onglet du même nom) : faire jouer un bot dans une vraie partie, en lui disant ce
 qu'il voit ; il dit s'il prend, s'il annonce et quelle carte il joue.
 

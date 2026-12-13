@@ -121,6 +121,19 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Fusion de stratégies** : défaut du PIMC. En calculant chaque monde comme si on voyait toutes
   les cartes, on suppose qu'on saura jouer différemment selon la vraie répartition, alors qu'on
   ne la connaît pas.
+- **Vraisemblance** : chance d'observer ce qui s'est réellement passé (les cartes jouées) si une
+  hypothèse (un monde imaginé) était vraie. Plus elle est haute, plus l'hypothèse est crédible.
+- **Règle de Bayes / inférence** : mettre à jour ce qu'on croit à partir de ce qu'on observe : la
+  probabilité d'un monde est proportionnelle à sa vraisemblance (GUIDE 6.8).
+- **Rééchantillonnage** : à partir de mondes pondérés, en tirer un nouveau lot au hasard selon leurs
+  poids : les mondes lourds reviennent plusieurs fois, les légers disparaissent.
+- **Dégénérescence** : défaut du rééchantillonnage quand quelques poids écrasent les autres : il ne
+  reste que très peu de mondes différents, et la décision devient fragile.
+- **Ensemble d'information** : toutes les situations qu'un joueur ne peut pas distinguer avec ce
+  qu'il sait (sa main, les cartes jouées, les enchères).
+- **ISMCTS** (*Information Set Monte Carlo Tree Search*) : recherche en arbre qui raisonne sur
+  l'ensemble d'information du joueur plutôt que sur un monde précis, en tirant un monde différent
+  à chaque essai.
 - **Alpha-bêta** : algorithme qui explore l'arbre des coups possibles en évitant les branches inutiles.
 - **Table de transposition** : mémoire des positions déjà calculées, pour ne pas refaire le calcul.
 - **MTD(f)** : façon de trouver la valeur exacte d'une position par une suite de questions

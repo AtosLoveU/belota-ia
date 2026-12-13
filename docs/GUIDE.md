@@ -1225,3 +1225,73 @@ et imaginer les autres comme « le bot à règles » nuit quand ils jouent autre
 deux options restent disponibles pour de plus longues mesures (classement « avec un partenaire
 humain moyen » de l'arène), mais aucune n'est activée par défaut, sauf le remplacement à une
 table par la prise « partenaire humain » si ce réseau a été entraîné.
+
+### 6.8 Inférence : deviner les mains d'après les cartes jouées (13 décembre, branche `recherche-avancee`)
+
+**Le problème.** Pour décider, l'hybride imagine 32 répartitions des cartes cachées (des
+« mondes »). Il ne garde que celles qui respectent les certitudes (« il n'a plus de cœur »),
+mais toutes les autres comptent autant, même les plus invraisemblables. Un humain, lui, déduit :
+« s'il avait l'as, il l'aurait joué ».
+
+**L'idée (règle de Bayes).** Un monde est d'autant plus probable que, dans ce monde, les autres
+joueurs auraient joué les cartes qu'ils ont réellement jouées. Pour chaque monde imaginé, on
+rejoue la donne depuis le début et, à chaque carte d'un autre joueur, on demande au réseau de
+jeu : « à sa place, avec sa main dans ce monde, quelle chance avais-tu de jouer cette carte ? ».
+Le poids du monde est le produit de ces chances (la **vraisemblance**). On imagine 3 fois plus de
+mondes (96), puis on en tire 32 selon leur poids (**rééchantillonnage**) : les mondes
+invraisemblables disparaissent, les plausibles reviennent plusieurs fois.
+
+Réglages (`HybridParams` dans `engine/src/hybrid.rs`, options de `HybridAgent`) :
+- `infer` : 0 = pas d'inférence, 1 = complète, entre les deux = plus modérée (puissance des poids) ;
+- `infer_pool` : combien de fois plus de mondes on imagine avant de trier (3) ;
+- `infer_eps` : **prudence**. On suppose qu'un joueur joue comme le réseau, sauf dans une part
+  `infer_eps` des cas où il joue n'importe quelle carte permise. Sans cela, une seule carte
+  « surprenante » (les autres ne sont pas le réseau !) élimine presque tous les mondes.
+
+**Mesures (cloud, réseau de Loris).** D'abord la qualité des mondes : la part des cartes cachées
+placées chez le bon joueur, à partir du 3e pli (40 donnes jouées par l'hybride,
+`hybrid_worlds` dans les liaisons Python sert à ce test) :
+
+| Réglage | Cartes bien placées | Mondes différents sur 32 |
+|---|---|---|
+| Sans inférence | 49,7 % | 24,0 |
+| Inférence complète | 54,0 % | 8,9 |
+| Complète, prudence 0,1 | 53,8 % | 14,4 |
+| Complète, prudence 0,25 | 53,2 % | 17,3 |
+
+L'inférence devine donc vraiment mieux les mains, mais sans prudence elle garde trop peu de mondes
+différents (on parle de **dégénérescence**) : la décision repose sur une dizaine de mondes au lieu
+de 32. Puis le résultat en jeu (duels de 800 donnes dupliquées contre Hybride (prise apprise)) :
+
+| Réglage | Écart |
+|---|---|
+| Inférence complète | −3,4 ± 3,1 |
+| Inférence à moitié (0,5) | −0,4 ± 2,9 |
+| Complète, prudence 0,1 | −1,8 ± 2,9 |
+| Complète, prudence 0,25 | +1,8 ± 3,0 |
+| Complète, prudence 0,25, 2e série | −0,5 ± 2,7 |
+| Prudence 0,25, les deux séries (1 600 donnes) | +0,6 ± 2,0 environ |
+
+**Conclusion.** Mieux deviner les mains ne se traduit pas par plus de points mesurables : tous les
+écarts restent dans le bruit (aucun gain de plus de 2 points par donne). Une explication probable : dans les mondes imaginés, la suite de
+la donne est jouée par le réseau, qui ne voit pas les cartes cachées ; une meilleure répartition
+change donc peu ses choix. Le réglage le plus prometteur (prudence 0,25) est disponible comme bot
+« Hybride (prise apprise, inférence) » (environ 1,6 fois plus lent) pour une mesure plus longue
+chez Loris si l'on veut trancher (2 000 donnes au moins), mais il n'est pas activé par défaut.
+
+#### Et la recherche « à ensembles d'information » (ISMCTS) ?
+
+L'**ISMCTS** (*Information Set Monte Carlo Tree Search*) construit un arbre de recherche sur ce
+que le joueur sait (son **ensemble d'information** : toutes les situations qu'il ne peut pas
+distinguer), en tirant un monde différent à chaque essai. Son avantage sur le PIMC : il évite la
+**fusion de stratégies** (jouer chaque monde comme si on voyait les cartes) et il améliore aussi
+nos coups suivants, pas seulement le coup actuel.
+
+Notre hybride a déjà l'essentiel de ce premier avantage : la suite des donnes imaginées est jouée
+par le réseau, qui ne voit que sa propre main (seule la fin calculée, à 5 cartes, « voit » tout).
+Ce qui lui manque, c'est le second : il essaie chaque carte maintenant, puis laisse le réseau
+jouer tout le reste. Un ISMCTS demanderait plusieurs milliers d'essais par décision pour faire
+mieux, soit environ 4 fois plus lent que l'hybride, pour un gain incertain. Le levier le plus sûr
+reste l'**itération experte** (carte 5) : le réseau apprend à imiter l'hybride, et un meilleur
+réseau rend aussitôt la recherche meilleure, puisque c'est lui qui joue les mondes imaginés.
+

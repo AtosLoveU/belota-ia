@@ -83,7 +83,8 @@ def bot_cost(bot: str) -> float:
     if bot == "hybride_recherche":
         return 5.0
     if bot.startswith("hybride"):
-        return 4.0 if "m128" in bot else 2.0 if "m64" in bot else 1.0
+        cost = 4.0 if "m128" in bot else 2.0 if "m64" in bot else 1.0
+        return cost * 1.6 if "inference" in bot else cost
     return 0.02
 
 

@@ -698,13 +698,8 @@ fn pimc_scores(
         .collect())
 }
 
-/// Recherche hybride (phase 6.3) : note de chaque carte jouable, en faisant jouer la fin de
-/// la donne par le réseau `net` (fichier .bin) dans `worlds` mondes imaginés.
-#[pyfunction]
-#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, belief = None, endgame = 0, humans = 0))]
-#[allow(clippy::too_many_arguments)]
-fn hybrid_scores(
-    py: Python<'_>,
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn hybrid_setup(
     obs: &Bound<'_, PyDict>,
     net: &str,
     worlds: usize,
@@ -714,7 +709,15 @@ fn hybrid_scores(
     belief: Option<&str>,
     endgame: u32,
     humans: u8,
-) -> PyResult<Vec<(u32, f64)>> {
+    infer: f32,
+    infer_pool: usize,
+    infer_eps: f32,
+) -> PyResult<(
+    PimcInput,
+    belote_engine::hybrid::PublicInfo,
+    Rules,
+    belote_engine::hybrid::HybridParams,
+)> {
     let input = pimc_input_from_obs(obs)?;
     let belief = belief_from_obs(obs, belief, input.seat)?;
     let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
@@ -753,7 +756,69 @@ fn hybrid_scores(
         net,
         endgame,
         humans,
+        infer,
+        infer_pool,
+        infer_eps,
     };
+    Ok((input, public, rules, params))
+}
+
+/// Pour les tests : les mondes imaginés par la recherche hybride (mains actuelles des 4 joueurs
+/// dans chaque monde), avec ou sans inférence.
+#[pyfunction]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, belief = None, endgame = 0, humans = 0, infer = 0.0, infer_pool = 3, infer_eps = 0.0))]
+#[allow(clippy::too_many_arguments)]
+fn hybrid_worlds(
+    py: Python<'_>,
+    obs: &Bound<'_, PyDict>,
+    net: &str,
+    worlds: usize,
+    seed: u64,
+    threads: usize,
+    rules: Option<PyRef<'_, PyRules>>,
+    belief: Option<&str>,
+    endgame: u32,
+    humans: u8,
+    infer: f32,
+    infer_pool: usize,
+    infer_eps: f32,
+) -> PyResult<Vec<Vec<Vec<u32>>>> {
+    let (input, public, rules, params) = hybrid_setup(
+        obs, net, worlds, seed, threads, rules, belief, endgame, humans, infer, infer_pool,
+        infer_eps,
+    )?;
+    let deals =
+        py.detach(|| belote_engine::hybrid::hybrid_worlds(&input, &public, &rules, &params));
+    Ok(deals
+        .iter()
+        .map(|d| (0..4u8).map(|p| ids(d.hand(p))).collect())
+        .collect())
+}
+
+/// Recherche hybride (phase 6.3) : note de chaque carte jouable, en faisant jouer la fin de
+/// la donne par le réseau `net` (fichier .bin) dans `worlds` mondes imaginés.
+#[pyfunction]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, belief = None, endgame = 0, humans = 0, infer = 0.0, infer_pool = 3, infer_eps = 0.0))]
+#[allow(clippy::too_many_arguments)]
+fn hybrid_scores(
+    py: Python<'_>,
+    obs: &Bound<'_, PyDict>,
+    net: &str,
+    worlds: usize,
+    seed: u64,
+    threads: usize,
+    rules: Option<PyRef<'_, PyRules>>,
+    belief: Option<&str>,
+    endgame: u32,
+    humans: u8,
+    infer: f32,
+    infer_pool: usize,
+    infer_eps: f32,
+) -> PyResult<Vec<(u32, f64)>> {
+    let (input, public, rules, params) = hybrid_setup(
+        obs, net, worlds, seed, threads, rules, belief, endgame, humans, infer, infer_pool,
+        infer_eps,
+    )?;
     let scores =
         py.detach(|| belote_engine::hybrid::hybrid_scores(&input, &public, &rules, &params));
     Ok(scores
@@ -765,7 +830,7 @@ fn hybrid_scores(
 /// Enchères par la recherche : note de chaque enchère possible (passer, prendre…), en faisant
 /// jouer toute la suite de la donne par le réseau `net` dans `worlds` donnes imaginées.
 #[pyfunction]
-#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, endgame = 0, humans = 0))]
+#[pyo3(signature = (obs, net, worlds = 32, seed = 0, threads = 1, rules = None, endgame = 0, humans = 0, infer = 0.0, infer_pool = 3, infer_eps = 0.0))]
 #[allow(clippy::too_many_arguments)]
 fn hybrid_bid_scores(
     py: Python<'_>,
@@ -777,6 +842,9 @@ fn hybrid_bid_scores(
     rules: Option<PyRef<'_, PyRules>>,
     endgame: u32,
     humans: u8,
+    infer: f32,
+    infer_pool: usize,
+    infer_eps: f32,
 ) -> PyResult<Vec<(u32, f64)>> {
     let get = |k: &str| -> PyResult<Bound<'_, PyAny>> {
         obs.get_item(k)?
@@ -818,6 +886,9 @@ fn hybrid_bid_scores(
         net,
         endgame,
         humans,
+        infer,
+        infer_pool,
+        infer_eps,
     };
     let scores = py.detach(|| belote_engine::hybrid::hybrid_bid_scores(&info, &rules, &params));
     Ok(scores
@@ -1026,6 +1097,7 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(heuristic_card_scores, m)?)?;
     m.add_function(wrap_pyfunction!(pimc_sample_worlds, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(hybrid_worlds, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_bid_scores, m)?)?;
     m.add_function(wrap_pyfunction!(parse_card, m)?)?;
     m.add_function(wrap_pyfunction!(action_name, m)?)?;

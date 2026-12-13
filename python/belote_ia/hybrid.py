@@ -61,6 +61,9 @@ class HybridAgent(Agent):
         endgame: int = 5,
         bid_net: str | Path | None = None,
         model_humans: str = "",
+        infer: float = 0.0,
+        infer_pool: int = 3,
+        infer_eps: float = 0.0,
     ) -> None:
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
@@ -71,13 +74,19 @@ class HybridAgent(Agent):
         trop flatteuse).
         endgame : fin de donne calculée. Quand il reste `endgame` cartes (ou moins) au joueur qui
         doit jouer, la suite des donnes imaginées est calculée exactement par le solveur au lieu
-        d'être jouée par le réseau. 0 = jamais.
+        d'être jouée par le réseau. 0 = jamais ; 5 par défaut : mesuré +6 points par donne, sans
+        ralentir (le solveur est très rapide sur si peu de cartes).
         bid_net : avec bidding="apprise", le réseau de prise (neural/bidnet.py) : l'enchère choisie
         est celle dont la valeur prédite est la plus haute (annonces : bot à règles).
         model_humans : modélisation des humains dans les donnes imaginées. « partenaire » : la carte
         de mon partenaire y est jouée par le bot à règles (comme un humain), « autres » : celle des
-        trois autres joueurs ; « » : tout le monde est joué par le réseau. 5 par défaut : mesuré +6 points par donne,
-        sans ralentir (le solveur est très rapide sur si peu de cartes)."""
+        trois autres joueurs ; « » : tout le monde est joué par le réseau.
+        infer : inférence. Les mondes imaginés sont pondérés par la vraisemblance des cartes que les
+        autres ont réellement jouées (le réseau, à leur place, les aurait-il jouées avec cette
+        main ?), à la puissance `infer` (0 : non ; 1 : complète). On tire `infer_pool` fois plus
+        de mondes, puis on garde les plus vraisemblables. infer_eps : part des cas où l'on suppose
+        qu'un joueur joue n'importe quelle carte permise (prudence, voir GUIDE 6.8).
+        """
         self.rng = random.Random(seed)
         self.net_path = str(net)
         self.policy = RustNetAgent(net)
@@ -85,6 +94,7 @@ class HybridAgent(Agent):
         self.bid_margin = bid_margin
         self.endgame = endgame
         self.model_humans = model_humans
+        self.infer, self.infer_pool, self.infer_eps = infer, infer_pool, infer_eps
         self.bid_net = RustNet(str(bid_net)) if bidding == "apprise" else None
         if bidding in ("regles", "apprise"):
             from .heuristic import HeuristicAgent
@@ -142,4 +152,5 @@ class HybridAgent(Agent):
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
         return hybrid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
-                             self.rules, self.belief, self.endgame, self.humans_mask(obs))
+                             self.rules, self.belief, self.endgame, self.humans_mask(obs),
+                             self.infer, self.infer_pool, self.infer_eps)

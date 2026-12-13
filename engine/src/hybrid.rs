@@ -25,12 +25,12 @@ use std::sync::Arc;
 use crate::cards::{Card, CardSet};
 use crate::deal::{Action, Deal, Phase};
 use crate::features::{canonical_action, encode};
+use crate::heuristic::{card_scores, HeuristicInput};
 use crate::legal::legal_cards_in;
 use crate::nn::Mlp;
 use crate::pimc::{infer, sample_world_with, Belief, PimcInput};
 use crate::rng::Rng;
 use crate::rules::Rules;
-use crate::heuristic::{card_scores, HeuristicInput};
 use crate::solver::{Position, Solver};
 use crate::trick::team_of;
 
@@ -61,6 +61,18 @@ pub struct HybridParams {
     /// carte est imité, dans les donnes imaginées, par le bot à règles au lieu du réseau (un
     /// humain moyen joue « comme les règles », pas comme le réseau, ni parfaitement en fin de donne).
     pub humans: u8,
+    /// Inférence : les mondes imaginés sont pondérés par la vraisemblance des cartes que les
+    /// autres ont réellement jouées (probabilité que le réseau, à leur place et avec leur main
+    /// dans ce monde, joue ces cartes-là), élevée à la puissance `infer` (0 = pas d'inférence,
+    /// 1 = inférence complète ; entre les deux : plus prudent).
+    pub infer: f32,
+    /// Avec l'inférence : on tire `infer_pool` fois plus de mondes, puis on en garde `worlds`
+    /// selon leur poids (les mondes improbables sont écartés).
+    pub infer_pool: usize,
+    /// Prudence de l'inférence : on suppose que les autres jouent comme le réseau, sauf dans une
+    /// part `infer_eps` des cas où ils jouent n'importe quelle carte permise. Évite qu'une seule
+    /// carte « surprenante » élimine presque tous les mondes (les autres ne sont pas le réseau).
+    pub infer_eps: f32,
 }
 
 /// Carte qu'aurait jouée le bot à règles (modèle d'un joueur humain), ou None s'il ne s'agit
@@ -109,6 +121,24 @@ pub fn net_action(net: &Mlp, deal: &Deal, seat: u8) -> Action {
         .expect("au moins une action")
 }
 
+/// Log-probabilité que le réseau, à la place de `p`, choisisse `action` (softmax sur les actions légales).
+fn net_log_prob(net: &Mlp, deal: &Deal, p: u8, action: Action, eps: f64) -> f64 {
+    let legal = deal.legal_actions();
+    if legal.len() <= 1 {
+        return 0.0;
+    }
+    let (feats, perm) = encode(&deal.observation(p));
+    let out = net.forward(&feats);
+    let logit = |a: Action| out[0][canonical_action(a, &perm) as usize] as f64;
+    let m = legal
+        .iter()
+        .map(|&a| logit(a))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let z: f64 = legal.iter().map(|&a| (logit(a) - m).exp()).sum();
+    let prob = (logit(action) - m).exp() / z;
+    ((1.0 - eps) * prob + eps / legal.len() as f64).ln()
+}
+
 /// Reconstruit la donne dans un monde imaginé, jusqu'au moment de la décision.
 /// `world` : les mains actuelles des 4 joueurs dans ce monde.
 pub fn rebuild(
@@ -117,6 +147,19 @@ pub fn rebuild(
     rules: &Rules,
     world: &[CardSet; 4],
 ) -> Option<Deal> {
+    rebuild_weighted(input, public, rules, world, None).map(|(d, _)| d)
+}
+
+/// Comme `rebuild`, et avec `net` : renvoie aussi la log-vraisemblance des cartes jouées par les
+/// autres joueurs dans ce monde (somme des log-probabilités que le réseau les joue).
+pub fn rebuild_weighted(
+    input: &PimcInput,
+    public: &PublicInfo,
+    rules: &Rules,
+    world: &[CardSet; 4],
+    net: Option<(&Mlp, f64)>,
+) -> Option<(Deal, f64)> {
+    let mut loglik = 0.0;
     // Mains de départ = mains actuelles + cartes déjà jouées par chacun.
     let mut start = *world;
     let plays: Vec<(u8, Card)> = input
@@ -158,6 +201,11 @@ pub fn rebuild(
         if p != s {
             return None;
         }
+        if let Some((net, eps)) = net {
+            if p != input.seat {
+                loglik += net_log_prob(net, &d, p, Action::Play(c), eps);
+            }
+        }
         d.apply(Action::Play(c)).ok()?;
         next.next();
     }
@@ -170,11 +218,38 @@ pub fn rebuild(
         d.apply(Action::Declare(public.announced[input.seat as usize]))
             .ok()?;
     }
-    Some(d)
+    Some((d, loglik))
+}
+
+/// Tire `n` éléments selon leurs poids (tirage « systématique » : peu de hasard en plus).
+fn resample<T: Clone>(items: &[(T, f64)], n: usize, rng: &mut Rng) -> Vec<T> {
+    let total: f64 = items.iter().map(|(_, w)| w).sum();
+    if items.is_empty() || total <= 0.0 {
+        return items.iter().take(n).map(|(t, _)| t.clone()).collect();
+    }
+    let step = total / n as f64;
+    let mut u = (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64 * step;
+    let mut out = Vec::with_capacity(n);
+    let mut acc = 0.0;
+    for (t, w) in items {
+        acc += w;
+        while u < acc && out.len() < n {
+            out.push(t.clone());
+            u += step;
+        }
+    }
+    out
 }
 
 /// Joue la fin de la donne avec le réseau ; renvoie l'écart de points (équipe de `seat` − l'autre).
-pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8, rules: &Rules, endgame: u32, humans: u8) -> f64 {
+pub fn rollout(
+    net: &Mlp,
+    mut deal: Deal,
+    seat: u8,
+    rules: &Rules,
+    endgame: u32,
+    humans: u8,
+) -> f64 {
     let mut solver: Option<Solver> = None;
     while let Some(p) = deal.current_player() {
         if humans & (1 << p) != 0 && deal.phase() == Phase::Playing {
@@ -216,6 +291,47 @@ pub fn rollout(net: &Mlp, mut deal: Deal, seat: u8, rules: &Rules, endgame: u32,
     pts[me] as f64 - pts[1 - me] as f64
 }
 
+/// Les mondes imaginés (donnes reconstruites au moment de la décision) de la recherche hybride.
+pub fn hybrid_worlds(
+    input: &PimcInput,
+    public: &PublicInfo,
+    rules: &Rules,
+    params: &HybridParams,
+) -> Vec<Deal> {
+    let inf = infer(input, rules);
+    let mut rng = Rng::new(params.seed);
+    if params.infer > 0.0 {
+        // Inférence : plus de mondes candidats, pondérés par la vraisemblance du jeu des autres.
+        let pool = params.worlds * params.infer_pool.max(1);
+        let cands: Vec<(Deal, f64)> = (0..pool)
+            .filter_map(|_| sample_world_with(input, &inf, params.belief.as_ref(), &mut rng))
+            .filter_map(|w| {
+                rebuild_weighted(
+                    input,
+                    public,
+                    rules,
+                    &w,
+                    Some((&params.net, params.infer_eps as f64)),
+                )
+            })
+            .collect();
+        let best = cands
+            .iter()
+            .map(|(_, l)| *l)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let weighted: Vec<(Deal, f64)> = cands
+            .into_iter()
+            .map(|(d, l)| (d, ((l - best) * params.infer as f64).exp()))
+            .collect();
+        resample(&weighted, params.worlds, &mut rng)
+    } else {
+        (0..params.worlds)
+            .filter_map(|_| sample_world_with(input, &inf, params.belief.as_ref(), &mut rng))
+            .filter_map(|w| rebuild(input, public, rules, &w))
+            .collect()
+    }
+}
+
 /// Note de chaque carte jouable (écart moyen de points de donne).
 pub fn hybrid_scores(
     input: &PimcInput,
@@ -227,12 +343,7 @@ pub fn hybrid_scores(
     if legal.len() <= 1 {
         return legal.iter().map(|c| (c, 0.0)).collect();
     }
-    let inf = infer(input, rules);
-    let mut rng = Rng::new(params.seed);
-    let deals: Vec<Deal> = (0..params.worlds)
-        .filter_map(|_| sample_world_with(input, &inf, params.belief.as_ref(), &mut rng))
-        .filter_map(|w| rebuild(input, public, rules, &w))
-        .collect();
+    let deals = hybrid_worlds(input, public, rules, params);
     if deals.is_empty() {
         return legal.iter().map(|c| (c, 0.0)).collect();
     }
@@ -251,7 +362,8 @@ pub fn hybrid_scores(
                         for (k, &c) in cards.iter().enumerate() {
                             let mut dc = d.clone();
                             dc.apply(Action::Play(c)).expect("carte jouable");
-                            s[k] += rollout(net, dc, input.seat, rules, params.endgame, params.humans);
+                            s[k] +=
+                                rollout(net, dc, input.seat, rules, params.endgame, params.humans);
                         }
                     }
                     s

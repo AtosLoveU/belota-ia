@@ -89,14 +89,14 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
             def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5,
-                       model_humans="", worlds=32):
+                       model_humans="", worlds=32, infer=0.0, infer_eps=0.0):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
                     return HybridAgent(ensure_bin(pt), seed, worlds=worlds, belief=belief_bin, name=label, bidding=bidding,
                                        bid_margin=margin, bid_net=bid_net, endgame=endgame,
-                                       model_humans=model_humans)
+                                       model_humans=model_humans, infer=infer, infer_eps=infer_eps)
 
                 return make
 
@@ -132,6 +132,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_apprise_m64_fin6"] = ("Hybride (prise apprise, 64 mondes, fin 6)",
                                                     hybrid(best, "Hybride (prise apprise, 64 mondes, fin 6)",
                                                            bidding="apprise", bid_net=str(prise), worlds=64, endgame=6))
+                # Inférence : les donnes imaginées sont pondérées par la vraisemblance des cartes déjà
+                # jouées par les autres (GUIDE 6.8). Environ 1,6 fois plus lent.
+                bots["hybride_apprise_inference"] = ("Hybride (prise apprise, inférence)",
+                                                     hybrid(best, "Hybride (prise apprise, inférence)",
+                                                            bidding="apprise", bid_net=str(prise),
+                                                            infer=1.0, infer_eps=0.25))
                 # Modélisation du partenaire au jeu de la carte : dans les donnes imaginées, la carte du
                 # partenaire est jouée par le bot à règles (comme un humain) et non par le réseau.
                 bots["hybride_apprise_modele"] = ("Hybride (prise apprise, modèle du partenaire)",

@@ -279,6 +279,38 @@ def test_encheres_par_la_recherche(tmp_path):
         play_deal(Deal.from_seed(seed, seed % 4), agents)  # aucun coup illégal
 
 
+def test_inference_des_mondes(tmp_path):
+    """Avec l'inférence, les mondes imaginés restent cohérents : ma main, 32 cartes en tout,
+    et le bon nombre de mondes ; un bot hybride avec inférence joue une donne complète."""
+    from belote_ia import Deal
+    from belote_ia._moteur import hybrid_worlds
+    from belote_ia.agents import make_bot
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.table import play_deal
+
+    torch.manual_seed(2)
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    net = str(tmp_path / "n.bin")
+    bidder = make_bot("regles", 1)
+    d = Deal.from_seed(7, 1)
+    checked = 0
+    while (s := d.current_player()) is not None:
+        o = d.observation(s)
+        if o["phase"] == "jeu" and len(o["tricks"]) >= 2 and len(o["legal_actions"]) > 1:
+            for infer, eps in ((0.0, 0.0), (1.0, 0.0), (1.0, 0.25)):
+                worlds = hybrid_worlds(o, net, 8, 3, 1, None, None, 0, 0, infer, 3, eps)
+                assert len(worlds) == 8
+                for w in worlds:
+                    assert sorted(w[s]) == sorted(d.hand(s))
+                    played = sum(len(t["cards"]) for t in o["tricks"]) + len(o["current_trick"]["cards"])
+                    assert sum(len(h) for h in w) + played == 32
+            checked += 1
+        d.apply(bidder.choose(o))
+    assert checked
+    agents = [HybridAgent(net, k, worlds=4, threads=1, bidding="regles", infer=1.0, infer_eps=0.25) for k in range(4)]
+    play_deal(Deal.from_seed(4, 0), agents)  # aucun coup illégal
+
+
 def test_iteration_experte(tmp_path, monkeypatch):
     """Un tour complet (génération, imitation, renforcement, duel) sur un tout petit exemple."""
     from belote_ia.neural import iterate
