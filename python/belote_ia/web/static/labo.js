@@ -393,8 +393,11 @@
       (au moins 100 000 donnes par tour).`,
     "it-deals": `Donnes jouées par le bot hybride à chaque tour (environ 12 décisions par donne). C'est l'étape la plus longue.`,
     "it-worlds": `Mondes imaginés par la recherche à chaque décision du professeur. Plus = professeur plus fort mais plus lent.`,
-    "it-iterations": `Itérations de renforcement après l'imitation, comme à l'étape 3.`,
-    "it-duel": `Donnes du duel « nouveau réseau contre réseau actuel » (réseaux seuls, rapide). Le nouveau n'est adopté que s'il gagne.`,
+    "it-iterations": `Itérations de renforcement après l'imitation, comme à l'étape 3. 0 conseillé : mesuré, le renforcement
+      fait perdre environ 7 points par donne au réseau qui vient d'imiter le bot hybride.`,
+    "it-duel": `Donnes du duel « nouveau réseau contre réseau actuel ». Le nouveau n'est adopté que s'il gagne nettement.`,
+    "it-selection": `Réseaux seuls : rapide (quelques secondes), mais mesuré le 13/12 : un réseau plus fort seul (+5,9) ne rendait
+      pas le bot hybride plus fort (−2,0 ± 2,0). Bots hybrides : chaque réseau joue dans le bot hybride, comme en vrai (environ 5 minutes pour 4 000 donnes sur 15 cœurs).`,
     "bl-epochs": `Passages sur toutes les données. La bonne réponse plafonne vite (vers 10 époques) : au-delà, peu de gain.`,
     "bl-hidden": `Neurones par couche cachée (2 couches). 256 suffit pour ~500 000 situations.`,
     "sp-snapshots": `Chaque adversaire du réseau est soit une ancienne version de lui-même (enregistrée régulièrement
@@ -509,15 +512,17 @@
         </div>
         <div class="train-card">
           <h3>5. Itération experte <small class="muted">(phase 6)</small></h3>
-          <p class="explain">Le bot hybride devient le professeur du réseau, tour après tour (génération, imitation, renforcement, duel). Les anciens réseaux restent dans les versions.</p>
+          <p class="explain">Le bot hybride devient le professeur du réseau, tour après tour (génération, imitation, renforcement facultatif, duel). Les anciens réseaux restent dans les versions.</p>
           ${field("it-rounds", "Tours", numInput("it-rounds", 1, 1, 50), "")}
           ${field("it-deals", "Donnes par tour", numInput("it-deals", 20000, 100, 1000000, 1000), "")}
           ${field("it-worlds", "Mondes de la recherche", numInput("it-worlds", 24, 4, 128, 4), "")}
           ${field("it-epochs", "Époques d'imitation", numInput("it-epochs", 15, 1, 200), "")}
           ${field("it-size", "Taille du réseau", `<select id="it-size"><option value="0">Celle du réseau actuel (il continue)</option>
             <option value="768">768 (réseau neuf)</option><option value="1024">1024 (réseau neuf)</option></select>`, "")}
-          ${field("it-iterations", "Itérations de renforcement", numInput("it-iterations", 300, 0, 100000, 10), "")}
-          ${field("it-duel", "Donnes du duel de sélection", numInput("it-duel", 2000, 100, 50000, 100), "")}
+          ${field("it-iterations", "Itérations de renforcement", numInput("it-iterations", 0, 0, 100000, 10), "")}
+          ${field("it-selection", "Duel de sélection", `<select id="it-selection"><option value="hybride">Bots hybrides (conseillé)</option>
+            <option value="reseau">Réseaux seuls (rapide)</option></select>`, "")}
+          ${field("it-duel", "Donnes du duel de sélection", numInput("it-duel", 4000, 100, 50000, 100), "")}
           ${field("it-workers", "Cœurs utilisés", numInput("it-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
           <div class="est" id="est-iterate"></div>
           <button class="primary" data-start="iterate" ${t.torch && t.models.some((m) => !m.belief) ? "" : "disabled"}>Lancer</button>
@@ -564,6 +569,7 @@
     if (kind === "iterate") return {
       rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),
       iterations: +v("it-iterations"), duel: +v("it-duel"), workers: +v("it-workers"), size: +v("it-size"),
+      selection: v("it-selection"),
     };
     if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset"), teacher: v("dg-teacher") };
     if (kind === "train") return {

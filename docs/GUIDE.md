@@ -1118,7 +1118,7 @@ environ 2,5 fois plus rapide que le PIMC à mondes égaux, donc cette générati
 | 1. Génération | le bot hybride (réseau actuel + croyance si elle existe) joue `--donnes` donnes | ~70 % |
 | 2. Imitation | un **candidat**, copie du réseau actuel, apprend à imiter ces décisions (données des 3 derniers tours, `--fenetre`) | court |
 | 3. Renforcement | le candidat progresse en jouant (`--iterations`, part d'adversaires forts `--forts`) | ~25 % |
-| 4. Sélection | duel candidat contre réseau actuel, réseaux seuls (`--duel` donnes, rapide) | court |
+| 4. Sélection | duel candidat contre réseau actuel (`--duel` donnes) : bots hybrides (`--selection hybride`, par défaut) ou réseaux seuls (rapide) | court |
 
 Le candidat n'est **adopté** que s'il gagne le duel **nettement** (écart supérieur à la moitié
 de la marge d'erreur ; avant, un écart à peine positif suffisait, et on adoptait des réseaux
@@ -1135,8 +1135,46 @@ réseau actuel). En partant du réseau actuel, il garde tout ce qu'il savait et 
 corriger ses choix là où l'hybride joue autrement. Les données des derniers tours sont
 réutilisées (une « fenêtre glissante »), comme dans AlphaZero.
 
-Réglages par défaut : 20 000 donnes, 24 mondes, 15 époques, 300 itérations, duel de 2 000
-donnes. Sur le PC de Loris, la génération va à environ 1 000 donnes par minute.
+Réglages par défaut : 20 000 donnes, 24 mondes, 15 époques, **0 itération de renforcement**,
+duel de sélection **entre bots hybrides** de 4 000 donnes. Sur le PC de Loris, la génération va à environ 1 000 donnes par minute.
+
+#### Le renforcement défaisait l'imitation (13 décembre)
+
+Sur les 6 derniers tours chez Loris, un seul était adopté. En rejouant les fichiers du dernier
+tour (`models/iteration/`), duels réseaux seuls sur 10 000 donnes :
+
+| Duel | Écart |
+|---|---|
+| Candidat **après imitation seule** contre le réseau actuel | **+5,9 ± 0,9** |
+| Le même **après 300 itérations de renforcement** contre le réseau actuel | −1,1 ± 1,0 |
+| Imitation seule contre imitation + renforcement | +7,3 ± 1,0 |
+
+L'imitation apprend donc bien du bot hybride, mais le renforcement qui suivait (PPO, contre
+lui-même et d'autres bots) lui faisait « oublier » ce savoir : le duel de sélection comparait un
+candidat abîmé, d'où les refus. C'est pourquoi le renforcement est désormais à 0 par défaut :
+l'itération experte devient « l'hybride joue, le réseau l'imite, on garde s'il gagne », comme
+dans AlphaZero. (Le renforcement restait utile au début, phase 5, quand le professeur était le
+PIMC, moins fort.)
+
+**Mais un réseau plus fort seul ne fait pas un bot hybride plus fort.** Le même candidat (imitation
+seule, +5,9 en réseau seul), placé dans le bot hybride (prise apprise, 32 mondes) contre le bot
+hybride avec le réseau actuel : −1,4 ± 2,9 puis −2,6 ± 2,9 (1 600 donnes : environ −2,0 ± 2,0).
+Le réseau sert à jouer la suite des donnes imaginées, et le meilleur joueur n'est pas forcément
+celui qui donne les estimations les plus utiles à la recherche. Or le duel de sélection comparait
+les réseaux seuls. D'où la nouvelle option **« Duel de sélection : bots hybrides »** (par défaut,
+`--selection hybride`, fonction `duel_hybrids`) : chaque candidat est essayé dans le bot hybride,
+sur tous les cœurs, et n'est adopté que si **le bot hybride** progresse nettement.
+
+Nous avons aussi essayé des **cibles douces** : faire apprendre au réseau la note de chaque carte
+donnée par la recherche (et pas seulement la carte choisie), avec une répartition
+softmax(note ÷ T). Sur 38 000 décisions : −1,3 ± 0,8 contre l'imitation habituelle. Abandonné.
+
+Une mesure qui aide à comprendre où on en est : sur 1 133 positions de jeu de la carte, notées
+avec 256 mondes (la « référence »), le choix du réseau seul coûte en moyenne environ 4 points
+par décision par rapport au meilleur choix de la référence, contre 1,5 point pour l'hybride à 24
+mondes et 1,1 à 64 mondes. Le réseau a donc encore beaucoup à apprendre de l'hybride, et comme
+c'est lui qui joue la suite des donnes imaginées, chaque progrès du réseau rend aussi
+l'hybride meilleur.
 
 ### 6.5 Le réseau de prise (`neural/bidnet.py`)
 

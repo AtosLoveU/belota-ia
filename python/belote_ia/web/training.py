@@ -295,6 +295,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         if p.get("size"):
             q["size"] = _num(p, "size", 128, 2048)
             args += ["--taille", q["size"]]
+        if p.get("selection") == "hybride":
+            q["selection"] = "hybride"
+            args += ["--selection", "hybride"]
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")

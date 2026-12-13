@@ -132,6 +132,13 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   à partir d'exemples pour qu'elle prenne de bonnes décisions.
 - **Apprentissage par renforcement** : apprendre par essais et erreurs, en étant « récompensé » par
   les points gagnés.
+- **Oubli (catastrophique)** : quand un réseau qui apprend une nouvelle tâche (ou avec une autre
+  méthode) perd ce qu'il savait faire avant. Ici, le renforcement effaçait ce que l'imitation
+  venait d'apprendre (GUIDE 6.4).
+- **Cibles douces** : au lieu d'apprendre seulement « la bonne réponse », le réseau apprend une
+  répartition de probabilités sur toutes les réponses (ici, d'après la note de chaque carte).
+- **Regret** : ce qu'on perd en moyenne en jouant un coup au lieu du meilleur coup (ici, en
+  points, d'après une recherche de référence très précise).
 - **Self-play** : l'IA s'entraîne en jouant contre elle-même.
 - **Distillation** : un réseau apprend à imiter un autre bot (ex. le bot PIMC) pour démarrer avec un
   bon niveau.

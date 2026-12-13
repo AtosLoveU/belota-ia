@@ -91,13 +91,61 @@ def duel_nets(a: Path, b: Path, deals: int, seed: int = 0) -> tuple[float, float
     return mean_and_margin(st.diffs)
 
 
-def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 300,
-            duel_deals: int = 2000, workers: int | None = None, strong: float = 0.5, window: int = 3,
+def _hybrid_chunk(job: tuple) -> object:
+    """Un morceau de duel « bot hybride avec le réseau a » contre « bot hybride avec le réseau b »."""
+    a, b, prise, worlds, seed, n = job
+    os.environ["BELOTA_PIMC_THREADS"] = "1"
+    from ..agents import BOTS
+    from ..evaluation import team_duel
+    from ..hybrid import HybridAgent
+
+    def make(net):
+        return lambda s: HybridAgent(net, s, worlds=worlds, threads=1, bidding="apprise" if prise else "reseau",
+                                     bid_net=prise)
+
+    BOTS["_hyb_a"], BOTS["_hyb_b"] = ("candidat", make(a)), ("actuel", make(b))
+    return team_duel(("_hyb_a", "_hyb_a"), ("_hyb_b", "_hyb_b"), n, seed)
+
+
+def duel_hybrids(a: Path, b: Path, deals: int, workers: int, seed: int = 0, worlds: int = 32,
+                 progress=None, should_stop=None) -> tuple[float, float]:
+    """Écart moyen (et marge) du bot hybride construit sur le réseau a contre celui construit sur b
+    (même prise : le réseau de prise s'il existe), en donnes dupliquées, sur plusieurs cœurs.
+    Plus lent que `duel_nets`, mais mesure ce qui compte : la force du bot hybride."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    from ..evaluation import mean_and_margin, merge_stats
+
+    prise = models_dir() / "prise" / "prise.bin"
+    prise_s = str(prise) if prise.exists() else None
+    size = 20
+    jobs = [(str(ensure_bin(a)), str(ensure_bin(b)), prise_s, worlds, seed * 100_003 + i, min(size, deals - i * size))
+            for i in range((deals + size - 1) // size)]
+    total, done = None, 0
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_hybrid_chunk, j) for j in jobs]
+        for f in as_completed(futs):
+            st = f.result()
+            total = st if total is None else merge_stats(total, st)
+            done += 1
+            if progress:
+                progress(done, len(jobs))
+            if should_stop and should_stop():
+                for g in futs:
+                    g.cancel()
+                break
+    return mean_and_margin(total.diffs) if total else (0.0, 0.0)
+
+
+def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 0,
+            duel_deals: int = 4000, workers: int | None = None, strong: float = 0.5, window: int = 3,
             lr: float = 3e-4, job=None, log=print, resume: bool = False, skip: int = 0,
-            size: int = 0) -> list[dict]:
+            size: int = 0, selection: str = "hybride") -> list[dict]:
     """size : taille du réseau candidat. 0 (ou la taille actuelle) : le candidat part du réseau
     actuel. Une autre taille : un réseau neuf de cette taille, entraîné sur les données des
-    derniers tours (il lui faut beaucoup de données : augmenter `deals`)."""
+    derniers tours (il lui faut beaucoup de données : augmenter `deals`).
+    selection : « reseau » (duel des réseaux seuls, rapide) ou « hybride » (duel des bots hybrides
+    construits sur chaque réseau : plus lent, mais c'est la force de l'hybride qui compte)."""
     import torch
 
     from .ppo import Config
@@ -186,14 +234,21 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         if s.should_stop():
             break
 
-        # 4. Comparaison (réseaux seuls : rapide).
+        # 4. Comparaison : réseaux seuls (rapide) ou bots hybrides (plus juste).
         s = step("4/4 comparaison", 0.97, 1.0)
-        s.update(phase=f"duel de {duel_deals} donnes", done=0, total=1, force=True)
-        mean, margin = duel_nets(cand_rl, current, duel_deals, seed=k)
+        if selection == "hybride":
+            s.update(phase=f"duel des bots hybrides, {duel_deals} donnes", done=0, total=1, force=True)
+            mean, margin = duel_hybrids(cand_rl, current, duel_deals, workers, seed=k,
+                                        progress=lambda d, t, s=s: s.update(done=d, total=t),
+                                        should_stop=s.should_stop)
+        else:
+            s.update(phase=f"duel de {duel_deals} donnes", done=0, total=1, force=True)
+            mean, margin = duel_nets(cand_rl, current, duel_deals, seed=k)
         # Adopté seulement s'il gagne nettement (plus de la moitié de la marge d'erreur) : sinon
         # on adopterait des réseaux « meilleurs » par simple chance.
         promoted = mean > margin / 2
         row = {"tour": k, "date": time.strftime("%Y-%m-%d %H:%M:%S"), "donnees": data.name, "decisions": n,
+               "selection": selection,
                "precision_imitation": acc, "ecart": mean, "marge": margin, "adopte": promoted,
                "minutes": round((time.time() - t0) / 60, 1)}
         if promoted:
@@ -221,8 +276,10 @@ def main() -> None:
     parser.add_argument("--donnes", type=int, default=20000, help="donnes jouées par le bot hybride à chaque tour")
     parser.add_argument("--mondes", type=int, default=24, help="mondes de la recherche hybride")
     parser.add_argument("--epochs", type=int, default=15)
-    parser.add_argument("--iterations", type=int, default=300, help="itérations de renforcement à chaque tour")
-    parser.add_argument("--duel", type=int, default=2000, help="donnes du duel candidat contre réseau actuel")
+    # Renforcement : 0 par défaut. Mesuré le 13/12 : après l'imitation, 300 itérations de
+    # renforcement font perdre 7 points par donne au candidat (il « oublie » le bot hybride).
+    parser.add_argument("--iterations", type=int, default=0, help="itérations de renforcement à chaque tour (0 conseillé)")
+    parser.add_argument("--duel", type=int, default=4000, help="donnes du duel candidat contre réseau actuel")
     parser.add_argument("--forts", type=float, default=0.5, help="part d'adversaires forts pendant le renforcement")
     parser.add_argument("--fenetre", type=int, default=3, help="nombre de derniers jeux de données utilisés")
     parser.add_argument("--lr", type=float, default=3e-4, help="vitesse d'apprentissage de l'imitation")
@@ -231,6 +288,8 @@ def main() -> None:
     parser.add_argument("--deja", type=int, default=0, help="tours déjà faits avant une pause (reprise)")
     parser.add_argument("--taille", type=int, default=0,
                         help="taille du réseau candidat (0 : celle du réseau actuel, qu'il continue)")
+    parser.add_argument("--selection", choices=["reseau", "hybride"], default="hybride",
+                        help="duel de sélection : réseaux seuls (rapide) ou bots hybrides (plus juste)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -240,7 +299,8 @@ def main() -> None:
     job.update(phase="Démarrage", done=0, total=1000, force=True)
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
-                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, size=args.taille, log=lambda m: print(m, flush=True))
+                       args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, size=args.taille,
+                       selection=args.selection, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

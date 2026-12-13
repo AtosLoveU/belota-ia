@@ -311,6 +311,10 @@ def test_iteration_experte(tmp_path, monkeypatch):
     assert len(hist) == 1 and hist[0]["decisions"] > 0
     assert (tmp_path / "models" / "iteration" / "historique.jsonl").exists()
     assert (tmp_path / "models" / "reseau.bin").exists()
+    # Sélection par un duel des bots hybrides (chacun construit sur un réseau).
+    hist = iterate.iterate(rounds=1, deals=4, worlds=2, epochs=1, duel_deals=4, workers=1,
+                           log=lambda m: None, selection="hybride")
+    assert hist[0]["selection"] == "hybride"
 
 
 def test_fin_de_donne_calculee(tmp_path):
