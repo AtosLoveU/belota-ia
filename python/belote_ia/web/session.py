@@ -58,7 +58,8 @@ class TableSession:
         self.rules = Rules(target_score=target_score)
         self.rng = random.Random(seed)
         self.agents: dict[int, Agent] = {
-            i: table_bot(s.bot, self.rng.getrandbits(32), seats[(i + 2) % 4].kind == HUMAN)
+            i: table_bot(s.bot, self.rng.getrandbits(32), seats[(i + 2) % 4].kind == HUMAN,
+                         any(x.kind == HUMAN for x in seats))
             for i, s in enumerate(seats) if s.kind == BOT
         }
         self.match = Match(self.rules)

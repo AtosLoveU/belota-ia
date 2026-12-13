@@ -1091,6 +1091,17 @@ réglage avec la croyance.
 5 cartes est le réglage par défaut de tous les bots hybrides (et du professeur de
 l'itération experte) : c'est le meilleur, sans ralentir.
 
+#### 64 mondes face aux humains (13 décembre)
+
+Duels de 1 000 donnes chez Loris contre Hybride (prise apprise), 32 mondes : 64 mondes +2,8 ± 2,5 ;
+128 mondes +3,1 ± 2,3 ; fin calculée dès 6 cartes +0,3 ± 2,7 ; 64 mondes et fin 6 +1,4 ± 2,4.
+Imaginer plus de donnes aide donc un peu, 64 suffit (128 est deux fois plus lent pour presque
+rien), et la fin 6 n'apporte rien. Dans une **partie avec au moins un humain** et dans le
+**Conseiller**, les bots hybrides imaginent donc au moins 64 donnes par décision (`for_humans` et
+`HUMAN_TABLE_WORLDS` dans `agents.py`) : une demi-seconde de plus par décision ne se voit pas
+contre un humain. L'arène et les duels gardent les réglages du catalogue (32 mondes), pour que
+l'historique des résultats reste comparable.
+
 ### 6.4 L'itération experte (`neural/iterate.py`, carte 5 du Laboratoire)
 
 Puisque le bot hybride est bien plus fort que le réseau seul, il peut devenir son **professeur** :

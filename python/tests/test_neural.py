@@ -262,6 +262,21 @@ def test_bot_hybride(tmp_path):
     assert (tmp_path / "d.npz").exists()
 
 
+def test_bots_face_aux_humains():
+    """Face à des humains, un bot qui imagine des donnes en imagine au moins 64 ; les autres ne changent pas."""
+    from belote_ia.agents import HUMAN_TABLE_WORLDS, for_humans, make_bot
+
+    class FakeSearch:
+        worlds = 32
+
+    assert for_humans(FakeSearch()).worlds == HUMAN_TABLE_WORLDS == 64
+    big = FakeSearch()
+    big.worlds = 128
+    assert for_humans(big).worlds == 128
+    regles = make_bot("regles", 1)
+    assert for_humans(regles) is regles and not hasattr(regles, "worlds")
+
+
 def test_encheres_par_la_recherche(tmp_path):
     """La prise par la recherche note toutes les enchères légales et joue des donnes complètes."""
     from belote_ia import Deal

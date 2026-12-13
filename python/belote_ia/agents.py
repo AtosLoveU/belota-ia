@@ -184,14 +184,30 @@ PARTNER_HUMAN_VARIANT = {"hybride_apprise": "hybride_apprise_humain",
                          "hybride_apprise_croyance": "hybride_apprise_croyance_humain"}
 
 
-def table_bot(kind: str, seed: int | None, partner_is_human: bool) -> Agent:
+#: Face à des humains (parties, conseiller), les bots hybrides imaginent au moins ce nombre de
+#: donnes par décision : mesuré +3 points par donne pour 64 au lieu de 32 (128 ne fait guère
+#: mieux), et une demi-seconde de plus par décision ne se voit pas contre un humain. L'arène et
+#: les duels gardent les réglages du catalogue, pour que l'historique reste comparable.
+HUMAN_TABLE_WORLDS = 64
+
+
+def for_humans(agent: Agent) -> Agent:
+    """Règle un bot pour jouer avec ou contre des humains (plus de donnes imaginées)."""
+    if hasattr(agent, "worlds") and agent.worlds < HUMAN_TABLE_WORLDS:
+        agent.worlds = HUMAN_TABLE_WORLDS
+    return agent
+
+
+def table_bot(kind: str, seed: int | None, partner_is_human: bool, humans_at_table: bool = False) -> Agent:
     """Crée le bot d'une place à une table : avec un partenaire humain, la variante qui a appris
-    à prendre avec des partenaires humains est utilisée si elle existe (modélisation du partenaire)."""
+    à prendre avec des partenaires humains est utilisée si elle existe (modélisation du partenaire).
+    S'il y a un humain à la table, le bot est réglé pour les humains (voir `for_humans`)."""
     if partner_is_human and PARTNER_HUMAN_VARIANT.get(kind) in BOTS:
         agent = make_bot(PARTNER_HUMAN_VARIANT[kind], seed)
         agent.name = BOTS[kind][0]  # même nom affiché : c'est le même bot, adapté à son partenaire
-        return agent
-    return make_bot(kind, seed)
+    else:
+        agent = make_bot(kind, seed)
+    return for_humans(agent) if humans_at_table or partner_is_human else agent
 
 
 def make_bot(kind: str, seed: int | None = None) -> Agent:

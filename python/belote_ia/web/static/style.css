@@ -82,7 +82,9 @@ header button { white-space: nowrap; }
 .panel h1 { margin: 0 0 8px; font-size: 22px; }
 .hint { color: var(--muted); }
 .row { display: flex; gap: 16px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
-.seat-row { display: grid; grid-template-columns: 70px 80px 1fr 1fr; gap: 10px; align-items: center; margin: 8px 0; }
+/* minmax(0, …) : un nom de bot très long dans la liste ne fait plus déborder la ligne du panneau. */
+.seat-row { display: grid; grid-template-columns: 70px 80px minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
+.seat-row select, .seat-row input { width: 100%; min-width: 0; box-sizing: border-box; text-overflow: ellipsis; }
 .seat-row .team { font-size: 12px; font-weight: 650; }
 label { display: flex; gap: 8px; align-items: center; }
 input[type=number] { width: 90px; }
@@ -294,8 +296,11 @@ main#game { flex: 1; display: grid; grid-template-columns: 1fr var(--side-w); mi
 .bids-review { font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .bids-review .advice { color: var(--gold); font-size: 12.5px; }
 .whisker-chart { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px 6px; max-width: 820px; }
-.w-row { display: grid; grid-template-columns: 130px 1fr 120px; gap: 12px; align-items: center; height: 30px; font-size: 13.5px; }
-.w-track { position: relative; height: 100%; }
+/* Noms des bots : colonne large, sur deux lignes au plus, sans chevauchement (la ligne grandit). */
+.w-row { display: grid; grid-template-columns: minmax(150px, 290px) 1fr 110px; gap: 12px; align-items: center;
+  min-height: 30px; padding: 3px 0; font-size: 13.5px; }
+.w-name { line-height: 1.25; overflow-wrap: anywhere; }
+.w-track { position: relative; align-self: stretch; min-height: 24px; }
 .w-ref { position: absolute; top: 0; bottom: 0; width: 1px; background: #556173; }
 .w-whisker { position: absolute; top: 50%; height: 2px; background: #9aa6b4; transform: translateY(-50%); border-radius: 1px; }
 .w-dot { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: var(--gold);

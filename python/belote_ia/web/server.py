@@ -46,7 +46,8 @@ BOT_EXTRA_DESCRIPTIONS = {
     "hybride_recherche": "Comme Hybride, mais chaque enchère est essayée dans des donnes imaginées avant de prendre ou passer.",
     "hybride_croyance": "Hybride, avec le réseau de croyance pour imaginer des mains plus réalistes.",
     "hybride_regles_croyance": "Hybride (prise Règles) avec le réseau de croyance pour imaginer des mondes plus probables.",
-    "hybride_apprise": "Comme Hybride, mais la prise est décidée par le réseau de prise, entraîné sur les vrais résultats des donnes.",
+    "hybride_apprise": "Comme Hybride, mais la prise est décidée par le réseau de prise, entraîné sur les vrais résultats des donnes. "
+                       "Le meilleur bot : dans une partie avec des humains, il imagine 64 donnes par décision.",
     "hybride_apprise_croyance": "Hybride (prise apprise), avec le réseau de croyance pour imaginer des mondes plus probables.",
     "hybride_apprise_fin6": "Hybride (prise apprise), avec la fin de donne calculée exactement dès 6 cartes (plus juste, plus lent).",
     "hybride_apprise_hyb": "Hybride, avec un réseau de prise appris sur des donnes jouées par le bot hybride lui-même.",

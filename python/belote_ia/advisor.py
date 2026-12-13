@@ -33,7 +33,7 @@ from ._moteur import (
     action_name,
     card_name,
 )
-from .agents import BOTS, make_bot
+from .agents import BOTS, for_humans, make_bot
 
 SUIT_OF = lambda c: c // 8
 
@@ -249,7 +249,7 @@ def advise(raw: dict) -> dict:
         return out
     legal = d.legal_actions()
     if to_play == 0:
-        agent = make_bot(state.bot, 12345)
+        agent = for_humans(make_bot(state.bot, 12345))  # (une vraie partie : 64 donnes imaginées)
         a = agent.choose(obs)
         out["advice"] = {"action": a, "name": action_name(a) if a >= 32 else card_name(a)}
         out["legal"] = legal
