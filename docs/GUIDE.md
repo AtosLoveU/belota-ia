@@ -1468,3 +1468,44 @@ saisie) est signalé avec le numéro de la donne et du pli.
 D'une vidéo au fichier : on extrait les images où l'écran change (`ffmpeg`, détection de
 changement de scène), on lit les cartes sur ces images et on écrit le fichier texte.
 
+### 6.14 Lire automatiquement une partie de belote.com (14 décembre)
+
+Pour ne plus avoir à lire une vidéo à la main, `python/belote_ia/scan/` lit l'écran de
+belote.com (vidéo d'écran du téléphone, ou captures en direct de la fenêtre « Lien avec
+Windows ») et écrit le fichier texte de l'import (6.13). **Rien n'est affiché pendant la partie** :
+on lit seulement l'écran ; l'avis du bot n'est calculé qu'après, à l'import.
+
+**Ce qui est lu à l'écran** (images ramenées à 2340x1080, la taille de l'écran du téléphone) :
+- chaque **pli** : le cadre « Dernier pli » en haut à gauche montre la carte de chaque joueur à
+  sa place. Un nouveau pli = le cadre change puis reste immobile ; une nouvelle donne = le cadre
+  se vide. Les **atouts** y sont dorés (`scan/cadre.py`) ;
+- pendant les enchères (ma main a 5 cartes) : le badge **« 1er »** (qui commence), la **carte
+  retournée** au centre et **mes 5 cartes** (les « index » en haut à gauche de chaque carte,
+  `scan/index.py`). Comme ces lectures se répètent sur plusieurs images, on garde la réponse la
+  plus fréquente (des « votes »), et pour ma main on ne choisit que parmi mes 8 cartes, connues
+  à la fin par les plis.
+
+**Ce qui est déduit** (`scan/texte.py`) : le preneur est celui qui a joué la carte retournée ;
+les enchères découlent du premier joueur, du preneur et du tour (1er tour si l'atout est la
+couleur retournée) ; les annonces des autres sont supposées faites quand ils en avaient une.
+
+**Reconnaissance des cartes.** Le rang (en haut de la carte) et la couleur (le symbole) sont
+comparés séparément à des exemples connus (« modèles », fichier `scan/belote_com.npz`, construit
+à partir de la partie filmée du 14/12, lue à la main). Vérification honnête : chaque donne relue
+avec des modèles tirés des trois autres seulement → 128 cartes sur 128 dans le cadre, 52 sur 52
+pour les index de la main ; la vidéo complète relue → les 4 donnes, identiques à la lecture à la
+main (mêmes scores). Images deux fois plus petites (fenêtre réduite) : plis tous justes, mais une
+carte retournée mal lue (♣ et ♠ se ressemblent en petit) : il faut une **grande fenêtre**.
+
+**Utilisation.**
+- Dans le Laboratoire › Revoir les parties › « Importer une partie de belote.com » : déposer la
+  vidéo, relire le texte proposé (les points douteux sont listés), corriger si besoin, importer.
+- En ligne de commande : `python -m belote_ia.scan video.mp4 --importer`.
+- En direct : fenêtre « Lien avec Windows » affichée en grand, puis
+  `python -m belote_ia.scan --direct --importer` ; Ctrl+C à la fin de la partie (l'écran du jeu
+  est retrouvé seul dans la capture, d'après le tapis turquoise ; sinon `--zone x,y,l,h`).
+- Il faut `opencv-python` (et `mss` pour le direct) : `pip install opencv-python mss`.
+
+Limites : réglé pour belote.com sur l'écran de ce téléphone (2340x1080, paysage) ; une donne
+filmée en partie est ignorée ; le mode direct n'a pas encore été essayé sur un vrai PC.
+

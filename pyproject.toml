@@ -18,6 +18,8 @@ web = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
 dev = ["pytest>=8", "httpx>=0.27", "httpx2>=2"]
 # Réseau de neurones : installer aussi PyTorch avec CUDA depuis pytorch.org (voir README).
 neural = ["numpy>=1.26"]
+# Lire des parties de belote.com (vidéo, ou écran en direct avec mss) : python -m pip install opencv-python mss
+scan = ["opencv-python>=4.8", "mss>=9", "numpy>=1.26"]
 
 [tool.maturin]
 manifest-path = "bindings/Cargo.toml"

@@ -132,7 +132,7 @@ class BeloteCliAgent(Agent):
                 a = TAKE_SUIT_BASE + [Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS].index(bid)
                 if a in legal:
                     return a
-        except Exception:  # noqa: BLE001 - une IA externe ne doit jamais bloquer une partie
+        except Exception:  # noqa: BLE001, S110 - une IA externe ne doit jamais bloquer une partie
             pass
         self.fallbacks += 1
         return self.helper.choose(obs)

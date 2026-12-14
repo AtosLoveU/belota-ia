@@ -1,0 +1,118 @@
+"""Lire une vidéo d'écran de belote.com, ou des captures en direct de la fenêtre « Lien avec
+Windows », et en tirer le fichier texte d'import de la partie."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+
+import cv2
+import numpy as np
+
+from .lecteur import Reader
+from .modele import load
+from .texte import deal_to_text
+
+W, H = 2340, 1080
+#: Dans l'image de référence (2340x1080), le tapis turquoise va de x=116 à x=2331 et commence
+#: en haut (y=0) : on s'en sert pour retrouver l'écran du téléphone dans une capture.
+TABLE_X0, TABLE_X1 = 116, 2331
+
+
+def video_frames(path: str, fps: float = 3.0) -> Iterator[np.ndarray]:
+    cap = cv2.VideoCapture(path)
+    rate = cap.get(cv2.CAP_PROP_FPS) or 30
+    n, nxt = 0, 0.0
+    while cap.grab():
+        if n >= nxt:
+            ok, fr = cap.retrieve()
+            if ok:
+                yield fr if fr.shape[:2] == (H, W) else cv2.resize(fr, (W, H))
+            nxt += rate / fps
+        n += 1
+
+
+def find_game(img: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Zone (x, y, largeur, hauteur) de l'écran du jeu dans une capture plus grande (fenêtre
+    « Lien avec Windows »), d'après le tapis turquoise. None si on ne le trouve pas."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h, s, v = cv2.split(hsv)
+    teal = ((h >= 80) & (h <= 100) & (s > 60) & (v > 80)).astype(np.uint8)
+    cols, rows = teal.mean(axis=0), teal.mean(axis=1)
+    if cols.max() < 0.1:
+        return None
+    # seuils relatifs : dans une grande capture, le jeu n'occupe qu'une partie de la hauteur
+    xs, ys = np.nonzero(cols > 0.4 * cols.max())[0], np.nonzero(rows > 0.4 * rows.max())[0]
+    if len(xs) < 50 or len(ys) < 50:
+        return None
+    scale = (xs.max() - xs.min()) / (TABLE_X1 - TABLE_X0)
+    x = round(float(xs.min() - TABLE_X0 * scale))
+    y = round(float(ys.min()))
+    return x, y, round(float(W * scale)), round(float(H * scale))
+
+
+def crop_game(img: np.ndarray, zone: tuple[int, int, int, int]) -> np.ndarray:
+    x, y, w, h = zone
+    pad = cv2.copyMakeBorder(img, max(0, -y), max(0, y + h - img.shape[0]), max(0, -x),
+                             max(0, x + w - img.shape[1]), cv2.BORDER_CONSTANT)
+    x, y = max(0, x), max(0, y)
+    return cv2.resize(pad[y:y + h, x:x + w], (W, H))
+
+
+def read_frames(frames, model: dict | None = None, progress=None) -> list[dict]:
+    reader = Reader(model or load())
+    for k, fr in enumerate(frames):
+        reader.feed(fr)
+        if progress and k % 30 == 0:
+            progress(k)
+    return reader.deals
+
+
+def to_text(deals: list[dict], bot: str = "hybride_apprise", title: str = "") -> tuple[str, list[str]]:
+    """Le fichier texte d'import, et les remarques (ce qui n'a pas pu être lu sûrement)."""
+    out = [f"# {title}" if title else "# Partie lue automatiquement", f"bot: {bot}", ""]
+    notes = []
+    for k, d in enumerate(deals, 1):
+        try:
+            txt, n = deal_to_text(d, k)
+        except Exception as e:  # noqa: BLE001 - une donne illisible ne doit pas tout bloquer
+            notes.append(f"donne {k} : ignorée ({e})")
+            continue
+        out += [txt, ""]
+        notes += [f"donne {k} : {x}" for x in n]
+    return "\n".join(out), notes
+
+
+def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0, stop=None) -> Iterator[np.ndarray]:
+    """Captures d'écran en direct (module `mss`), ramenées au jeu seul. Sans zone, l'écran du
+    jeu est cherché dans tout l'écran principal (le tapis turquoise) à la première capture."""
+    import mss
+
+    with mss.mss() as sct:
+        mon = sct.monitors[1]
+
+        def grab():
+            return cv2.cvtColor(np.asarray(sct.grab(mon)), cv2.COLOR_BGRA2BGR)
+
+        yield from stabilized(grab, zone, fps, stop)
+
+
+def stabilized(grab, zone=None, fps: float = 3.0, stop=None, sleep=True) -> Iterator[np.ndarray]:
+    """Images du jeu seul à partir de captures (`grab()` renvoie une capture). Sans zone donnée,
+    elle est cherchée sur les premières captures (médiane de 9 essais, plus sûr qu'un seul)."""
+    found = []
+    while not (stop and stop()):
+        t = time.time()
+        img = grab()
+        if img is None:
+            return
+        if zone is None:
+            z = find_game(img)
+            if z is not None:
+                found.append(z)
+            if len(found) >= 9:
+                zone = tuple(int(np.median([f[i] for f in found])) for i in range(4))
+        if zone is not None:
+            yield crop_game(img, zone)
+        if sleep:
+            time.sleep(max(0.0, 1 / fps - (time.time() - t)))

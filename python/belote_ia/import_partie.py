@@ -39,7 +39,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE, parse_card
-from .advisor import AdvisorError, AdvisorState, advise, bot_label, finished_deal, rebuild
+from .advisor import (
+    AdvisorError,
+    AdvisorState,
+    advise,
+    bot_label,
+    finished_deal,
+    rebuild,
+)
 
 PLACES = {"moi": 0, "apres": 1, "après": 1, "partenaire": 2, "avant": 3}
 SUITS = {"♠": 0, "p": 0, "♥": 1, "c": 1, "♦": 2, "k": 2, "♣": 3, "t": 3}
@@ -64,7 +71,7 @@ class DealText:
 def _cards(text: str, where: str) -> list[int]:
     try:
         return [parse_card(t) for t in text.split()]
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise ImportError_(f"{where} : carte illisible ({e})") from e
 
 
@@ -212,9 +219,8 @@ def my_decisions(state: AdvisorState) -> dict[str, dict]:
 
 
 def import_file(path: str | Path, db: str | Path | None = None, log=print) -> dict:
-    from .records import DEFAULT_PATH, GameRecorder
-
     from .agents import BOTS
+    from .records import DEFAULT_PATH, GameRecorder
 
     bot, deals = parse(Path(path).read_text(encoding="utf-8"))
     if bot not in BOTS:

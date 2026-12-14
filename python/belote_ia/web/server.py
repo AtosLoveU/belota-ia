@@ -17,7 +17,7 @@ from pathlib import Path
 
 import random
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -462,6 +462,60 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return await asyncio.to_thread(advise, body)
         except AdvisorError as e:
             raise HTTPException(400, str(e)) from e
+
+    # ------------------------------------------------ Lire une partie de belote.com (vidéo)
+    scan_job: dict = {"state": "libre"}
+
+    @app.post("/api/scan/video")
+    async def scan_video(request: Request, name: str = "video.mp4") -> dict:
+        """Reçoit une vidéo d'écran (corps brut de la requête) et la lit en arrière-plan."""
+        if scan_job.get("state") == "lecture":
+            raise HTTPException(409, "une vidéo est déjà en cours de lecture")
+        folder = Path("data") / "videos"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (time.strftime("%Y%m%d-%H%M%S-") + Path(name).name)
+        with path.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        scan_job.clear()
+        scan_job.update({"state": "lecture", "video": path.name, "seconds": 0})
+
+        def work() -> None:
+            from ..scan.video import read_frames, to_text, video_frames
+
+            try:
+                deals = read_frames(video_frames(str(path)),
+                                    progress=lambda k: scan_job.__setitem__("seconds", k // 3))
+                text, notes = to_text(deals, title=f"Partie lue dans {path.name}")
+                scan_job.update({"state": "fini", "text": text, "notes": notes, "deals": len(deals)})
+            except Exception as e:  # noqa: BLE001
+                scan_job.update({"state": "erreur", "error": str(e)})
+
+        asyncio.get_running_loop().run_in_executor(None, work)
+        return {"ok": True}
+
+    @app.get("/api/scan/etat")
+    async def scan_state() -> dict:
+        return scan_job
+
+    @app.post("/api/scan/importer")
+    async def scan_import(body: dict) -> dict:
+        """Importe le texte (relu et corrigé si besoin) comme une partie « enregistrée »."""
+        from ..import_partie import ImportError_, import_file
+
+        if room.recorder is None:
+            raise HTTPException(400, "pas de base de données")
+        folder = Path("parties")
+        folder.mkdir(exist_ok=True)
+        path = folder / f"lue-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+        path.write_text(str(body.get("text") or ""), encoding="utf-8")
+        try:
+            r = await asyncio.to_thread(import_file, path, room.recorder.path, lambda m: None)
+        except ImportError_ as e:
+            raise HTTPException(400, str(e)) from e
+        scan_job.clear()
+        scan_job["state"] = "libre"
+        return {"match_id": r["match_id"], "deals": len(r["deal_ids"]), "file": str(path)}
 
     @app.post("/api/conseil/enregistrer")
     async def conseil_save(body: dict) -> dict:

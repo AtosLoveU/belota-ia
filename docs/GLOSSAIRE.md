@@ -195,3 +195,6 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 - **Enchères par la recherche** : au lieu de laisser le réseau décider de prendre, le bot imagine
   des donnes complètes compatibles avec sa main et la carte retournée, joue chaque enchère
   possible jusqu'au bout avec le réseau, et garde celle qui rapporte le plus en moyenne.
+
+- **Modèle (de reconnaissance)** : des exemples connus auxquels on compare ce qu'on voit à l'écran.
+- **Vote** : garder la réponse la plus fréquente parmi plusieurs lectures.

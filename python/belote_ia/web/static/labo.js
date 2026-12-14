@@ -921,6 +921,19 @@
       <p class="explain">Les 50 dernières parties. Cliquez sur une partie pour voir ses donnes, puis sur une donne pour la revoir pli par
         pli, avec toutes les mains et l'avis du bot « Règles » sur chaque décision (pour les parties du Conseiller : les conseils
         que le bot a donnés).</p>
+      <details class="card collapsible" id="scan-card"><summary>Importer une partie de belote.com (vidéo d'écran)</summary>
+        <p class="explain">Filmez l'écran pendant que vous jouez (sans aide), puis déposez la vidéo ici : les plis, les cartes
+          retournées, vos 5 premières cartes et le premier joueur sont lus automatiquement. Relisez le résultat (vous pouvez le
+          corriger), puis importez : la partie apparaît ci-dessous avec l'avis du bot à chacune de vos décisions.
+          En direct (fenêtre « Lien avec Windows » en grand) : <code>python -m belote_ia.scan --direct --importer</code>.</p>
+        <input type="file" id="scan-file" accept="video/*"> <button id="scan-go">Lire la vidéo</button>
+        <div id="scan-status" class="muted"></div>
+        <div id="scan-result" hidden>
+          <div id="scan-notes"></div>
+          <textarea id="scan-text" rows="16" spellcheck="false" style="width:100%;font-family:monospace;font-size:12px"></textarea>
+          <button id="scan-import">Importer cette partie</button>
+        </div>
+      </details>
       ${matches.length ? `<div class="matches">${matches.map((m) => `
         <details class="match collapsible" data-match="${m.id}" ${openMatches.has(m.id) ? "open" : ""}>
           <summary><span class="m-date">${date(m.started_at)}</span>
@@ -940,6 +953,50 @@
       det.addEventListener("toggle", () => { const id = +det.dataset.match; if (det.open) openMatches.add(id); else openMatches.delete(id); });
     }
     for (const tr of content().querySelectorAll("tr.click")) tr.onclick = () => renderReview(+tr.dataset.id);
+    setupScan();
+  }
+
+  /** Importer une vidéo de belote.com : envoi, lecture (suivie toutes les secondes), relecture, import. */
+  function setupScan() {
+    const status = $("scan-status");
+    const show = (j) => {
+      if (j.state === "lecture") status.textContent = `Lecture de ${j.video}… ${j.seconds} s de vidéo lues.`;
+      else if (j.state === "erreur") status.textContent = `Erreur : ${j.error}`;
+      else if (j.state === "fini") {
+        status.textContent = `${j.deals} donne(s) lue(s). Relisez, corrigez si besoin, puis importez.`;
+        $("scan-result").hidden = false;
+        if (!$("scan-text").value) $("scan-text").value = j.text;
+        $("scan-notes").innerHTML = j.notes.length
+          ? `<p class="advice">À vérifier :</p><ul>${j.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
+      }
+    };
+    const follow = async () => {
+      if (!document.body.contains(status)) return;
+      const j = await api("/api/scan/etat");
+      show(j);
+      if (j.state === "lecture") setTimeout(follow, 1000);
+    };
+    $("scan-go").onclick = async () => {
+      const f = $("scan-file").files[0];
+      if (!f) { status.textContent = "Choisissez d'abord une vidéo."; return; }
+      $("scan-card").open = true; $("scan-text").value = ""; $("scan-result").hidden = true;
+      status.textContent = `Envoi de la vidéo (${Math.round(f.size / 1e6)} Mo)…`;
+      try {
+        await api(`/api/scan/video?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+        follow();
+      } catch (e) { status.textContent = `Erreur : ${e.message}`; }
+    };
+    $("scan-import").onclick = async () => {
+      status.textContent = "Import et avis du bot (quelques secondes par donne)…";
+      try {
+        const r = await api("/api/scan/importer", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: $("scan-text").value }) });
+        status.textContent = `${r.deals} donne(s) importée(s) (${r.file}).`;
+        $("scan-result").hidden = true; $("scan-text").value = "";
+        renderDeals();
+      } catch (e) { status.textContent = `Import impossible : ${e.message}`; }
+    };
+    api("/api/scan/etat").then((j) => { if (j.state !== "libre") { $("scan-card").open = true; show(j); if (j.state === "lecture") follow(); } });
   }
 
   async function renderReview(id) {
