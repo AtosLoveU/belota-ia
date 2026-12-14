@@ -1442,3 +1442,29 @@ Son niveau « difficile » prend beaucoup trop (74 % des donnes, 60 % de contrat
 un niveau plus faible que « moyen ». Notre bot à règles le bat déjà nettement, et l'hybride
 l'écrase : environ 60 points par donne.
 
+### 6.13 Importer une partie jouée ailleurs (14 décembre)
+
+Pour apprendre comment jouent de vrais humains, on peut enregistrer des parties jouées ailleurs
+(par exemple filmées sur une application), **sans aide pendant la partie** : on les analyse
+seulement après coup, ce qui est permis partout.
+
+`python/belote_ia/import_partie.py` lit un fichier texte qui décrit chaque donne vue de ma place
+(ma main, la carte retournée, les enchères, mes cartes reçues, les cartes jouées pli par pli ;
+format détaillé en tête du fichier), rejoue chaque donne dans le moteur pour la vérifier, puis
+l'enregistre comme une partie « enregistrée ». À chacune de mes décisions, le bot calcule ce qu'il
+aurait fait et ses notes. Commande :
+
+```
+python -m belote_ia.import_partie parties/belote-com-14-12.txt
+```
+
+Les parties apparaissent dans Laboratoire › Revoir les parties avec l'étiquette « Enregistrée » :
+« comme le bot » ou « le bot aurait joué … » à chacune de mes décisions. Comme pour le Conseiller,
+les mains des autres sont exactes (toutes leurs cartes ont été jouées), sauf la répartition entre
+leurs 5 premières cartes et les suivantes ; et ces parties ne comptent pas dans les statistiques
+des joueurs. Un coup impossible avec nos règles (règles différentes de l'application, ou erreur de
+saisie) est signalé avec le numéro de la donne et du pli.
+
+D'une vidéo au fichier : on extrait les images où l'écran change (`ffmpeg`, détection de
+changement de scène), on lit les cartes sur ces images et on écrit le fichier texte.
+

@@ -181,6 +181,8 @@ Aussi disponible dans le Laboratoire, page « Entraînement », carte 6.
 **Conseiller** (onglet du même nom) : faire jouer un bot dans une vraie partie, en lui disant ce
 qu'il voit ; il dit s'il prend, s'il annonce et quelle carte il joue, avec ses notes. Les donnes
 finies se revoient dans Laboratoire › Revoir les parties (étiquette « Conseiller »).
+Une partie jouée ailleurs (par exemple filmée) peut aussi être importée pour être analysée :
+`python -m belote_ia.import_partie partie.txt` (format et explications : GUIDE 6.13).
 
 ### Utiliser le moteur depuis Python
 

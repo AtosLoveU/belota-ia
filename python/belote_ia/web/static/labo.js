@@ -928,7 +928,7 @@
               <span class="team-b-text">${esc(m.names[1])} + ${esc(m.names[3])}</span></span>
             <span class="m-score"><b>${m.scores[0]} – ${m.scores[1]}</b>${m.winner === null || m.winner === undefined
               ? ` <span class="muted">${m.finished_at ? "" : "· non terminée"}</span>` : ` · équipe ${m.winner ? "B" : "A"} gagne`}</span>
-            <span class="muted">${m.deals.length} donne(s)</span>${m.source === "conseiller" ? `<span class="chip">Conseiller</span>` : ""}</summary>
+            <span class="muted">${m.deals.length} donne(s)</span>${m.source === "conseiller" ? `<span class="chip">Conseiller</span>` : m.source === "enregistrement" ? `<span class="chip">Enregistrée</span>` : ""}</summary>
           <div class="m-detail muted">Joueurs : ${m.players.map((p, i) => `${esc(m.names[i])} (${esc(p)})`).join(" · ")}</div>
           ${m.deals.length ? `<table class="data"><tr><th>Donne</th><th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th><th>Score</th></tr>
             ${m.deals.map((d) => `<tr class="click" data-id="${d.id}"><td>${d.number}</td>
@@ -959,8 +959,9 @@
       if (!c) return "";
       const notes = full && c.values && c.values.length > 1
         ? ` · notes : ${c.values.slice(0, 4).map(([a, v]) => `${actionText(a)} ${signed(v)}`).join(", ")}` : "";
-      return c.followed ? `<span class="advice ok"> · conseil suivi${notes}</span>`
-        : `<span class="advice"> · le bot conseillait ${actionText(c.best)}${c.gap !== null ? ` (${signed(c.gap)})` : ""}${notes}</span>`;
+      const rec = r.conseil && r.conseil.mode === "enregistrement";
+      return c.followed ? `<span class="advice ok"> · ${rec ? "comme le bot" : "conseil suivi"}${notes}</span>`
+        : `<span class="advice"> · ${rec ? "le bot aurait joué" : "le bot conseillait"} ${actionText(c.best)}${c.gap !== null ? ` (${signed(c.gap)})` : ""}${notes}</span>`;
     };
 
     let html = `<button class="ghost" id="review-back">← Retour aux parties</button>
@@ -980,7 +981,7 @@
     // Les mains : les 5 cartes de la prise, puis les cartes reçues ensuite (3, ou 2 + la carte
     // retournée pour le preneur).
     const shownSuit = trump !== null ? trump : suitOf(r.turned);
-    html += `<h2>Les mains</h2>${r.conseil ? `<p class="explain">Partie du Conseiller, bot « ${esc(r.conseil.bot)} ». ${o.kind === "redistribution"
+    html += `<h2>Les mains</h2>${r.conseil ? `<p class="explain">${r.conseil.mode === "enregistrement" ? "Partie enregistrée (jouée ailleurs)" : "Partie du Conseiller"}, bot « ${esc(r.conseil.bot)} ». ${o.kind === "redistribution"
       ? "Tout le monde a passé : les cartes des autres joueurs n'ont pas été vues."
       : "Les mains des autres joueurs sont connues (toutes leurs cartes ont été jouées), mais pas lesquelles faisaient partie de leurs 5 premières cartes : cette répartition est reconstituée au hasard."}</p>` : ""}<div class="hands-grid hands-split">
       <span></span><span class="muted">5 premières cartes (pendant la prise)</span><span class="muted">${r.taker !== null ? "Reçues ensuite" : ""}</span>
@@ -996,7 +997,7 @@
       const decl = declSummary(r.announced, r.revealed, names, trump);
       if (decl) html += `<h2>Annonces</h2>${decl}`;
       html += `<h2>Les plis</h2>
-        <p class="explain">${r.conseil ? "Dans l'ordre de jeu. En doré : quand la carte jouée pour le bot n'est pas celle qu'il conseillait, son conseil et l'écart de note (en points espérés)."
+        <p class="explain">${r.conseil ? (r.conseil.mode === "enregistrement" ? "Dans l'ordre de jeu. En doré : quand ma carte n'est pas celle que le bot aurait jouée, son choix et l'écart de note (en points espérés)." : "Dans l'ordre de jeu. En doré : quand la carte jouée pour le bot n'est pas celle qu'il conseillait, son conseil et l'écart de note (en points espérés).")
           : "Dans l'ordre de jeu. En doré : quand le choix diffère de celui du bot « Règles », sa préférence et l'écart de note (en points espérés). Le bot n'est pas parfait : un écart n'est pas forcément une erreur."}</p>
         <div class="tricks-review">`;
       r.tricks.forEach((t, i) => {
@@ -1007,7 +1008,7 @@
             const adv = step && step.advice && step.advice.gap >= 1
               ? `<div class="advice">Règles : ${actionText(step.advice.best)} (${num(step.advice.gap)})</div>`
               : step && step.conseil && !step.conseil.followed
-                ? `<div class="advice">Conseil : ${actionText(step.conseil.best)}${step.conseil.gap !== null ? ` (${signed(step.conseil.gap)})` : ""}</div>` : "";
+                ? `<div class="advice">${r.conseil && r.conseil.mode === "enregistrement" ? "Bot" : "Conseil"} : ${actionText(step.conseil.best)}${step.conseil.gap !== null ? ` (${signed(step.conseil.gap)})` : ""}</div>` : "";
             return `<div class="play ${t.winner === s ? "win" : ""}">${cardHtml(c, trump, "", false)}
               <span class="${teamCls(s)}">${esc(names[s])}</span>${adv}</div>`;
           }).join("")}

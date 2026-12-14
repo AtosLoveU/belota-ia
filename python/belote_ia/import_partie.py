@@ -1,0 +1,230 @@
+"""Importer une partie jouée ailleurs (par exemple filmée sur une application), pour la revoir et
+l'analyser : `python -m belote_ia.import_partie partie.txt`.
+
+Le fichier décrit chaque donne vue de ma place (« moi ») ; les places sont, dans l'ordre de jeu :
+moi, apres (l'adversaire qui joue après moi), partenaire, avant (l'adversaire qui joue avant moi).
+
+    # Partie sur belote.com, 14/12/2026          (les lignes « # » sont ignorées)
+    bot: hybride_apprise                          (le bot qui donne son avis, facultatif)
+
+    donne
+    premier: apres                                (qui parle et joue en premier)
+    main: 7♠ A♠ 10♥ R♣ D♦                          (mes 5 premières cartes)
+    retournee: V♥
+    encheres: passe prend                         (à partir du premier ; 2e tour : « prend ♠ »)
+    recu: 8♣ 9♦ A♦                                 (mes cartes reçues après la prise : 3, ou 2 si je prends)
+    annonce: oui                                  (facultatif : ai-je annoncé ? par défaut oui si je peux)
+    montre partenaire: 9♣ 10♣ V♣                   (facultatif : cartes montrées en annonce par un autre)
+    pli: 7♠ 8♠ A♠ 10♠                              (cartes dans l'ordre où elles sont jouées)
+    pli: ...                                      (8 plis)
+
+    donne
+    ...
+
+Les cartes s'écrivent 7, 8, 9, 10, V, D, R, A suivis de la couleur (♠ ♥ ♦ ♣, ou p c k t).
+Chaque donne est rejouée dans le moteur (règles du projet) : un coup impossible est signalé
+avec le numéro de la donne et du pli. Les donnes sont enregistrées comme une partie
+« enregistrée », avec à chacune de mes décisions ce que le bot aurait fait et ses notes ; elles se
+revoient dans Laboratoire › Revoir les parties.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE, parse_card
+from .advisor import AdvisorError, AdvisorState, advise, bot_label, finished_deal, rebuild
+
+PLACES = {"moi": 0, "apres": 1, "après": 1, "partenaire": 2, "avant": 3}
+SUITS = {"♠": 0, "p": 0, "♥": 1, "c": 1, "♦": 2, "k": 2, "♣": 3, "t": 3}
+
+
+class ImportError_(ValueError):
+    pass
+
+
+@dataclass
+class DealText:
+    first: int = 1
+    hand5: list[int] = field(default_factory=list)
+    turned: int | None = None
+    bids: list[int] = field(default_factory=list)
+    rest: list[int] = field(default_factory=list)
+    declare: bool | None = None
+    shown: dict[int, list[int]] = field(default_factory=dict)
+    tricks: list[list[int]] = field(default_factory=list)
+
+
+def _cards(text: str, where: str) -> list[int]:
+    try:
+        return [parse_card(t) for t in text.split()]
+    except Exception as e:  # noqa: BLE001
+        raise ImportError_(f"{where} : carte illisible ({e})") from e
+
+
+def _bid(word: str, suit: str | None, where: str) -> int:
+    if word == "passe":
+        return PASS
+    if word == "prend" and suit is None:
+        return TAKE
+    if word == "prend" and suit in SUITS:
+        return TAKE_SUIT_BASE + SUITS[suit]
+    raise ImportError_(f"{where} : enchère inconnue « {word} {suit or ''} »")
+
+
+def parse(text: str) -> tuple[str, list[DealText]]:
+    bot, deals = "hybride_apprise", []
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        where = f"ligne {n}"
+        if line == "donne":
+            deals.append(DealText())
+            continue
+        key, _, val = line.partition(":")
+        key, val = key.strip().lower(), val.strip()
+        if key == "bot":
+            bot = val
+            continue
+        if not deals:
+            raise ImportError_(f"{where} : « donne » attendu avant « {key} »")
+        d = deals[-1]
+        if key == "premier":
+            if val not in PLACES:
+                raise ImportError_(f"{where} : place inconnue « {val} » (moi, apres, partenaire, avant)")
+            d.first = PLACES[val]
+        elif key == "main":
+            d.hand5 = _cards(val, where)
+        elif key in ("retournee", "retournée"):
+            d.turned = _cards(val, where)[0]
+        elif key in ("encheres", "enchères"):
+            toks = val.split()
+            i = 0
+            while i < len(toks):
+                if toks[i] == "prend" and i + 1 < len(toks) and toks[i + 1] in SUITS:
+                    d.bids.append(_bid("prend", toks[i + 1], where))
+                    i += 2
+                else:
+                    d.bids.append(_bid(toks[i], None, where))
+                    i += 1
+        elif key in ("recu", "reçu"):
+            d.rest = _cards(val, where)
+        elif key == "annonce":
+            d.declare = val.lower() in ("oui", "o", "yes")
+        elif key.startswith("montre"):
+            who = key.split()[-1]
+            if who not in PLACES or PLACES[who] == 0:
+                raise ImportError_(f"{where} : « montre apres / partenaire / avant »")
+            d.shown[PLACES[who]] = _cards(val, where)
+        elif key == "pli":
+            d.tricks.append(_cards(val, where))
+        else:
+            raise ImportError_(f"{where} : mot inconnu « {key} »")
+    return bot, deals
+
+
+def build_state(bot: str, dt: DealText, number: int) -> AdvisorState:
+    """Rejoue la donne dans le moteur et renvoie l'état complet (toutes les actions)."""
+    if len(dt.hand5) != 5 or dt.turned is None:
+        raise ImportError_(f"donne {number} : il faut « main » (5 cartes) et « retournee »")
+    state = AdvisorState(bot=bot, dealer=(dt.first - 1) % 4, hand5=dt.hand5, turned=dt.turned,
+                         shown=dt.shown)
+    bids = list(dt.bids)
+    cards = [c for t in dt.tricks for c in t]
+    while True:
+        try:
+            d = rebuild(state)
+        except AdvisorError as e:
+            last = state.actions[-1] if state.actions else None
+            raise ImportError_(f"donne {number} : coup impossible avec nos règles ({e}) ; dernier coup lu : {last}") from e
+        p = d.current_player()
+        if p is None:
+            break
+        obs = d.observation(0)
+        if obs["taker"] is not None and not state.rest:
+            want = 2 if obs["taker"] == 0 else 3
+            if len(dt.rest) != want:
+                raise ImportError_(f"donne {number} : « recu » doit avoir {want} cartes")
+            state.rest = dt.rest
+            continue
+        legal = d.legal_actions()
+        if obs["phase"] != "jeu":
+            if not bids:
+                raise ImportError_(f"donne {number} : enchères incomplètes")
+            a = bids.pop(0)
+        elif DECLARE_YES in legal:
+            a = DECLARE_YES if (dt.declare is None or dt.declare) else DECLARE_NO
+        else:
+            if not cards:
+                raise ImportError_(f"donne {number} : plis incomplets ({len(state.actions)} coups lus)")
+            a = cards.pop(0)
+        # Ma main est connue : on vérifie tout de suite. Pour les autres, c'est la reconstruction
+        # de la donne au tour suivant qui vérifie qu'une répartition des cartes cachées convient.
+        if p == 0 and a not in legal:
+            n_trick = len(obs["tricks"]) + 1
+            raise ImportError_(f"donne {number}, pli {n_trick} : je ne peux pas jouer « {a} » avec nos règles")
+        state.actions.append((p, a))
+    if bids or cards:
+        raise ImportError_(f"donne {number} : il reste des enchères ou des cartes non jouées")
+    return state
+
+
+def my_decisions(state: AdvisorState) -> dict[str, dict]:
+    """À chacune de mes décisions (plusieurs choix possibles), ce que le bot aurait fait."""
+    out: dict[str, dict] = {}
+    for n, (p, _a) in enumerate(state.actions):
+        if p != 0:
+            continue
+        taken = any(a == TAKE or TAKE_SUIT_BASE <= a < TAKE_SUIT_BASE + 4 for _s, a in state.actions[:n])
+        part = AdvisorState(bot=state.bot, dealer=state.dealer, hand5=state.hand5, turned=state.turned,
+                            rest=state.rest if taken else [], actions=state.actions[:n], shown=state.shown)
+        view = advise(part.__dict__)
+        adv = view.get("advice")
+        if adv and len(view.get("legal") or []) > 1:
+            out[str(n)] = {"action": adv["action"], "values": adv["values"]}
+    return out
+
+
+def import_file(path: str | Path, db: str | Path | None = None, log=print) -> dict:
+    from .records import DEFAULT_PATH, GameRecorder
+
+    bot, deals = parse(Path(path).read_text(encoding="utf-8"))
+    if not deals:
+        raise ImportError_("aucune « donne » dans le fichier")
+    states = [build_state(bot, dt, k) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
+    rec = GameRecorder(db or DEFAULT_PATH)
+    seats = [{"kind": "humain", "name": "Moi"}, {"kind": "humain", "name": "Adversaire après"},
+             {"kind": "humain", "name": "Partenaire"}, {"kind": "humain", "name": "Adversaire avant"}]
+    _state0, deal0 = finished_deal(states[0].__dict__)
+    match_id = rec.start_match("enregistrement", seats, deal0.rules)
+    ids = []
+    for k, st in enumerate(states, 1):
+        log(f"donne {k}/{len(states)} : avis du bot…")
+        advices = my_decisions(st)
+        _s, deal = finished_deal(st.__dict__)
+        ids.append(rec.record_deal(match_id, k, deal, notes={
+            "source": "conseiller", "mode": "enregistrement", "bot": bot, "bot_label": bot_label(bot),
+            "advices": advices}))
+    log(f"Partie enregistrée : {len(ids)} donne(s), à revoir dans Laboratoire › Revoir les parties.")
+    return {"match_id": match_id, "deal_ids": ids}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Importer une partie jouée ailleurs, pour la revoir et l'analyser.")
+    ap.add_argument("fichier")
+    ap.add_argument("--db", default=None, help="base de données (par défaut celle du serveur)")
+    args = ap.parse_args(argv)
+    try:
+        import_file(args.fichier, args.db)
+    except ImportError_ as e:
+        print(f"Erreur : {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

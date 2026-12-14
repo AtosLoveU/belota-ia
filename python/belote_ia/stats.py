@@ -43,7 +43,7 @@ def summary(db_path: str | Path, humans_only: bool = False) -> dict:
     """Vue d'ensemble : nombre de parties et de donnes, répartition des résultats."""
     db = _connect(db_path)
     # Les donnes du Conseiller (parties jouées ailleurs, en partie reconstituées) ne comptent pas.
-    where = "WHERE m.source != 'conseiller'" + (" AND m.has_humans = 1" if humans_only else "")
+    where = "WHERE m.source NOT IN ('conseiller', 'enregistrement')" + (" AND m.has_humans = 1" if humans_only else "")
     matches = db.execute(f"SELECT COUNT(*) n, SUM(finished_at IS NOT NULL) f FROM matches m {where}").fetchone()
     rows = db.execute(
         f"""SELECT d.kind, d.history_json FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
@@ -76,7 +76,7 @@ def summary(db_path: str | Path, humans_only: bool = False) -> dict:
 def players(db_path: str | Path, humans_only: bool = False) -> list[dict]:
     """Statistiques par joueur (chaque bot et chaque humain, identifié par son nom)."""
     db = _connect(db_path)
-    where = "WHERE m.source != 'conseiller'" + (" AND m.has_humans = 1" if humans_only else "")
+    where = "WHERE m.source NOT IN ('conseiller', 'enregistrement')" + (" AND m.has_humans = 1" if humans_only else "")
     rows = db.execute(
         f"""SELECT d.kind, d.taker, d.points_a, d.points_b, d.outcome_json, m.seats_json
             FROM deals d JOIN matches m ON m.id = d.match_id {where}"""
@@ -247,7 +247,8 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         starting = [starting[0], [], [], []]
     return {
         "id": deal_id,
-        "conseil": {"bot": conseil.get("bot_label") or conseil.get("bot")} if conseil else None,
+        "conseil": {"bot": conseil.get("bot_label") or conseil.get("bot"), "mode": conseil.get("mode", "conseil")}
+        if conseil else None,
         "names": [s.get("name") for s in seats],
         "kinds": [s.get("kind") for s in seats],
         "dealer": r["dealer"],

@@ -1,0 +1,77 @@
+"""Import d'une partie jouée ailleurs (fichier texte) : rejouée, enregistrée, et relue."""
+
+from belote_ia import Deal
+from belote_ia._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE, card_name
+from belote_ia.agents import make_bot
+from belote_ia.import_partie import ImportError_, import_file, parse
+
+PLACE = ["moi", "apres", "partenaire", "avant"]
+
+
+def deal_text(seed: int, dealer: int) -> tuple[str, Deal]:
+    """Joue une donne entre bots « Règles » et l'écrit comme la verrait la place 0."""
+    d = Deal.from_seed(seed, dealer)
+    bots = [make_bot("regles", i) for i in range(4)]
+    hand5, turned = d.observation(0)["hand"], d.observation(0)["turned"]
+    bids, plays, declared, before = [], [], None, None
+    while (p := d.current_player()) is not None:
+        o = d.observation(p)
+        a = bots[p].choose(o)
+        if o["phase"] != "jeu":
+            bids.append("passe" if a == PASS else "prend" if a == TAKE else "prend " + "♠♥♦♣"[a - TAKE_SUIT_BASE])
+            if a != PASS:
+                before = set(d.observation(0)["hand"])
+        elif a in (DECLARE_YES, DECLARE_NO):
+            if p == 0:
+                declared = a == DECLARE_YES
+        else:
+            plays.append(a)
+        d.apply(a)
+    lines = ["donne", f"premier: {PLACE[(dealer + 1) % 4]}", "main: " + " ".join(card_name(c) for c in hand5),
+             f"retournee: {card_name(turned)}", "encheres: " + " ".join(bids)]
+    if d.outcome()["kind"] != "redistribution":
+        start = d.starting_hands()[0]
+        mine = [c for c in start if c not in hand5 and not (d.taker == 0 and c == turned)]
+        lines.append("recu: " + " ".join(card_name(c) for c in mine))
+        if declared is not None:
+            lines.append("annonce: " + ("oui" if declared else "non"))
+        for s, _k, cards in d.observation(0)["revealed"]:
+            if s != 0:
+                lines.append(f"montre {PLACE[s]}: " + " ".join(card_name(c) for c in cards))
+        lines += ["pli: " + " ".join(card_name(c) for c in plays[i:i + 4]) for i in range(0, 32, 4)]
+    return "\n".join(lines), d
+
+
+def test_import_d_une_partie(tmp_path):
+    texts, deals = zip(*(deal_text(s, s % 4) for s in (2, 5, 9)), strict=True)
+    f = tmp_path / "partie.txt"
+    f.write_text("# essai\nbot: regles\n\n" + "\n\n".join(texts), encoding="utf-8")
+    assert len(parse(f.read_text(encoding="utf-8"))[1]) == 3
+    r = import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
+    assert len(r["deal_ids"]) == 3
+
+    from belote_ia.stats import deal_review, recent_matches
+
+    db = tmp_path / "db.sqlite"
+    m = recent_matches(db)[0]
+    assert m["source"] == "enregistrement" and len(m["deals"]) == 3
+    for deal_id, d in zip(r["deal_ids"], deals, strict=True):
+        rev = deal_review(db, deal_id)
+        assert rev["outcome"]["points"] == d.outcome()["points"]
+        assert rev["conseil"]["mode"] == "enregistrement"
+
+
+def test_import_coup_impossible(tmp_path):
+    text, _d = deal_text(2, 1)
+    lines = text.splitlines()
+    i = next(k for k, line in enumerate(lines) if line.startswith("pli:"))
+    first, second = lines[i].split()[1:], lines[i + 1].split()[1:]
+    lines[i + 1] = "pli: " + " ".join([first[0]] + second[1:])  # une carte jouée deux fois
+    f = tmp_path / "faux.txt"
+    f.write_text("\n".join(lines), encoding="utf-8")
+    try:
+        import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
+    except ImportError_ as e:
+        assert "donne 1" in str(e)
+    else:
+        raise AssertionError("le coup impossible n'a pas été signalé")
