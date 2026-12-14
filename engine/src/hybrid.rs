@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use crate::cards::{Card, CardSet};
 use crate::deal::{Action, Deal, Phase};
-use crate::features::{canonical_action, encode};
+use crate::features::{canonical_action, encode_for};
 use crate::legal::legal_cards_in;
 use crate::nn::Mlp;
 use crate::pimc::{infer, sample_world_with, Belief, PimcInput};
@@ -97,7 +97,7 @@ pub fn net_action(net: &Mlp, deal: &Deal, seat: u8) -> Action {
         return legal[0];
     }
     let obs = deal.observation(seat);
-    let (feats, perm) = encode(&obs);
+    let (feats, perm) = encode_for(&obs, net.input_size());
     let out = net.forward(&feats);
     let logits = &out[0];
     *legal
@@ -416,7 +416,10 @@ mod tests {
             };
             let im = sample_bidding_deal(&info, &rules, &mut rng).expect("donne imaginée");
             // Je vois exactement la même chose que dans la vraie donne.
-            assert_eq!(encode(&im.observation(seat)).0, encode(&obs).0);
+            assert_eq!(
+                crate::features::encode(&im.observation(seat)).0,
+                crate::features::encode(&obs).0
+            );
             assert_eq!(im.legal_actions(), d.legal_actions());
         }
     }
@@ -462,8 +465,8 @@ mod tests {
             // Chaque joueur voit exactement la même chose que dans la vraie donne.
             for s in 0..4u8 {
                 assert_eq!(
-                    encode(&r.observation(s)).0,
-                    encode(&d.observation(s)).0,
+                    crate::features::encode(&r.observation(s)).0,
+                    crate::features::encode(&d.observation(s)).0,
                     "graine {seed}, place {s}"
                 );
             }

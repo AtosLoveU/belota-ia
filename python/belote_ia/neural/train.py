@@ -20,20 +20,29 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .._moteur import FEATURE_SIZE
 from . import models_dir, save_version
 from .datagen import DATA_ROOT, DEFAULT_OUT
-from .model import BeloteNet, masked_logits, save_model
+from .model import WITH_DERIVED, BeloteNet, masked_logits, net_inputs, save_model, widen
 
 
-def load_dataset(data_dir: str | Path | list) -> dict[str, np.ndarray]:
-    """Charge un ou plusieurs dossiers de données (tous les fichiers .npz qu'ils contiennent)."""
+def load_dataset(data_dir: str | Path | list, derived: bool = False) -> dict[str, np.ndarray]:
+    """Charge un ou plusieurs dossiers de données (tous les fichiers .npz qu'ils contiennent).
+    derived : ne garder que les fichiers qui ont les entrées dérivées (« D », données générées
+    depuis le 14 décembre), pour un réseau qui les utilise."""
     dirs = data_dir if isinstance(data_dir, list) else [data_dir]
     files = sorted(f for d in dirs for f in Path(d).glob("*.npz"))
     if not files:
         raise FileNotFoundError(f"aucune donnée dans {data_dir} (lancer d'abord neural.datagen)")
     parts = [np.load(f) for f in files]
     parts = [p for p in parts if len(p["action"])]
-    return {k: np.concatenate([p[k] for p in parts]) for k in ("X", "mask", "action", "value", "phase")}
+    if derived:
+        parts = [p for p in parts if "D" in p.files]
+        if not parts:
+            raise FileNotFoundError("aucune donnée avec les entrées dérivées : relancer la génération")
+    out = {k: np.concatenate([p[k] for p in parts]) for k in ("X", "mask", "action", "value", "phase")}
+    out["D"] = np.concatenate([p["D"] for p in parts]) if all("D" in p.files for p in parts) else None
+    return out
 
 
 def reprise_path(out: str | Path) -> Path:
@@ -63,16 +72,27 @@ def train(
     keep_version: bool = True,
     init: str | Path | None = None,
     resume: bool = False,
+    derived: bool = False,
 ) -> dict:
     """job : objet jobs.Progress (barre de progression et arrêt depuis l'interface), facultatif.
     keep_version : garder une copie datée dans models/versions (non pour un « candidat »).
     init : réseau de départ (on continue son apprentissage au lieu de partir de zéro).
-    resume : reprendre un apprentissage arrêté (fichier models/reprise/<nom>.pt, écrit à chaque époque)."""
+    resume : reprendre un apprentissage arrêté (fichier models/reprise/<nom>.pt, écrit à chaque époque).
+    derived : réseau à entrées dérivées (530 entrées, GUIDE 6.15) ; un réseau de départ qui ne
+    les a pas est élargi (`widen`). Un réseau de départ qui les a déjà les garde."""
     device = device or pick_device()
     out = Path(out) if out else models_dir() / "reseau.pt"
     log_path = Path(log_path) if log_path else out.with_name("train_log.jsonl")
     torch.manual_seed(seed)
-    d = load_dataset(data_dir)
+    if init is not None:
+        from .model import load_model
+
+        model, _ = load_model(init, device)
+        if derived:
+            model = widen(model)
+    else:
+        model = BeloteNet(hidden, WITH_DERIVED if derived else FEATURE_SIZE).to(device)
+    d = load_dataset(data_dir, derived=model.inputs != FEATURE_SIZE)
     n = len(d["action"])
     rng = np.random.default_rng(seed)
     idx = rng.permutation(n)
@@ -81,7 +101,7 @@ def train(
 
     # Les entrées restent en float16 (comme sur le disque) : deux fois moins de mémoire, et
     # converties en float32 lot par lot (mêmes valeurs exactement).
-    X = torch.from_numpy(np.ascontiguousarray(d["X"], dtype=np.float16))
+    X = torch.from_numpy(np.ascontiguousarray(net_inputs(d["X"], d["D"], model.inputs), dtype=np.float16))
     M = torch.from_numpy(np.ascontiguousarray(d["mask"], dtype=bool))
     A = torch.from_numpy(d["action"].astype(np.int64))
     V = torch.from_numpy(d["value"].astype(np.float32))
@@ -93,12 +113,6 @@ def train(
         except RuntimeError:  # pas assez de mémoire sur la carte : on garde l'ancienne méthode
             X, M, A, V = X.cpu(), M.cpu(), A.cpu(), V.cpu()
 
-    if init is not None:
-        from .model import load_model
-
-        model, _ = load_model(init, device)
-    else:
-        model = BeloteNet(hidden).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
 
@@ -204,6 +218,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--device", default=None, help="cuda ou cpu (par défaut : cuda si disponible)")
     parser.add_argument("--reprendre", action="store_true", help="reprendre un apprentissage arrêté")
+    parser.add_argument("--derivees", action="store_true", help="réseau à entrées dérivées (530 entrées, GUIDE 6.15)")
     args = parser.parse_args()
 
     def show(r: dict) -> None:
@@ -219,7 +234,7 @@ def main() -> None:
     print(f"Appareil : {args.device or pick_device()}")
     try:
         res = train(data, out, args.epochs, args.batch, args.lr, hidden=args.hidden, device=args.device,
-                    progress=show, job=job, resume=args.reprendre)
+                    progress=show, job=job, resume=args.reprendre, derived=args.derivees)
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

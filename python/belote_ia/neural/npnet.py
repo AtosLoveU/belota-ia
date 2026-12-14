@@ -24,6 +24,7 @@ class NumpyNet:
         # Matrices transposées une fois pour toutes : x @ W au lieu de x @ W.T.
         self.w = [np.ascontiguousarray(weights[f"{n}.weight"].T, dtype=np.float32) for n in LAYERS]
         self.b = [np.asarray(weights[f"{n}.bias"], dtype=np.float32) for n in LAYERS]
+        self.inputs = self.w[0].shape[0]  # 484, ou 530 avec les entrées dérivées
 
     @classmethod
     def from_torch(cls, model) -> NumpyNet:
@@ -40,7 +41,7 @@ class NumpyNet:
         np.savez(path, **{k: v.detach().cpu().numpy() for k, v in model.state_dict().items()})
 
     def forward(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """x : (n, 484) → (notes des 40 actions (n, 40), valeurs (n,))."""
+        """x : (n, 484 ou 530) → (notes des 40 actions (n, 40), valeurs (n,))."""
         h = np.asarray(x, dtype=np.float32)
         for i in range(3):
             h = np.maximum(h @ self.w[i] + self.b[i], 0.0)

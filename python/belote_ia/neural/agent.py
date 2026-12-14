@@ -6,6 +6,7 @@ import os
 import random
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from .._moteur import NUM_ACTIONS, canonical_action
@@ -34,11 +35,20 @@ class NeuralAgent(Agent):
         self.rng = random.Random(seed)
         self.name = name
 
+    def inputs_of(self, obs: dict) -> torch.Tensor:
+        """Entrée du réseau (484 nombres, ou 530 s'il a les entrées dérivées)."""
+        from ..hybrid import net_input
+
+        x = net_input(obs, self.model.inputs)
+        if isinstance(x, bytes):
+            x = np.frombuffer(x, dtype=np.float32)
+        return torch.tensor(np.asarray(x, dtype=np.float32), device=self.device).unsqueeze(0)
+
     @torch.no_grad()
     def action_probabilities(self, obs: dict) -> dict[int, float]:
         """Probabilité donnée par le réseau à chaque action autorisée."""
         perm = obs["suit_perm"]
-        x = torch.tensor(obs["features"], dtype=torch.float32, device=self.device).unsqueeze(0)
+        x = self.inputs_of(obs)
         mask = torch.zeros(1, NUM_ACTIONS, dtype=torch.bool, device=self.device)
         canon = {a: canonical_action(a, perm) for a in obs["legal_actions"]}
         for c in canon.values():
@@ -50,7 +60,7 @@ class NeuralAgent(Agent):
     @torch.no_grad()
     def value(self, obs: dict) -> float:
         """Estimation du réseau : écart de points de la donne attendu (mon équipe − l'autre)."""
-        x = torch.tensor(obs["features"], dtype=torch.float32, device=self.device).unsqueeze(0)
+        x = self.inputs_of(obs)
         _, v = self.model(x)
         return float(v[0]) * 100
 

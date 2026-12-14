@@ -140,12 +140,15 @@ def duel_hybrids(a: Path, b: Path, deals: int, workers: int, seed: int = 0, worl
 def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int = 15, rl_iterations: int = 0,
             duel_deals: int = 4000, workers: int | None = None, strong: float = 0.5, window: int = 3,
             lr: float = 3e-4, job=None, log=print, resume: bool = False, skip: int = 0,
-            size: int = 0, selection: str = "hybride") -> list[dict]:
+            size: int = 0, selection: str = "hybride", derived: bool = False) -> list[dict]:
     """size : taille du réseau candidat. 0 (ou la taille actuelle) : le candidat part du réseau
     actuel. Une autre taille : un réseau neuf de cette taille, entraîné sur les données des
     derniers tours (il lui faut beaucoup de données : augmenter `deals`).
     selection : « reseau » (duel des réseaux seuls, rapide) ou « hybride » (duel des bots hybrides
-    construits sur chaque réseau : plus lent, mais c'est la force de l'hybride qui compte)."""
+    construits sur chaque réseau : plus lent, mais c'est la force de l'hybride qui compte).
+    derived : le candidat reçoit les 46 entrées dérivées (GUIDE 6.15) ; s'il part du réseau
+    actuel, celui-ci est élargi (les nouvelles entrées partent de 0). Une fois un tel réseau
+    adopté, les tours suivants les gardent, même sans cette option."""
     import torch
 
     from .ppo import Config
@@ -217,7 +220,7 @@ def iterate(rounds: int = 1, deals: int = 20000, worlds: int = 24, epochs: int =
         # données des derniers tours (fenêtre glissante : pas seulement les 20 000 dernières donnes).
         sets = recent_datasets(window)
         res = train_imitation(sets, out=cand, epochs=epochs, hidden=hidden, lr=1e-3 if fresh else lr,
-                              init=None if fresh else current, job=s, keep_version=False)
+                              init=None if fresh else current, job=s, keep_version=False, derived=derived)
         acc = res["history"][-1]["val_accuracy"] if res.get("history") else None
         log(f"Tour {k} : imitation sur {len(sets)} jeu(x) de données, précision {acc:.1%}" if acc is not None else f"Tour {k} : imitation")
         if s.should_stop():
@@ -290,6 +293,8 @@ def main() -> None:
                         help="taille du réseau candidat (0 : celle du réseau actuel, qu'il continue)")
     parser.add_argument("--selection", choices=["reseau", "hybride"], default="hybride",
                         help="duel de sélection : réseaux seuls (rapide) ou bots hybrides (plus juste)")
+    parser.add_argument("--derivees", action="store_true",
+                        help="candidat à entrées dérivées (530 entrées, GUIDE 6.15)")
     parser.add_argument("--status", default=None)
     parser.add_argument("--stop-file", default=None)
     args = parser.parse_args()
@@ -300,7 +305,7 @@ def main() -> None:
     try:
         hist = iterate(args.tours, args.donnes, args.mondes, args.epochs, args.iterations, args.duel,
                        args.workers, args.forts, args.fenetre, args.lr, job=job, resume=args.reprendre, skip=args.deja, size=args.taille,
-                       selection=args.selection, log=lambda m: print(m, flush=True))
+                       selection=args.selection, derived=args.derivees, log=lambda m: print(m, flush=True))
     except Exception as e:
         job.finish("error", phase=f"Erreur : {e}")
         raise

@@ -22,6 +22,11 @@ use crate::trick::team_of;
 
 pub const FEATURE_SIZE: usize = 484;
 
+/// Entrées « dérivées » (46 nombres), ajoutées après les 484 pour les réseaux qui les
+/// utilisent (voir `encode_derived`). Le réseau pourrait les calculer lui-même, mais on les lui
+/// donne toutes prêtes : cela l'aide à apprendre (GUIDE 6.11 et 6.15).
+pub const DERIVED_SIZE: usize = 46;
+
 /// perm[couleur réelle] = couleur canonique.
 pub type SuitPerm = [u8; 4];
 
@@ -242,6 +247,63 @@ pub fn encode(obs: &Observation) -> (Vec<f32>, SuitPerm) {
     (w.v, perm)
 }
 
+/// Les entrées dérivées :
+/// - 32 : mes cartes **maîtresses** (la plus forte carte de sa couleur encore en jeu, en
+///   couleurs canoniques) ;
+/// - 4 : nombre de cartes de chaque couleur encore chez les autres (÷ 8) ;
+/// - 4 + 1 : qui gagne le pli en cours (place relative), et « c'est mon partenaire » ;
+/// - 1 : points déjà dans le pli en cours (÷ 50) ;
+/// - 4 : couleur demandée dans le pli en cours.
+pub fn encode_derived(obs: &Observation) -> Vec<f32> {
+    let perm = suit_perm(obs);
+    let me = obs.seat;
+    let rel = |s: u8| ((s + 4 - me) % 4) as usize;
+    let mut v = vec![0.0f32; DERIVED_SIZE];
+    let mut seen = CardSet::EMPTY;
+    for t in &obs.tricks {
+        for &(_, c) in &t.cards {
+            seen.insert(c);
+        }
+    }
+    for &(_, c) in &obs.current_trick.cards {
+        seen.insert(c);
+    }
+    let outside = CardSet::from_bits(!obs.hand.bits()).minus(seen);
+    let strength = |c: Card| match obs.trump {
+        Some(t) if c.suit() == t => c.rank().trump_strength(),
+        _ => c.rank().plain_strength(),
+    };
+    for suit in Suit::ALL {
+        let pool = outside.of_suit(suit).union(obs.hand.of_suit(suit));
+        if let Some(top) = pool.iter().max_by_key(|&c| strength(c)) {
+            if obs.hand.contains(top) {
+                v[canonical_card(top, &perm)] = 1.0;
+            }
+        }
+        v[32 + perm[suit.index() as usize] as usize] = outside.of_suit(suit).len() as f32 / 8.0;
+    }
+    if let (Some(trump), Some(led)) = (obs.trump, obs.current_trick.led_suit()) {
+        if let Some((w, _)) = obs.current_trick.winner(trump) {
+            v[36 + rel(w)] = 1.0;
+            v[40] = (rel(w) == 2) as u8 as f32;
+        }
+        v[41] = obs.current_trick.points(trump) as f32 / 50.0;
+        v[42 + perm[led.index() as usize] as usize] = 1.0;
+    }
+    v
+}
+
+/// L'entrée d'un réseau qui attend `size` nombres : les 484 de base, suivis des 46 dérivées
+/// si le réseau a été entraîné avec (`size` = 530). Ainsi, anciens et nouveaux réseaux
+/// fonctionnent sans réglage : la taille de leur première couche suffit à savoir quoi donner.
+pub fn encode_for(obs: &Observation, size: usize) -> (Vec<f32>, SuitPerm) {
+    let (mut v, perm) = encode(obs);
+    if size == FEATURE_SIZE + DERIVED_SIZE {
+        v.extend(encode_derived(obs));
+    }
+    (v, perm)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +319,9 @@ mod tests {
                 let obs = d.observation(seat);
                 let (v, perm) = encode(&obs);
                 assert_eq!(v.len(), FEATURE_SIZE);
+                let (v2, _) = encode_for(&obs, FEATURE_SIZE + DERIVED_SIZE);
+                assert_eq!(v2.len(), FEATURE_SIZE + DERIVED_SIZE);
+                assert_eq!(&v2[..FEATURE_SIZE], &v[..]);
                 for &a in &obs.legal_actions {
                     let c = canonical_action(a, &perm);
                     assert_eq!(action_from_canonical(c, &perm), Some(a));

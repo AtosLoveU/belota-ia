@@ -506,3 +506,52 @@ def test_lignes_de_commande_des_tours(tmp_path):
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-500:]
         assert json.loads(st.read_text(encoding="utf-8"))["state"] == "done"
+
+
+def test_entrees_derivees(tmp_path):
+    """Réseau à entrées dérivées (6.15) : élargi sans changer son jeu, appris, utilisé partout."""
+    import numpy as np
+
+    from belote_ia._moteur import DERIVED_SIZE, FEATURE_SIZE, hybrid_scores
+    from belote_ia.hybrid import HybridAgent, RustNetAgent
+    from belote_ia.neural.model import WITH_DERIVED, load_model, widen
+    from belote_ia.neural.npnet import NumpyNet
+    from belote_ia.neural.workers import GreedyNumpyAgent
+
+    assert WITH_DERIVED == FEATURE_SIZE + DERIVED_SIZE
+    # Les entrées dérivées sont dans chaque observation (liste ou octets).
+    d = Deal.from_seed(3, 0)
+    o = d.observation(d.current_player())
+    assert len(o["derived"]) == DERIVED_SIZE
+    assert len(d.observation(d.current_player(), "bytes")["derived"]) == 4 * DERIVED_SIZE
+
+    # Élargir un réseau ne change pas ses sorties (les nouvelles entrées partent de 0).
+    torch.manual_seed(0)
+    small = BeloteNet(64)
+    big = widen(small)
+    x = torch.rand(5, FEATURE_SIZE)
+    xd = torch.cat([x, torch.rand(5, DERIVED_SIZE)], 1)
+    assert torch.allclose(small(x)[0], big(xd)[0], atol=1e-6)
+
+    # Apprentissage d'un réseau élargi, à partir de données récentes (qui ont les entrées « D »).
+    data = tmp_path / "data"
+    generate(4, data, workers=1, worlds=2, deals_per_shard=2, seed=1)
+    save_model(small, tmp_path / "depart.pt")
+    train(data, tmp_path / "large.pt", epochs=1, batch=64, device="cpu", init=tmp_path / "depart.pt", derived=True)
+    model, _ = load_model(tmp_path / "large.pt")
+    assert model.inputs == WITH_DERIVED
+    # Le même réseau (PyTorch, numpy, Rust) choisit la même carte, et le bot hybride s'en sert.
+    agents = [NeuralAgent(tmp_path / "large.pt", 1), RustNetAgent(tmp_path / "large.bin"),
+              GreedyNumpyAgent(NumpyNet.from_torch(model))]
+    for seed in range(6):
+        d = Deal.from_seed(seed, seed % 4)
+        while (s := d.current_player()) is not None:
+            o = d.observation(s)
+            choices = {a.choose(o) for a in agents}
+            assert len(choices) == 1
+            if o["phase"] == "jeu" and len(o["legal_actions"]) > 1:
+                sc = hybrid_scores(o, str(tmp_path / "large.bin"), 3, 1, 2)
+                assert sorted(c for c, _ in sc) == sorted(o["legal_actions"])
+            d.apply(choices.pop())
+    play_deal(Deal.from_seed(9, 1), [HybridAgent(tmp_path / "large.bin", k, worlds=3, threads=1) for k in range(4)])
+    assert np.isfinite(NumpyNet.from_torch(model).forward(np.zeros((1, WITH_DERIVED), np.float32))[0]).all()

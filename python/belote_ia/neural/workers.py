@@ -47,6 +47,7 @@ def numpy_policy(net: NumpyNet):
         acts = np.argmax(np.where(M, logp + g, -np.inf), axis=1)
         return acts, logp[np.arange(len(acts)), acts], values
 
+    policy.inputs = net.inputs  # taille d'entrée (484, ou 530 avec les entrées dérivées)
     return policy
 
 
@@ -60,7 +61,7 @@ class SnapshotAgent(Agent):
     def choose(self, obs: dict) -> int:
         if len(obs["legal_actions"]) == 1:
             return obs["legal_actions"][0]
-        logits, _ = self.net.forward(np.asarray(obs["features"], dtype=np.float32)[None, :])
+        logits, _ = self.net.forward(features_matrix([obs], self.net.inputs))
         return self.choose_from_logits(obs, logits[0])
 
     def choose_from_logits(self, obs: dict, logits: np.ndarray) -> int:
@@ -85,17 +86,24 @@ class GreedyNumpyAgent(Agent):
         if len(legal) == 1:
             return legal[0]
         perm = obs["suit_perm"]
-        logits, _ = self.net.forward(np.asarray(obs["features"], dtype=np.float32)[None, :])
+        from ..hybrid import net_input
+
+        x = np.asarray(net_input(obs, self.net.inputs), dtype=np.float32) if not isinstance(obs["features"], bytes) \
+            else features_matrix([obs], self.net.inputs)[0]
+        logits, _ = self.net.forward(x[None, :])
         sub = logits[0, [canonical_action(a, perm) for a in legal]]
         return legal[int(np.argmax(sub))]
 
 
 # ---------------------------------------------------------------------------------- donnes
 
-def features_matrix(obs_list: list[dict]) -> np.ndarray:
-    """Entrées du réseau de plusieurs observations (reçues en octets float32) → matrice numpy."""
-    raw = np.frombuffer(b"".join(o["features"] for o in obs_list), dtype=np.float32)
-    return raw.reshape(len(obs_list), FEATURE_SIZE).copy()  # copie modifiable (demandé par PyTorch)
+def features_matrix(obs_list: list[dict], size: int = FEATURE_SIZE) -> np.ndarray:
+    """Entrées du réseau de plusieurs observations (reçues en octets float32) → matrice numpy.
+    size : 484, ou 530 pour un réseau à entrées dérivées (les 46 sont ajoutées à la fin)."""
+    from ..hybrid import net_input
+
+    raw = np.frombuffer(b"".join(net_input(o, size) for o in obs_list), dtype=np.float32)
+    return raw.reshape(len(obs_list), size).copy()  # copie modifiable (demandé par PyTorch)
 
 
 def play_games(policy, snapshots: list, n_deals: int, parallel: int, human_partner_prob: float,
@@ -162,14 +170,14 @@ def play_games(policy, snapshots: list, n_deals: int, parallel: int, human_partn
             for group in snap_waiting.values():
                 obs_list = [g["deal"].observation(g["deal"].current_player(), "bytes") for g in group]
                 agents = [g["agents"][o["seat"]] for g, o in zip(group, obs_list)]
-                X = features_matrix(obs_list)
+                X = features_matrix(obs_list, agents[0].net.inputs)
                 logits, _ = agents[0].net.forward(X)
                 for i, (g, o, agent) in enumerate(zip(group, obs_list, agents)):
                     g["deal"].apply(agent.choose_from_logits(o, logits[i]))
             # 3) Le réseau qui apprend décide pour toutes les donnes en attente, en un seul calcul.
             if waiting:
                 obs_list = [g["deal"].observation(g["deal"].current_player(), "bytes") for g in waiting]
-                X = features_matrix(obs_list)
+                X = features_matrix(obs_list, getattr(policy, "inputs", FEATURE_SIZE))
                 M = np.zeros((len(obs_list), NUM_ACTIONS), dtype=bool)
                 for i, o in enumerate(obs_list):
                     for a in o["legal_actions"]:
@@ -200,7 +208,7 @@ def play_games(policy, snapshots: list, n_deals: int, parallel: int, human_partn
                 out["value"].append(v)
                 out["ret"].append(reward)
     batch = {
-        "X": np.asarray(out["X"], dtype=np.float32).reshape(-1, FEATURE_SIZE),
+        "X": np.asarray(out["X"], dtype=np.float32).reshape(len(out["action"]), getattr(policy, "inputs", FEATURE_SIZE)),
         "mask": np.asarray(out["mask"], dtype=bool).reshape(-1, NUM_ACTIONS),
         "action": np.asarray(out["action"], dtype=np.int64),
         "logp": np.asarray(out["logp"], dtype=np.float32),

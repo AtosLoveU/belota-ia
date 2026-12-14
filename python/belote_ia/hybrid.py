@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ._moteur import (
     DECLARE_YES,
+    FEATURE_SIZE,
     PASS,
     Rules,
     RustNet,
@@ -28,6 +29,16 @@ from .agents import Agent
 from .pimc import default_threads
 
 
+def net_input(obs: dict, size: int):
+    """L'entrée d'un réseau qui attend `size` nombres : les 484 de base (`features`), suivis des
+    46 entrées dérivées (`derived`) pour un réseau entraîné avec (530 entrées, GUIDE 6.15)."""
+    f = obs["features"]
+    if size == FEATURE_SIZE:
+        return f
+    d = obs["derived"]
+    return f + d if isinstance(f, bytes) else list(f) + list(d)
+
+
 class RustNetAgent(Agent):
     """Le réseau de neurones calculé par le moteur Rust : joue l'action la plus probable."""
 
@@ -36,7 +47,7 @@ class RustNetAgent(Agent):
         self.name = name
 
     def logits(self, obs: dict) -> list[float]:
-        return self.net.forward(obs["features"])[0]
+        return self.net.forward(net_input(obs, self.net.input_size))[0]
 
     def choose(self, obs: dict) -> int:
         legal = obs["legal_actions"]
@@ -121,7 +132,7 @@ class HybridAgent(Agent):
             if self.bidding == "recherche" and obs["phase"] != "jeu":
                 return self.search_bid(obs)
             if self.bid_net is not None and obs["phase"] != "jeu":
-                q = self.bid_net.forward(obs["features"])[0]
+                q = self.bid_net.forward(net_input(obs, self.bid_net.input_size))[0]
                 perm = obs["suit_perm"]
                 # Le réseau de prise prédit l'écart de points de la donne ÷ 100.
                 self.last_values = {a: 100.0 * q[canonical_action(a, perm)] for a in legal}

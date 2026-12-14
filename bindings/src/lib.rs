@@ -14,7 +14,7 @@
 //! - une action est un entier de 0 à 39 (voir `Action::to_id` dans le moteur) ;
 //! - les observations et résultats sont des dictionnaires Python.
 
-use belote_engine::features::{self, FEATURE_SIZE};
+use belote_engine::features::{self, DERIVED_SIZE, FEATURE_SIZE};
 use belote_engine::pimc::{pimc_scores as engine_pimc_scores, PimcInput, PimcParams};
 use belote_engine::scoring::OutcomeKind;
 use belote_engine::{
@@ -440,11 +440,16 @@ impl PyDeal {
         let mode = features;
         if mode != "none" {
             let (feats, perm) = features::encode(&o);
+            // Entrées « dérivées » (46 nombres), pour les réseaux entraînés avec (530 entrées).
+            let derived = features::encode_derived(&o);
             if mode == "bytes" {
                 let raw: Vec<u8> = feats.iter().flat_map(|f| f.to_le_bytes()).collect();
                 d.set_item("features", PyBytes::new(py, &raw))?;
+                let raw: Vec<u8> = derived.iter().flat_map(|f| f.to_le_bytes()).collect();
+                d.set_item("derived", PyBytes::new(py, &raw))?;
             } else {
                 d.set_item("features", feats)?;
+                d.set_item("derived", derived)?;
             }
             d.set_item(
                 "suit_perm",
@@ -977,15 +982,20 @@ fn belief_from_obs(
         Some(path) => {
             let net = belote_engine::nn::Mlp::load_cached(std::path::Path::new(path))
                 .map_err(PyValueError::new_err)?;
-            let feats = get("features")?;
-            let feats: Vec<f32> = if let Ok(b) = feats.cast::<PyBytes>() {
-                b.as_bytes()
-                    .chunks_exact(4)
-                    .map(|c| f32::from_le_bytes(c.try_into().expect("4 octets")))
-                    .collect()
-            } else {
-                feats.extract()?
+            let floats = |x: Bound<'_, PyAny>| -> PyResult<Vec<f32>> {
+                Ok(if let Ok(b) = x.cast::<PyBytes>() {
+                    b.as_bytes()
+                        .chunks_exact(4)
+                        .map(|c| f32::from_le_bytes(c.try_into().expect("4 octets")))
+                        .collect()
+                } else {
+                    x.extract()?
+                })
             };
+            let mut feats = floats(get("features")?)?;
+            if net.input_size() == FEATURE_SIZE + DERIVED_SIZE {
+                feats.extend(floats(get("derived")?)?);
+            }
             let perm: Vec<u8> = get("suit_perm")?.extract()?;
             let perm: [u8; 4] = perm
                 .try_into()
@@ -1037,6 +1047,7 @@ fn _moteur(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Vrai si le moteur a été compilé sans `--release` (non optimisé, environ 30 fois plus lent).
     m.add("DEBUG_BUILD", cfg!(debug_assertions))?;
     m.add("FEATURE_SIZE", FEATURE_SIZE)?;
+    m.add("DERIVED_SIZE", DERIVED_SIZE)?;
     m.add_function(wrap_pyfunction!(canonical_action, m)?)?;
     m.add_function(wrap_pyfunction!(action_from_canonical, m)?)?;
     m.add("PASS", Action::Pass.to_id())?;

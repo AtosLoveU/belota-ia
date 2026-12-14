@@ -154,6 +154,10 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   les probabilités par petits pas pour rester stable.
 - **Avantage** : à quel point le résultat d'une action a été meilleur (ou pire) que ce que le
   réseau prévoyait.
+- **Entrées dérivées** : informations calculées d'avance et données au réseau en plus de ce
+  qu'il voit (mes cartes maîtresses, qui gagne le pli…), alors qu'il pourrait les déduire seul.
+- **Élargir un réseau** : lui ajouter des entrées dont les poids valent 0 au départ ; il joue
+  d'abord exactement comme avant, puis apprend à s'en servir.
 - **Entropie** : mesure de l'hésitation du réseau ; élevée = il essaie beaucoup d'actions, basse =
   il est sûr de lui.
 - **Pool d'adversaires** : ensemble varié de joueurs contre et avec lesquels le réseau s'entraîne.

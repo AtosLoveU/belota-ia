@@ -7,7 +7,8 @@ Architecture : un « tronc » commun de trois couches (perceptron multicouche), 
   par 100.
 
 Les entrées sont les 484 nombres calculés par le moteur (engine/src/features.rs), avec les
-couleurs « canoniques » (atout = couleur 0).
+couleurs « canoniques » (atout = couleur 0), suivis pour les réseaux « à entrées dérivées » des 46
+entrées dérivées (530 en tout, GUIDE 6.15).
 """
 
 from __future__ import annotations
@@ -17,17 +18,22 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from .._moteur import FEATURE_SIZE, NUM_ACTIONS
+from .._moteur import DERIVED_SIZE, FEATURE_SIZE, NUM_ACTIONS
 
 MODEL_VERSION = 1
 
 
+#: Taille d'entrée d'un réseau à entrées dérivées.
+WITH_DERIVED = FEATURE_SIZE + DERIVED_SIZE
+
+
 class BeloteNet(nn.Module):
-    def __init__(self, hidden: int = 512) -> None:
+    def __init__(self, hidden: int = 512, inputs: int = FEATURE_SIZE) -> None:
         super().__init__()
         self.hidden = hidden
+        self.inputs = inputs
         self.trunk = nn.Sequential(
-            nn.Linear(FEATURE_SIZE, hidden),
+            nn.Linear(inputs, hidden),
             nn.ReLU(),
             nn.Linear(hidden, hidden),
             nn.ReLU(),
@@ -55,7 +61,8 @@ def save_model(model: nn.Module, path: str | Path, meta: dict | None = None) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     kind = "croyance" if isinstance(model, BeliefNet) else "jeu"
     torch.save(
-        {"version": MODEL_VERSION, "kind": kind, "hidden": model.hidden, "state": model.state_dict(), "meta": meta or {}},
+        {"version": MODEL_VERSION, "kind": kind, "hidden": model.hidden, "state": model.state_dict(), "meta": meta or {},
+         "inputs": getattr(model, "inputs", FEATURE_SIZE)},
         path,
     )
     export_bin(model, bin_path(path))
@@ -94,8 +101,10 @@ def load_any(path: str | Path, device: str = "cpu") -> tuple[nn.Module, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
     if ckpt.get("version") != MODEL_VERSION:
         raise ValueError(f"version de modèle incompatible : {ckpt.get('version')}")
-    cls = BeliefNet if ckpt.get("kind") == "croyance" else BeloteNet
-    model = cls(ckpt["hidden"]).to(device)
+    if ckpt.get("kind") == "croyance":
+        model = BeliefNet(ckpt["hidden"]).to(device)
+    else:
+        model = BeloteNet(ckpt["hidden"], ckpt.get("inputs", FEATURE_SIZE)).to(device)
     model.load_state_dict(ckpt["state"])
     model.eval()
     return model, ckpt.get("meta", {})
@@ -105,7 +114,38 @@ def load_model(path: str | Path, device: str = "cpu") -> tuple[BeloteNet, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
     if ckpt.get("version") != MODEL_VERSION:
         raise ValueError(f"version de modèle incompatible : {ckpt.get('version')}")
-    model = BeloteNet(ckpt["hidden"]).to(device)
+    model = BeloteNet(ckpt["hidden"], ckpt.get("inputs", FEATURE_SIZE)).to(device)
     model.load_state_dict(ckpt["state"])
     model.eval()
     return model, ckpt.get("meta", {})
+
+
+def widen(model: BeloteNet, inputs: int = WITH_DERIVED) -> BeloteNet:
+    """Copie d'un réseau avec plus d'entrées (les 46 dérivées ajoutées à la fin).
+
+    Les poids des nouvelles entrées partent de 0 : le réseau élargi joue exactement comme
+    l'ancien, puis apprend pendant l'imitation à se servir des nouvelles entrées. On garde ainsi
+    tout ce que l'ancien réseau savait, au lieu de repartir de zéro."""
+    if model.inputs == inputs:
+        return model
+    if model.inputs > inputs:
+        raise ValueError("un réseau ne peut pas perdre d'entrées")
+    new = BeloteNet(model.hidden, inputs).to(next(model.parameters()).device)
+    new.load_state_dict({k: v for k, v in model.state_dict().items() if k != "trunk.0.weight"}, strict=False)
+    with torch.no_grad():
+        w = new.trunk[0].weight
+        w.zero_()
+        w[:, : model.inputs] = model.trunk[0].weight
+    return new
+
+
+def net_inputs(X, D, inputs: int):
+    """Entrées d'apprentissage d'un réseau de `inputs` nombres : X (484), suivi de D (46) si
+    le réseau a les entrées dérivées. D est None pour des données d'avant les entrées dérivées."""
+    import numpy as np
+
+    if inputs == FEATURE_SIZE:
+        return X
+    if D is None:
+        raise ValueError("ces données n'ont pas les entrées dérivées : relancer la génération")
+    return np.concatenate([X, D], axis=1)

@@ -397,6 +397,9 @@
     "it-worlds": `Mondes imaginés par la recherche à chaque décision du professeur. Plus = professeur plus fort mais plus lent.`,
     "it-iterations": `Itérations de renforcement après l'imitation, comme à l'étape 3. 0 conseillé : mesuré, le renforcement
       fait perdre environ 7 points par donne au réseau qui vient d'imiter le bot hybride.`,
+    "it-inputs": `Entrées dérivées : 46 nombres de plus donnés au réseau (mes cartes maîtresses, cartes restantes par couleur,
+      qui gagne le pli en cours). Le réseau actuel est élargi (il garde tout ce qu'il sait) puis apprend à s'en servir ;
+      le duel de sélection dit si le bot hybride y gagne. Une fois adopté, le réseau les garde.`,
     "it-duel": `Donnes du duel « nouveau réseau contre réseau actuel ». Le nouveau n'est adopté que s'il gagne nettement.`,
     "it-selection": `Réseaux seuls : rapide (quelques secondes), mais mesuré le 13/12 : un réseau plus fort seul (+5,9) ne rendait
       pas le bot hybride plus fort (−2,0 ± 2,0). Bots hybrides : chaque réseau joue dans le bot hybride, comme en vrai (environ 5 minutes pour 4 000 donnes sur 15 cœurs).`,
@@ -521,6 +524,8 @@
           ${field("it-epochs", "Époques d'imitation", numInput("it-epochs", 15, 1, 200), "")}
           ${field("it-size", "Taille du réseau", `<select id="it-size"><option value="0">Celle du réseau actuel (il continue)</option>
             <option value="768">768 (réseau neuf)</option><option value="1024">1024 (réseau neuf)</option></select>`, "")}
+          ${field("it-inputs", "Entrées du réseau", `<select id="it-inputs"><option value="">Celles du réseau actuel</option>
+            <option value="derivees">+ entrées dérivées (essai, GUIDE 6.15)</option></select>`, "")}
           ${field("it-iterations", "Itérations de renforcement", numInput("it-iterations", 0, 0, 100000, 10), "")}
           ${field("it-selection", "Duel de sélection", `<select id="it-selection"><option value="hybride">Bots hybrides (conseillé)</option>
             <option value="reseau">Réseaux seuls (rapide)</option></select>`, "")}
@@ -571,7 +576,7 @@
     if (kind === "iterate") return {
       rounds: +v("it-rounds"), deals: +v("it-deals"), worlds: +v("it-worlds"), epochs: +v("it-epochs"),
       iterations: +v("it-iterations"), duel: +v("it-duel"), workers: +v("it-workers"), size: +v("it-size"),
-      selection: v("it-selection"),
+      selection: v("it-selection"), derived: v("it-inputs") === "derivees",
     };
     if (kind === "datagen") return { deals: +v("dg-deals"), workers: +v("dg-workers"), worlds: +v("dg-worlds"), dataset: v("dg-dataset"), teacher: v("dg-teacher") };
     if (kind === "train") return {

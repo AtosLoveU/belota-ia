@@ -1509,3 +1509,43 @@ carte retournée mal lue (♣ et ♠ se ressemblent en petit) : il faut une **gr
 Limites : réglé pour belote.com sur l'écran de ce téléphone (2340x1080, paysage) ; une donne
 filmée en partie est ignorée ; le mode direct n'a pas encore été essayé sur un vrai PC.
 
+### 6.15 Les entrées dérivées dans le moteur, et leur effet sur l'hybride (15 décembre)
+
+Suite de 6.11 : les 46 entrées dérivées (mes cartes maîtresses, cartes restantes de chaque
+couleur chez les autres, qui gagne le pli en cours et combien il vaut, couleur demandée) sont
+maintenant calculées par le moteur Rust (`encode_derived`, `engine/src/features.rs`), pour
+pouvoir servir dans la recherche hybride. Vérifié : mêmes valeurs que le calcul Python de
+l'essai sur 9 885 décisions.
+
+**Anciens et nouveaux réseaux cohabitent.** Un réseau « à entrées dérivées » a 530 entrées
+(484 + 46). Le moteur regarde la taille de la première couche de chaque réseau et lui donne ce
+qu'il attend (`encode_for`) ; côté Python, `net_input` fait de même, et chaque observation
+contient `derived` à côté de `features`. Les réseaux de croyance et de prise restent à 484.
+
+**Élargir un réseau** (`widen`, `neural/model.py`) : on ajoute 46 entrées dont les poids partent
+de 0. Le réseau élargi joue exactement comme l'ancien, puis apprend à se servir des nouvelles
+entrées pendant l'imitation : il garde tout ce qu'il savait.
+
+**Essai, dans le cloud** (bots hybrides, prise apprise, 32 mondes, donnes dupliquées) :
+
+| Duel | Réseaux seuls | Bots hybrides |
+|---|---|---|
+| Réseaux appris de zéro (6.11) : dérivées contre actuelles | +3,9 ± 0,6 | +0,3 ± 1,3 (4 000 donnes) |
+| Réseau de Loris élargi puis imitation de l'hybride (comme un tour de la carte 5), contre le même sans élargir | −0,2 ± 0,6 | +0,8 ± 1,5 (3 000 donnes) |
+
+**Conclusion : pas de gain mesurable.** Les entrées dérivées aident un réseau qui débute, mais un
+réseau déjà bien entraîné a appris ces notions tout seul (précision d'imitation 62,2 % contre
+62,0 %). Et, comme en 6.4, ce qui aide le réseau seul ne se retrouve pas dans l'hybride. Un
+petit gain (moins d'un point) n'est pas exclu, mais on ne peut pas le distinguer du hasard.
+
+**Pour essayer quand même chez soi** : carte 5 (itération experte), « Entrées du réseau : +
+entrées dérivées » (`python -m belote_ia.neural.iterate --derivees`). Un tour coûte environ
+25 minutes sur le PC de Loris ; le candidat n'est adopté que si le bot hybride gagne nettement
+le duel de sélection, donc l'essai ne peut pas faire régresser le bot. Les données générées
+depuis cette version contiennent toujours les entrées dérivées (« D ») ; les anciennes sont
+ignorées pour un réseau à 530 entrées. L'imitation (`neural.train --derivees`) et le
+renforcement acceptent aussi ces réseaux.
+
+Au passage : le choix « Duel de sélection : réseaux seuls » de la carte 5 n'était pas transmis
+(le duel se faisait toujours entre bots hybrides) ; corrigé.
+

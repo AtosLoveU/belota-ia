@@ -78,6 +78,7 @@ def torch_policy(model: BeloteNet, device: str):
         acts = dist.sample()
         return acts.cpu().numpy(), dist.log_prob(acts).cpu().numpy(), values.cpu().numpy()
 
+    policy.inputs = model.inputs  # taille d'entrée (484, ou 530 avec les entrées dérivées)
     return policy
 
 

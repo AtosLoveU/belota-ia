@@ -114,7 +114,9 @@ class QBidder(Agent):
         self.margin = margin
 
     def choose(self, obs: dict) -> int:
-        return take_or_pass(self.net.forward(obs["features"])[0], obs, self.margin)
+        from ..hybrid import net_input
+
+        return take_or_pass(self.net.forward(net_input(obs, self.net.input_size))[0], obs, self.margin)
 
 
 class PriseBot(Agent):

@@ -295,9 +295,12 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         if p.get("size"):
             q["size"] = _num(p, "size", 128, 2048)
             args += ["--taille", q["size"]]
-        if p.get("selection") == "hybride":
-            q["selection"] = "hybride"
-            args += ["--selection", "hybride"]
+        # (toujours transmis : sans l'option, le programme choisit « hybride » par défaut)
+        q["selection"] = "reseau" if p.get("selection") == "reseau" else "hybride"
+        args += ["--selection", q["selection"]]
+        if p.get("derived"):
+            q["derived"] = True
+            args.append("--derivees")
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")

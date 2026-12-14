@@ -64,7 +64,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
     from ..agents import make_bot
 
     rng = random.Random(seed)
-    X, M, A, V, P, O = [], [], [], [], [], []
+    X, D, M, A, V, P, O = [], [], [], [], [], [], []
     for _ in range(n):
         seats_teacher = [rng.random() < 0.5 for _ in range(4)]
         if not any(seats_teacher):
@@ -86,6 +86,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
                 for a in obs["legal_actions"]:
                     mask[canonical_action(a, perm)] = True
                 X.append(np.asarray(obs["features"], dtype=np.float16))
+                D.append(np.asarray(obs["derived"], dtype=np.float16))  # entrées dérivées (6.15)
                 M.append(mask)
                 A.append(canonical_action(action, perm))
                 P.append({"prise1": 0, "prise2": 1, "jeu": 2}[obs["phase"]])
@@ -100,6 +101,7 @@ def _work(job: tuple[int, int, int, str]) -> tuple[str, int]:
     np.savez_compressed(
         path,
         X=np.stack(X) if X else np.zeros((0, 0), np.float16),
+        D=np.stack(D) if D else np.zeros((0, 0), np.float16),
         mask=np.stack(M) if M else np.zeros((0, NUM_ACTIONS), bool),
         action=np.asarray(A, dtype=np.int8),
         value=np.asarray(V, dtype=np.float32),
