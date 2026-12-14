@@ -136,7 +136,9 @@ def _check(state: AdvisorState) -> None:
             if c in seen and seen[c] != s:
                 raise AdvisorError(f"la carte {card_name(c)} est donnée à deux joueurs")
             seen[c] = s
-    if state.turned in seen and _taker(state.actions) is None:
+    # La carte retournée ne peut être dans une main qu'après la prise. Exception : les cartes
+    # montrées en annonce par le futur preneur (connues dès le début dans un import).
+    if state.turned in seen and _taker(state.actions) is None and seen[state.turned] == 0:
         raise AdvisorError(f"la carte retournée {card_name(state.turned)} est aussi dans une main")
     if state.bot not in BOTS:
         raise AdvisorError(f"bot inconnu : {state.bot}")

@@ -16,6 +16,9 @@ moi, apres (l'adversaire qui joue après moi), partenaire, avant (l'adversaire q
     annonce: oui                                  (facultatif : ai-je annoncé ? par défaut oui si je peux)
     montre partenaire: 9♣ 10♣ V♣                   (facultatif : cartes montrées en annonce par un autre)
     pli: 7♠ 8♠ A♠ 10♠                              (cartes dans l'ordre où elles sont jouées)
+    pli: moi=7♠ apres=8♠ partenaire=A♠ avant=10♠   (ou bien : la carte de chaque place, dans
+                                                   n'importe quel ordre ; l'ordre de jeu est
+                                                   retrouvé par le moteur)
     pli: ...                                      (8 plis)
 
     donne
@@ -55,7 +58,7 @@ class DealText:
     rest: list[int] = field(default_factory=list)
     declare: bool | None = None
     shown: dict[int, list[int]] = field(default_factory=dict)
-    tricks: list[list[int]] = field(default_factory=list)
+    tricks: list = field(default_factory=list)  # liste de cartes (ordre de jeu) ou {place: carte}
 
 
 def _cards(text: str, where: str) -> list[int]:
@@ -121,7 +124,18 @@ def parse(text: str) -> tuple[str, list[DealText]]:
                 raise ImportError_(f"{where} : « montre apres / partenaire / avant »")
             d.shown[PLACES[who]] = _cards(val, where)
         elif key == "pli":
-            d.tricks.append(_cards(val, where))
+            if "=" in val:
+                trick = {}
+                for tok in val.split():
+                    who, _, card = tok.partition("=")
+                    if who not in PLACES:
+                        raise ImportError_(f"{where} : place inconnue « {who} »")
+                    trick[PLACES[who]] = _cards(card, where)[0]
+                if len(trick) != 4:
+                    raise ImportError_(f"{where} : il faut les 4 places (moi, apres, partenaire, avant)")
+                d.tricks.append(trick)
+            else:
+                d.tricks.append(_cards(val, where))
         else:
             raise ImportError_(f"{where} : mot inconnu « {key} »")
     return bot, deals
@@ -134,7 +148,9 @@ def build_state(bot: str, dt: DealText, number: int) -> AdvisorState:
     state = AdvisorState(bot=bot, dealer=(dt.first - 1) % 4, hand5=dt.hand5, turned=dt.turned,
                          shown=dt.shown)
     bids = list(dt.bids)
-    cards = [c for t in dt.tricks for c in t]
+    ordered = all(isinstance(t, list) for t in dt.tricks)
+    cards = [c for t in dt.tricks for c in t] if ordered else []
+    used = 0
     while True:
         try:
             d = rebuild(state)
@@ -158,17 +174,23 @@ def build_state(bot: str, dt: DealText, number: int) -> AdvisorState:
             a = bids.pop(0)
         elif DECLARE_YES in legal:
             a = DECLARE_YES if (dt.declare is None or dt.declare) else DECLARE_NO
-        else:
+        elif ordered:
             if not cards:
                 raise ImportError_(f"donne {number} : plis incomplets ({len(state.actions)} coups lus)")
             a = cards.pop(0)
+        else:
+            k = len(obs["tricks"])
+            if k >= len(dt.tricks) or not isinstance(dt.tricks[k], dict):
+                raise ImportError_(f"donne {number} : pli {k + 1} manquant (ou plis écrits de deux façons)")
+            a = dt.tricks[k][p]
+            used += 1
         # Ma main est connue : on vérifie tout de suite. Pour les autres, c'est la reconstruction
         # de la donne au tour suivant qui vérifie qu'une répartition des cartes cachées convient.
         if p == 0 and a not in legal:
             n_trick = len(obs["tricks"]) + 1
             raise ImportError_(f"donne {number}, pli {n_trick} : je ne peux pas jouer « {a} » avec nos règles")
         state.actions.append((p, a))
-    if bids or cards:
+    if bids or cards or (not ordered and used != 4 * len(dt.tricks)):
         raise ImportError_(f"donne {number} : il reste des enchères ou des cartes non jouées")
     return state
 
@@ -192,10 +214,18 @@ def my_decisions(state: AdvisorState) -> dict[str, dict]:
 def import_file(path: str | Path, db: str | Path | None = None, log=print) -> dict:
     from .records import DEFAULT_PATH, GameRecorder
 
+    from .agents import BOTS
+
     bot, deals = parse(Path(path).read_text(encoding="utf-8"))
+    if bot not in BOTS:
+        log(f"Bot « {bot} » introuvable (réseaux absents ?) : avis du bot « Règles » à la place.")
+        bot = "regles"
     if not deals:
         raise ImportError_("aucune « donne » dans le fichier")
-    states = [build_state(bot, dt, k) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
+    try:
+        states = [build_state(bot, dt, k) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
+    except AdvisorError as e:
+        raise ImportError_(str(e)) from e
     rec = GameRecorder(db or DEFAULT_PATH)
     seats = [{"kind": "humain", "name": "Moi"}, {"kind": "humain", "name": "Adversaire après"},
              {"kind": "humain", "name": "Partenaire"}, {"kind": "humain", "name": "Adversaire avant"}]

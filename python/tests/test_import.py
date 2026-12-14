@@ -75,3 +75,18 @@ def test_import_coup_impossible(tmp_path):
         assert "donne 1" in str(e)
     else:
         raise AssertionError("le coup impossible n'a pas été signalé")
+
+
+def test_import_plis_par_place(tmp_path):
+    """Plis écrits « place=carte » (comme on les lit sur l'écran « dernier pli ») : même résultat."""
+    text, d = deal_text(9, 2)
+    tricks = d.observation(0)["tricks"]
+    lines = [line for line in text.splitlines() if not line.startswith("pli:")]
+    for t in tricks:
+        lines.append("pli: " + " ".join(f"{PLACE[s]}={card_name(c)}" for s, c in sorted(t["cards"], key=lambda x: -x[0])))
+    f = tmp_path / "places.txt"
+    f.write_text("\n".join(lines), encoding="utf-8")
+    r = import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
+    from belote_ia.stats import deal_review
+
+    assert deal_review(tmp_path / "db.sqlite", r["deal_ids"][0])["outcome"]["points"] == d.outcome()["points"]

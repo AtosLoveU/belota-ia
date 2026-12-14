@@ -1,0 +1,74 @@
+# Partie sur belote.com (belote avec annonces, 500), 14/12/2026, filmée.
+# Places : moi (en bas), apres = Renée (à gauche, joue après moi), partenaire = Nina (en haut),
+# avant = Rico (à droite, joue avant moi).
+bot: hybride_apprise
+
+donne
+# Nina prend ♣ au 1er tour. Score belote.com après la donne : 135 - 27.
+premier: partenaire
+main: R♥ D♣ 10♦ R♦ 9♦
+retournee: V♣
+encheres: prend
+recu: 9♣ 8♣ R♠
+pli: partenaire=V♣ apres=7♥ avant=R♣ moi=9♣
+pli: partenaire=A♣ apres=8♠ avant=7♦ moi=8♣
+pli: partenaire=A♦ apres=D♦ avant=V♦ moi=9♦
+pli: partenaire=8♦ apres=8♥ avant=7♠ moi=10♦
+pli: partenaire=D♥ apres=V♥ avant=9♥ moi=R♦
+pli: partenaire=7♣ apres=10♥ avant=A♥ moi=R♥
+pli: partenaire=V♠ apres=A♠ avant=10♠ moi=R♠
+pli: partenaire=10♣ apres=D♠ avant=9♠ moi=D♣
+
+donne
+# Tout le monde passe au 1er tour, Rico prend ♦ au 2e. J'annonce une tierce (D♥ R♥ A♥).
+# Score belote.com : ils marquent 149, nous 33 (total 168 - 176).
+premier: avant
+main: R♣ A♥ R♥ 7♥ R♠
+retournee: 10♣
+encheres: passe passe passe passe prend ♦
+recu: V♣ D♥ V♠
+annonce: oui
+pli: partenaire=8♦ apres=V♦ avant=10♦ moi=7♥
+pli: partenaire=8♣ apres=A♣ avant=10♣ moi=V♣
+pli: partenaire=9♣ apres=7♣ avant=7♦ moi=R♣
+pli: partenaire=R♦ apres=D♦ avant=A♦ moi=D♥
+pli: partenaire=A♠ apres=9♠ avant=8♠ moi=V♠
+pli: partenaire=10♥ apres=9♥ avant=9♦ moi=R♥
+pli: partenaire=7♠ apres=D♣ avant=10♠ moi=R♠
+pli: partenaire=V♥ apres=8♥ avant=D♠ moi=A♥
+
+donne
+# Tout le monde passe au 1er tour ; je passe au 2e, Renée prend ♠. Nina annonce un carré de 9.
+# Score belote.com : ils marquent 96, nous 236 (« contrat rempli » chez eux ; total 404 - 272).
+premier: moi
+main: 8♣ 7♣ R♦ 10♠ D♠
+retournee: A♣
+encheres: passe passe passe passe passe prend ♠
+recu: R♠ 7♠ R♣
+montre partenaire: 9♣ 9♦ 9♥ 9♠
+pli: partenaire=9♣ apres=A♣ avant=V♣ moi=7♣
+pli: partenaire=D♣ apres=10♣ avant=7♥ moi=8♣
+pli: partenaire=9♠ apres=V♠ avant=10♥ moi=7♠
+pli: partenaire=A♦ apres=8♦ avant=V♦ moi=R♦
+pli: partenaire=7♦ apres=D♦ avant=8♥ moi=D♠
+pli: partenaire=9♥ apres=8♠ avant=R♥ moi=R♣
+pli: partenaire=9♦ apres=A♠ avant=D♥ moi=R♠
+pli: partenaire=A♥ apres=10♦ avant=V♥ moi=10♠
+
+donne
+# Renée passe, Nina prend ♥ au 1er tour. Renée annonce une tierce (7♠ 8♠ 9♠).
+# La vidéo s'arrête après le dernier pli (score final non visible).
+premier: apres
+main: A♣ D♣ 7♥ V♠ 10♦
+retournee: 10♥
+encheres: passe prend
+recu: 9♦ V♣ 8♣
+montre apres: 7♠ 8♠ 9♠
+pli: partenaire=R♦ apres=7♦ avant=A♦ moi=9♦
+pli: partenaire=R♣ apres=V♦ avant=8♦ moi=10♦
+pli: partenaire=R♥ apres=7♠ avant=V♥ moi=7♥
+pli: partenaire=10♥ apres=8♠ avant=D♦ moi=8♣
+pli: partenaire=9♣ apres=10♣ avant=7♣ moi=A♣
+pli: partenaire=A♥ apres=9♠ avant=8♥ moi=V♣
+pli: partenaire=9♥ apres=D♠ avant=D♥ moi=D♣
+pli: partenaire=A♠ apres=R♠ avant=10♠ moi=V♠
