@@ -1335,3 +1335,43 @@ enregistrées ; avec assez de donnes (plusieurs centaines), on pourra mesurer si
 réussissent contre de vrais joueurs comme prévu. Les « notes du bot » sous chaque conseil
 montrent déjà quand une prise est serrée (par exemple « prend +4 · passe +2 »).
 
+### 6.10 Audit : 200 donnes de l'hybride relues (14 décembre)
+
+**Méthode.** Quatre bots « Hybride (prise apprise) » à 64 mondes (réseaux de Loris) jouent 200
+donnes. Chaque décision du jeu de la carte est vérifiée par deux autres méthodes : la même
+recherche avec 256 mondes (plus précise) et le PIMC à 128 mondes (une autre façon de calculer).
+Un coup est « suspect » quand les **deux** le trouvent moins bon d'au moins 5 points. Puis lecture
+des coups suspects et de toutes les prises ratées.
+
+**Jeu de la carte (3 865 décisions).**
+- Coups suspects : 91 (2,4 %), pour environ 2 points par donne et par équipe. Le bot est donc
+  cohérent avec une recherche bien plus poussée.
+- **57 % des décisions sont serrées** (moins de 3 points entre les deux meilleures cartes) et 20 %
+  sont des **égalités parfaites** (la suite est jouée d'avance). Or, à 64 mondes, une note a une
+  incertitude d'une dizaine de points : les choix serrés se font en partie au hasard. C'est la
+  source de la plupart des coups suspects, y compris des fautes qu'un joueur ne ferait jamais :
+  - défenseur qui lâche l'**as d'atout sous le valet** alors que le 8 perdait aussi (donne 839) ;
+  - preneur qui **entame un 10 sec** (sans l'as) au lieu de tirer atout, et le perd sous l'as
+    (donnes 823 et 829 ; 25 fois en 200 donnes, dont environ un tiers vraiment coûteuses) ;
+  - en 3e position, ne pas « monter » avec le 10 alors qu'il prenait le pli (donne 825).
+- Dans les égalités parfaites, c'est le réseau qui choisit, au hasard pour un humain : 111 fois le
+  bot donne un as ou un 10 à l'adversaire, presque toujours sans que ça change le résultat (la
+  carte était perdue de toute façon), mais ça paraît étrange.
+
+**Prises (185 contrats joués).** 33 chutes (18 %) : le bot prend beaucoup. Les prises au 2e tour
+en dernière position rapportent peu (+9 points en moyenne, 5 chutes sur 17). Il prend parfois avec
+deux atouts seulement (valet et 7). Vérifié par simulation (on joue la suite après « prendre » puis
+après « passer », 1 500 donnes compatibles) : avec 8♠ D♥ A♥ R♦ 7♣ et le V♣ retourné, en
+premier, prendre vaut −13 et passer −24 ; avec 9♠ 7♥ 7♦ D♦ V♣ et le V♥ retourné, −42 contre −55.
+Le réseau de prise estime ces valeurs presque exactement : passer laisse les adversaires prendre
+avec un bon jeu. En revanche, quand ses deux notes sont à égalité, il peut se tromper : 10♠ R♠ 7♥
+D♦ 7♣ et R♦ retourné, notes −45,2 et −45,7, mais prendre coûte en fait 21 ± 7 points.
+
+**Ce qui en sort** (branche `hybride-precis`) :
+- **précision adaptative** (`refine_gap`, `refine_worlds` de `HybridAgent`) : si les deux
+  meilleures cartes sont à moins de 4 points, 192 donnes imaginées de plus, et on refait la
+  moyenne. Bot « Hybride (prise apprise, 64 mondes, précis) », environ 2,6 fois plus lent ;
+- **égalités départagées comme un humain** (`human_ties`) : la carte préférée du bot à règles
+  (garder ses as et ses 10, jouer petit). Ne change pas le résultat ; activé automatiquement face
+  aux humains (`for_humans`) et dans le bot « précis ».
+

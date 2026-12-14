@@ -56,6 +56,7 @@ BOT_EXTRA_DESCRIPTIONS = {
     "hybride_apprise_m64": "Hybride (prise apprise) qui imagine 64 donnes par décision au lieu de 32 : plus juste, deux fois plus lent.",
     "hybride_apprise_m128": "Hybride (prise apprise) qui imagine 128 donnes par décision : plus juste, quatre fois plus lent.",
     "hybride_apprise_m64_fin6": "Hybride (prise apprise), 64 donnes imaginées et fin de donne calculée dès 6 cartes.",
+    "hybride_apprise_m64_precis": "Hybride (prise apprise), 64 donnes imaginées, et 192 de plus quand deux cartes sont presque à égalité (choix serrés moins au hasard). Plus lent.",
     "hybride_apprise_modele": "Hybride (prise apprise), qui imagine son partenaire jouant comme un humain (le bot à règles) plutôt que comme lui-même. À mesurer avec un partenaire humain.",
 }
 

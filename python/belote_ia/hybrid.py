@@ -20,6 +20,7 @@ from ._moteur import (
     Rules,
     RustNet,
     canonical_action,
+    heuristic_card_scores,
     hybrid_bid_scores,
     hybrid_scores,
 )
@@ -61,6 +62,9 @@ class HybridAgent(Agent):
         endgame: int = 5,
         bid_net: str | Path | None = None,
         model_humans: str = "",
+        refine_gap: float = 0.0,
+        refine_worlds: int = 192,
+        human_ties: bool = False,
     ) -> None:
         """bidding : qui décide la prise : « reseau » (le réseau seul), « regles » (le bot à
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
@@ -77,8 +81,15 @@ class HybridAgent(Agent):
         model_humans : modélisation des humains dans les donnes imaginées. « partenaire » : la carte
         de mon partenaire y est jouée par le bot à règles (comme un humain), « autres » : celle des
         trois autres joueurs ; « » : tout le monde est joué par le réseau. 5 par défaut : mesuré +6 points par donne,
-        sans ralentir (le solveur est très rapide sur si peu de cartes)."""
+        sans ralentir (le solveur est très rapide sur si peu de cartes).
+        refine_gap : précision adaptative. Si les deux meilleures cartes ont des notes à moins de
+        `refine_gap` points, on imagine `refine_worlds` donnes de plus et on refait la moyenne
+        (0 = jamais). Les notes à 64 donnes ont une incertitude d'une dizaine de points : sans cela,
+        les choix serrés se font en partie au hasard (audit du 14/12, GUIDE 6.10).
+        human_ties : à égalité parfaite (la suite est jouée d'avance), départager comme un humain
+        (bot à règles : garder ses as et ses 10, jouer petit) plutôt que par le réseau."""
         self.rng = random.Random(seed)
+        self.refine_gap, self.refine_worlds, self.human_ties = refine_gap, refine_worlds, human_ties
         #: Notes de la dernière décision ({action: écart de points espéré pour son équipe}), ou None :
         #: le Conseiller les affiche (« prendre +4, passer −10 »).
         self.last_values: dict[int, float] | None = None
@@ -117,11 +128,22 @@ class HybridAgent(Agent):
                 return max(legal, key=lambda a: q[canonical_action(a, perm)])
             return self.bidder.choose(obs)
         scores = dict(self.score_cards(obs))
+        if self.refine_gap > 0 and len(scores) > 1:
+            top = sorted(scores.values(), reverse=True)
+            if top[0] - top[1] < self.refine_gap:
+                more = dict(hybrid_scores(obs, self.net_path, self.refine_worlds, self.rng.getrandbits(63),
+                                          self.threads, self.rules, self.belief, self.endgame, self.humans_mask(obs)))
+                w0, w1 = self.worlds, self.refine_worlds
+                scores = {c: (v * w0 + more.get(c, v) * w1) / (w0 + w1) for c, v in scores.items()}
         self.last_values = dict(scores)
         best = max(scores.values())
         tied = [c for c, v in scores.items() if v >= best - 1e-9]
         if len(tied) == 1:
             return tied[0]
+        if self.human_ties:
+            # À égalité, comme un humain : la carte que préfère le bot à règles.
+            heur = dict(zip(obs["legal_actions"], heuristic_card_scores(obs), strict=True))
+            return max(tied, key=lambda c: heur.get(c, 0.0))
         # À égalité, l'avis du réseau départage.
         z = self.policy.logits(obs)
         perm = obs["suit_perm"]

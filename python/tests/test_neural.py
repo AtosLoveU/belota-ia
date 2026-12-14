@@ -262,6 +262,19 @@ def test_bot_hybride(tmp_path):
     assert (tmp_path / "d.npz").exists()
 
 
+def test_hybride_precis(tmp_path):
+    """Précision adaptative et égalités départagées comme un humain : donnes complètes et légales."""
+    from belote_ia import Deal
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.table import play_deal
+
+    torch.manual_seed(3)
+    save_model(BeloteNet(64), tmp_path / "n.pt")
+    agents = [HybridAgent(str(tmp_path / "n.bin"), k, worlds=4, threads=1, bidding="regles",
+                          refine_gap=1000.0, refine_worlds=4, human_ties=True) for k in range(4)]
+    play_deal(Deal.from_seed(5, 2), agents)
+
+
 def test_bots_face_aux_humains():
     """Face à des humains, un bot qui imagine des donnes en imagine au moins 64 ; les autres ne changent pas."""
     from belote_ia.agents import HUMAN_TABLE_WORLDS, for_humans, make_bot

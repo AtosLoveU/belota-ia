@@ -89,14 +89,14 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
             def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5,
-                       model_humans="", worlds=32):
+                       model_humans="", worlds=32, refine_gap=0.0, human_ties=False):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
 
                     return HybridAgent(ensure_bin(pt), seed, worlds=worlds, belief=belief_bin, name=label, bidding=bidding,
                                        bid_margin=margin, bid_net=bid_net, endgame=endgame,
-                                       model_humans=model_humans)
+                                       model_humans=model_humans, refine_gap=refine_gap, human_ties=human_ties)
 
                 return make
 
@@ -132,6 +132,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                 bots["hybride_apprise_m64_fin6"] = ("Hybride (prise apprise, 64 mondes, fin 6)",
                                                     hybrid(best, "Hybride (prise apprise, 64 mondes, fin 6)",
                                                            bidding="apprise", bid_net=str(prise), worlds=64, endgame=6))
+                # Précision adaptative (audit du 14/12) : 192 donnes de plus quand les deux meilleures
+                # cartes sont à moins de 4 points ; égalités départagées comme un humain.
+                bots["hybride_apprise_m64_precis"] = ("Hybride (prise apprise, 64 mondes, précis)",
+                                                      hybrid(best, "Hybride (prise apprise, 64 mondes, précis)",
+                                                             bidding="apprise", bid_net=str(prise), worlds=64,
+                                                             refine_gap=4.0, human_ties=True))
                 # Modélisation du partenaire au jeu de la carte : dans les donnes imaginées, la carte du
                 # partenaire est jouée par le bot à règles (comme un humain) et non par le réseau.
                 bots["hybride_apprise_modele"] = ("Hybride (prise apprise, modèle du partenaire)",
@@ -203,6 +209,10 @@ def for_humans(agent: Agent) -> Agent:
     """Règle un bot pour jouer avec ou contre des humains (plus de donnes imaginées)."""
     if hasattr(agent, "worlds") and agent.worlds < HUMAN_TABLE_WORLDS:
         agent.worlds = HUMAN_TABLE_WORLDS
+    if hasattr(agent, "human_ties"):
+        # Quand la suite est jouée d'avance, toutes les cartes se valent : on joue comme un humain
+        # (ne pas lâcher un as ou un 10 pour rien), ce qui ne change rien au résultat.
+        agent.human_ties = True
     return agent
 
 
