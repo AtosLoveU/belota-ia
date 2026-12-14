@@ -180,6 +180,12 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
             for path in sorted(versions_dir().glob("*.pt")):
                 label = version_label(path.stem)
                 bots["v_" + path.stem] = (label, neural(path, label))
+    # Bots d'un autre programme (belote-cli, `pip install belote-cli`), pour se mesurer à l'extérieur.
+    from . import external
+
+    if external.available():
+        for level, label in (("medium", "belote-cli (moyen)"), ("hard", "belote-cli (difficile)")):
+            bots[f"externe_{level}"] = (label, lambda s, level=level: external.BeloteCliAgent(s, level))
     return bots
 
 

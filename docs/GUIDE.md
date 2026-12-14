@@ -1410,3 +1410,35 @@ rendait pas l'hybride plus fort (6.4). Mettre les entrées dérivées dans le mo
 refaire : nouveau calcul des entrées en Rust, nouvelles données, réentraînement des réseaux de
 jeu, de prise et de croyance.
 
+### 6.12 Se mesurer à un autre programme : belote-cli (14 décembre)
+
+Aucun bot de belote dont la force est publiée n'a été trouvé, ni aucune base de parties humaines
+de belote téléchargeable (seulement pour des jeux cousins : Skat, Klaverjas). Les applications
+annoncent une « IA de haut niveau » sans chiffres. Le seul programme récent, libre et utilisable
+tel quel est **belote-cli** (https://github.com/ElysiumDisc/belote, licence MIT), un jeu de belote
+en mode texte avec trois niveaux d'IA à règles.
+
+`python/belote_ia/external.py` le branche sur notre moteur : à chaque décision, notre observation
+est traduite dans sa représentation de la partie, et on lui demande sa carte ou son enchère. Pour
+que ce soit juste, il ne voit pas la main de son partenaire (son jeu d'origine la lui montre), il
+ne prend que dans une couleur (pas de « tout atout » ni « sans atout » chez nous), et nos règles
+décident des annonces. Une seule différence de règles a été vue : quand le partenaire est maître,
+belote-cli permet de couper avec un atout plus petit que le sien ; chez nous, si on coupe, il faut
+monter. Notre bot à règles joue alors à sa place (moins d'une décision sur 1 000).
+
+Installation : `pip install belote-cli` ; les bots « belote-cli (moyen) » et « belote-cli
+(difficile) » apparaissent alors dans l'arène et les duels.
+
+Résultats (cloud, donnes dupliquées) :
+
+| Duel | Donnes | Écart |
+|---|---|---|
+| Règles contre belote-cli (difficile) | 3 000 | +34,1 ± 2,9 |
+| belote-cli (difficile) contre belote-cli (moyen) | 2 000 | −24,9 ± 3,6 |
+| Règles contre belote-cli (moyen) | 3 000 | +16,2 ± 2,8 |
+| **Hybride (prise apprise) contre belote-cli (moyen)** | 600 | **+59,6 ± 5,7** |
+
+Son niveau « difficile » prend beaucoup trop (74 % des donnes, 60 % de contrats réussis), d'où
+un niveau plus faible que « moyen ». Notre bot à règles le bat déjà nettement, et l'hybride
+l'écrase : environ 60 points par donne.
+

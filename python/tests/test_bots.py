@@ -157,3 +157,21 @@ def test_bot_de_table_avec_partenaire_humain(monkeypatch):
     b = agents.table_bot("hybride_apprise", 1, partner_is_human=False)
     assert a.name == "Hybride (prise apprise)" and type(a).__name__ == type(b).__name__
     assert agents.table_bot("regles", 1, partner_is_human=True) is not None
+
+
+def test_bot_externe_belote_cli():
+    """L'IA de belote-cli (si installée) joue des donnes complètes, toujours avec des coups permis."""
+    import pytest
+
+    from belote_ia import Deal, external
+    from belote_ia.table import play_deal
+
+    if not external.available():
+        pytest.skip("belote-cli n'est pas installé")
+    agents = [external.BeloteCliAgent(k, "medium" if k % 2 else "hard") for k in range(4)]
+    for s in range(20):
+        play_deal(Deal.from_seed(s, s % 4), agents)
+    # Repli rare : quand son partenaire est maître, belote-cli permet de « sous-couper » ; nos
+    # règles obligent à monter à l'atout, notre bot à règles joue alors à sa place.
+    decisions = sum(a.decisions for a in agents)
+    assert decisions > 0 and sum(a.fallbacks for a in agents) <= decisions // 100
