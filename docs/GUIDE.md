@@ -1289,3 +1289,49 @@ et imaginer les autres comme « le bot à règles » nuit quand ils jouent autre
 deux options restent disponibles pour de plus longues mesures (classement « avec un partenaire
 humain moyen » de l'arène), mais aucune n'est activée par défaut, sauf le remplacement à une
 table par la prise « partenaire humain » si ce réseau a été entraîné.
+
+### 6.9 La prise face aux humains (14 décembre)
+
+**Le constat** (Conseiller, partie de Loris) : le bot a pris le 10♥ retourné avec seulement 9♥ 7♥ et
+de petites cartes, sans as. En essayant 60 mains de ce genre, il prend 5 fois sur 60 quand il parle
+en premier, 3 en deuxième, 14 en troisième, et **56 fois sur 60 en dernier**, après trois « passe » :
+il en déduit que personne n'a de jeu à cœur.
+
+**Contre des bots, il a raison.** Simulation (`2 000 donnes` où les trois autres passent, on joue
+la suite deux fois, « prendre » puis « passer ») avec 9♥ 7♥ 7♣ 7♠ 8♠ : prendre rapporte +14,6 ± 7,3
+points de plus que passer, quand les adversaires prennent comme lui. Contre des adversaires plus
+prudents (le bot « Règles »), le gain disparaît (−1,9 ± 7,0), et avec 9♥ 7♥ D♠ V♦ D♣ prendre coûte
+11,5 ± 6,4 points.
+
+**Deux corrections essayées, aucune n'est bonne :**
+
+1. **Une prudence** : ne prendre que si « prendre » bat « passer » d'au moins X points
+   (`take_or_pass`, option `margin` de `duel_prise`). Bot seul avec trois faux humains, mêmes
+   donnes, 60 000 donnes par mesure (réseau seul à la carte) :
+
+   | Prudence | Joueurs moyens | Joueurs prudents | Bots « Règles » |
+   |---|---|---|---|
+   | 5 points | −0,6 ± 0,6 | | |
+   | 10 points | −1,3 ± 0,6 | −1,8 ± 0,6 | −1,5 ± 0,3 |
+   | 20 points | −3,4 ± 0,7 | | |
+   | 30 points | −5,5 ± 0,7 | | |
+   | 15 points, seulement en dernier après trois « passe » | −0,2 ± 0,6 | | |
+
+   La prudence coûte des points partout, même contre des joueurs prudents : les prises
+   « audacieuses » du bot rapportent plus qu'elles ne coûtent, en moyenne.
+
+2. **Apprendre la prise avec trois faux humains** (carte 6, partenaire « Trois faux humains »,
+   `--partenaire tous`, réseau `prise_humains.pt`, bot « Hybride (prise apprise face aux
+   humains) »). Résultat : +1,0 ± 0,7 contre la prise actuelle avec des joueurs moyens, +1,8 ± 0,6
+   avec des joueurs prudents. Mais ce réseau prend **encore plus** : avec 10-9-7 d'atout sans as, il
+   prend presque toujours, à toutes les places (56, 57, 47 et 59 fois sur 60). Il a appris que les
+   faux humains défendent mal, ce qui n'est sans doute pas vrai de vrais joueurs. Il n'est donc
+   **pas utilisé automatiquement**.
+
+**Conclusion.** Avec ce qu'on peut simuler, les prises du bot sont justes. Ce qui peut les rendre
+fausses face à de vrais joueurs, c'est leur niveau réel, que les faux humains n'imitent pas bien.
+La seule façon de le savoir : de vraies donnes. Les donnes du Conseiller sont maintenant
+enregistrées ; avec assez de donnes (plusieurs centaines), on pourra mesurer si les prises du bot
+réussissent contre de vrais joueurs comme prévu. Les « notes du bot » sous chaque conseil
+montrent déjà quand une prise est serrée (par exemple « prend +4 · passe +2 »).
+

@@ -52,9 +52,19 @@ DATA_ROOT = Path("data") / "prise"
 HUMAN_PROFILES = [("moyen", 3), ("debutant", 2), ("bon", 2), ("prudent", 1), ("audacieux", 1), ("distrait", 1)]
 
 
+#: Variantes de la table pendant la génération (option --partenaire) :
+#: - « bot » : quatre bots ;
+#: - « humain » : chaque équipe = un bot + un faux humain (modélisation du partenaire) ;
+#: - « tous » : un seul bot avec trois faux humains (partenaire et adversaires), comme dans le
+#:   Conseiller ou une table entre amis. Mesuré le 14/12 : la prise apprise entre bots déduit trop
+#:   de trois « passe » (ses adversaires-bots prennent souvent, donc passent seulement avec un jeu
+#:   faible) ; face à des joueurs plus prudents, ses prises en dernière position sont trop risquées.
+PARTNER_TAGS = {"bot": "", "humain": "humain", "tous": "humains"}
+
+
 def variant_tag(play: str = "reseau", partner: str = "bot") -> str:
-    """Étiquette d'une variante : « » (réseau seul, partenaire bot), « hybride », « humain »…"""
-    return "-".join(t for t in ("humain" if partner == "humain" else "", "hybride" if play == "hybride" else "") if t)
+    """Étiquette d'une variante : « » (réseau seul, partenaire bot), « hybride », « humain », « humains »…"""
+    return "-".join(t for t in (PARTNER_TAGS.get(partner, ""), "hybride" if play == "hybride" else "") if t)
 
 
 def prise_path(play: str = "reseau", partner: str = "bot") -> Path:
@@ -84,30 +94,39 @@ def _human(rng: random.Random, seed: int) -> Agent:
     return HeuristicAgent(rng.choices(names, weights)[0], seed)
 
 
+def take_or_pass(q, obs: dict, margin: float = 0.0) -> int:
+    """L'enchère de plus grande valeur prédite (q : sortie du réseau de prise, en points ÷ 100).
+    margin (en points) : prudence, une prise doit battre « passe » d'au moins ce nombre de points."""
+    from .._moteur import PASS
+
+    perm = obs["suit_perm"]
+    return max(obs["legal_actions"],
+               key=lambda a: 100.0 * q[canonical_action(a, perm)] - (margin if a != PASS else 0.0))
+
+
 class QBidder(Agent):
     """Enchères décidées par le réseau de prise : l'enchère de plus grande valeur prédite."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, margin: float = 0.0) -> None:
         from .._moteur import RustNet
 
         self.net = RustNet(str(path))
+        self.margin = margin
 
     def choose(self, obs: dict) -> int:
-        q = self.net.forward(obs["features"])[0]
-        perm = obs["suit_perm"]
-        return max(obs["legal_actions"], key=lambda a: q[canonical_action(a, perm)])
+        return take_or_pass(self.net.forward(obs["features"])[0], obs, self.margin)
 
 
 class PriseBot(Agent):
     """Pour les duels de sélection : prise par un réseau de prise (ou par les règles si `prise`
     est None), annonces et jeu de la carte par le réseau de jeu (rapide)."""
 
-    def __init__(self, net: str, prise: str | None, seed: int) -> None:
+    def __init__(self, net: str, prise: str | None, seed: int, margin: float = 0.0) -> None:
         from ..heuristic import HeuristicAgent
         from ..hybrid import RustNetAgent
 
         self.player = RustNetAgent(net)
-        self.bidder: Agent = QBidder(prise) if prise else HeuristicAgent("regles", seed)
+        self.bidder: Agent = QBidder(prise, margin) if prise else HeuristicAgent("regles", seed)
 
     def choose(self, obs: dict) -> int:
         if obs["phase"] == "jeu" or len(obs["legal_actions"]) == 1:
@@ -146,7 +165,12 @@ def _work(job: tuple) -> tuple[str, int]:
         agents = []
         # Partenaire humain : chaque équipe = un bot (qui explore et dont on note les enchères) et un
         # faux humain, à une place tirée au hasard (comme une table en ligne complétée par des bots).
-        human_seats = {rng.choice((0, 2)), rng.choice((1, 3))} if partner == "humain" else set()
+        # Trois faux humains (« tous ») : un seul bot, à une place tirée au hasard.
+        if partner == "tous":
+            bot_seat = rng.randrange(4)
+            human_seats = {s for s in range(4) if s != bot_seat}
+        else:
+            human_seats = {rng.choice((0, 2)), rng.choice((1, 3))} if partner == "humain" else set()
         for _seat in range(4):
             if _seat in human_seats:
                 agents.append(_human(rng, rng.getrandbits(32)))
@@ -285,16 +309,23 @@ def train(dirs: list[Path], out: Path, epochs: int = 20, batch: int = 2048, lr: 
 
 
 def duel_prise(net: str, a: str | None, b: str | None, deals: int, seed: int = 0, should_stop=None,
-               partner: str = "bot") -> tuple[float, float]:
+               partner: str = "bot", margin_a: float = 0.0, margin_b: float = 0.0) -> tuple[float, float]:
     """Écart moyen (et marge) de la prise `a` contre la prise `b` (None = règles), même jeu de la
     carte des deux côtés (réseau de jeu), en donnes dupliquées. partner="humain" : chaque bot joue
-    avec un « Joueur moyen » pour partenaire."""
+    avec un « Joueur moyen » pour partenaire ; partner="tous" : chaque bot joue seul avec trois
+    « Joueur moyen » (même donnes, mêmes faux humains). margin_a / margin_b : prudence (voir take_or_pass)."""
     from ..agents import BOTS
     from ..evaluation import mean_and_margin, team_duel
 
-    BOTS["_prise_a"] = ("a", lambda s: PriseBot(net, a, s or 0))
-    BOTS["_prise_b"] = ("b", lambda s: PriseBot(net, b, s or 0))
+    BOTS["_prise_a"] = ("a", lambda s: PriseBot(net, a, s or 0, margin_a))
+    BOTS["_prise_b"] = ("b", lambda s: PriseBot(net, b, s or 0, margin_b))
     try:
+        if partner == "tous":
+            # Chaque bot seul avec trois joueurs moyens, sur les mêmes donnes et avec les mêmes
+            # faux humains : on compare ce que rapporte chacun (différence donne par donne).
+            sa = team_duel(("_prise_a", "moyen"), ("moyen", "moyen"), deals, seed, should_stop=should_stop)
+            sb = team_duel(("_prise_b", "moyen"), ("moyen", "moyen"), deals, seed, should_stop=should_stop)
+            return mean_and_margin([x - y for x, y in zip(sa.diffs, sb.diffs, strict=True)])
         mate_a, mate_b = ("moyen", "moyen") if partner == "humain" else ("_prise_a", "_prise_b")
         st = team_duel(("_prise_a", mate_a), ("_prise_b", mate_b), deals, seed, should_stop=should_stop)
     finally:
@@ -380,9 +411,12 @@ def run(rounds: int = 1, deals: int = 300000, epochs: int = 20, workers: int | N
         cand_bin = str(bin_path(cand))
         try:
             vs_rules = duel_prise(net, cand_bin, None, duel_deals, seed=k, should_stop=s.should_stop, partner=partner)
-            if current:
+            # Contre la prise actuelle de cette variante ; pour une nouvelle variante, contre la prise
+            # de référence (celle des bots), qu'elle doit battre pour servir.
+            against = current or reference
+            if against:
                 s.update(phase=f"contre la prise actuelle ({duel_deals} donnes)", done=1, total=2, force=True)
-                vs_cur = duel_prise(net, cand_bin, str(current), duel_deals, seed=100 + k, should_stop=s.should_stop,
+                vs_cur = duel_prise(net, cand_bin, str(against), duel_deals, seed=100 + k, should_stop=s.should_stop,
                                     partner=partner)
                 adopted = vs_cur[0] > vs_cur[1] / 2
             else:
@@ -425,8 +459,9 @@ def main() -> None:
     parser.add_argument("--jeu", choices=["hybride", "reseau"], default="reseau",
                         help="qui joue la carte pendant la génération")
     parser.add_argument("--mondes", type=int, default=8, help="mondes du bot hybride (avec --jeu hybride)")
-    parser.add_argument("--partenaire", choices=["bot", "humain"], default="bot",
-                        help="« humain » : chaque bot a un faux humain pour partenaire (modélisation du partenaire)")
+    parser.add_argument("--partenaire", choices=["bot", "humain", "tous"], default="bot",
+                        help="« humain » : chaque bot a un faux humain pour partenaire (modélisation du partenaire) ; "
+                             "« tous » : un bot seul avec trois faux humains")
     parser.add_argument("--exploration", type=float, default=1 / 3, help="part d'enchères choisies au hasard")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--fenetre", type=int, default=2, help="nombre de derniers jeux de données utilisés")

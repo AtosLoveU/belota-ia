@@ -161,6 +161,14 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                         "Hybride (prise apprise) + croyance, partenaire humain",
                         hybrid(best, "Hybride (prise apprise) + croyance, partenaire humain", str(belief),
                                bidding="apprise", bid_net=str(prise_hum)))
+            # Prise apprise par un bot seul avec trois faux humains (--partenaire tous). Pas utilisée
+            # automatiquement : elle s'adapte aux faux humains, plus faibles que de vrais joueurs, et
+            # prend alors encore plus (mesuré le 14/12, GUIDE 6.9).
+            prise_hums = models_dir() / "prise" / "prise_humains.bin"
+            if prise_hums.exists():
+                bots["hybride_apprise_humains"] = ("Hybride (prise apprise face aux humains)",
+                                                   hybrid(best, "Hybride (prise apprise face aux humains)",
+                                                          bidding="apprise", bid_net=str(prise_hums)))
         # Anciennes versions datées (identifiant « v_… »), pour les comparer dans l'arène.
         if versions_dir().exists():
             for path in sorted(versions_dir().glob("*.pt")):

@@ -363,6 +363,10 @@ def test_tours_du_reseau_de_prise(tmp_path, monkeypatch):
     # Partenaire humain : réseau de prise à part (prise_humain.pt), jeux de données à part.
     hist = bidnet.run(rounds=1, deals=6, epochs=1, workers=1, duel_deals=4, partner="humain", log=lambda m: None)
     assert hist[0]["jeux_de_donnees"] == 1 and bidnet.prise_path("reseau", "humain").name == "prise_humain.pt"
+    # Un bot seul avec trois faux humains : variante à part, comparée à la prise des bots.
+    hist = bidnet.run(rounds=1, deals=8, epochs=1, workers=1, duel_deals=4, partner="tous", log=lambda m: None)
+    assert hist[0]["jeux_de_donnees"] == 1
+    assert bidnet.prise_path("reseau", "tous").name == "prise_humains.pt"
     # Données jouées par le bot hybride : réseau de prise à part, jeux de données à part.
     hist = bidnet.run(rounds=1, deals=4, epochs=1, workers=1, duel_deals=10, play="hybride", worlds=2,
                       log=lambda m: None)

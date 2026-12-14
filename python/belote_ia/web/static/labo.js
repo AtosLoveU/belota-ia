@@ -382,7 +382,9 @@
       et le bot « Hybride (prise apprise sur hybride) », à comparer par un duel.`,
     "bn-partner": `« Un faux humain » : dans chaque donne, chaque équipe = un bot + un faux humain (surtout des joueurs moyens). Le bot
       apprend ce que rapporte une prise quand son partenaire est un humain. Crée le bot « Hybride (prise apprise, partenaire humain) »,
-      utilisé automatiquement à une table quand le partenaire du bot est un humain.`,
+      utilisé automatiquement à une table quand le partenaire du bot est un humain. « Trois faux humains » : le bot est seul avec trois
+      faux humains (partenaire et adversaires), comme dans le Conseiller. Crée « Hybride (prise apprise face aux humains) » (essai, pas
+      utilisé automatiquement : les faux humains défendent moins bien que de vrais joueurs, il apprend donc à prendre encore plus).`,
     "bn-worlds": `Mondes du bot hybride quand c'est lui qui joue la carte. Moins = plus rapide.`,
     "bn-duel": `Donnes de chaque duel de sélection (prise apprise contre règles, et contre la prise actuelle).`,
     "it-rounds": `Un tour = le bot hybride (meilleur réseau + recherche) joue des donnes, un nouveau réseau apprend à l'imiter
@@ -534,7 +536,7 @@
           ${field("bn-deals", "Donnes par tour", numInput("bn-deals", 300000, 1000, 5000000, 10000), "")}
           ${field("bn-play", "Jeu de la carte", `<select id="bn-play"><option value="reseau">Réseau seul (rapide)</option><option value="hybride">Bot hybride (plus juste)</option></select>`, "")}
           ${field("bn-worlds", "Mondes (bot hybride)", numInput("bn-worlds", 8, 2, 64), "")}
-          ${field("bn-partner", "Partenaire", `<select id="bn-partner"><option value="bot">Un bot comme lui</option><option value="humain">Un faux humain (modélisation du partenaire)</option></select>`, "")}
+          ${field("bn-partner", "Partenaire", `<select id="bn-partner"><option value="bot">Un bot comme lui</option><option value="humain">Un faux humain (modélisation du partenaire)</option><option value="tous">Trois faux humains autour du bot (Conseiller)</option></select>`, "")}
           ${field("bn-epochs", "Époques", numInput("bn-epochs", 20, 1, 200), "")}
           ${field("bn-duel", "Donnes des duels de sélection", numInput("bn-duel", 10000, 500, 200000, 500), "")}
           ${field("bn-workers", "Cœurs utilisés", numInput("bn-workers", Math.max(1, cpu - 1), 1, cpu), coresHelp)}
