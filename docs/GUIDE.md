@@ -1375,6 +1375,11 @@ D♦ 7♣ et R♦ retourné, notes −45,2 et −45,7, mais prendre coûte en fa
   (garder ses as et ses 10, jouer petit). Ne change pas le résultat ; activé automatiquement face
   aux humains (`for_humans`) et dans le bot « précis ».
 
+**Résultat** (duel chez Loris, 1 000 donnes) : « précis » contre « 64 mondes » : +0,4 ± 2,5, pas de
+différence nette, pour un bot 2,6 fois plus lent. La précision adaptative n'est donc pas utilisée
+par défaut ; les égalités départagées comme un humain restent activées face aux humains (sans
+effet sur le score, plus naturel).
+
 ### 6.11 Essai : enrichir les entrées du réseau (14 décembre)
 
 Le réseau reçoit 484 nombres (`engine/src/features.rs`) : ma main, les cartes jouées par chaque
