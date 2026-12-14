@@ -1375,3 +1375,33 @@ D♦ 7♣ et R♦ retourné, notes −45,2 et −45,7, mais prendre coûte en fa
   (garder ses as et ses 10, jouer petit). Ne change pas le résultat ; activé automatiquement face
   aux humains (`for_humans`) et dans le bot « précis ».
 
+### 6.11 Essai : enrichir les entrées du réseau (14 décembre)
+
+Le réseau reçoit 484 nombres (`engine/src/features.rs`) : ma main, les cartes jouées par chaque
+joueur, le pli en cours, les cartes vues chez les autres, la carte retournée, la phase, le
+donneur, le preneur, les passes, les annonces, l'avancement (points et plis), l'atout et les
+couleurs coupées. Deux familles d'entrées ont été essayées en plus :
+- **dérivées** (46 nombres) : mes cartes **maîtresses**, le nombre de cartes de chaque couleur
+  encore chez les autres, **qui gagne le pli en cours** (mon partenaire ?), ses points et sa
+  couleur. Le réseau pourrait les calculer lui-même, mais on les lui donne toutes prêtes ;
+- **ordre** (200 nombres) : pour chaque pli terminé, qui a entamé, qui a gagné, la couleur et les
+  points ; et les **défausses** de chaque joueur. Ces informations sont aujourd'hui perdues (on
+  sait quelles cartes un joueur a jouées, pas dans quel pli).
+
+Essai (dans le cloud) : 5 250 donnes jouées par l'hybride (prise apprise, 32 mondes), soit 101 682
+décisions du jeu de la carte ; trois réseaux de même taille appris de zéro à l'imiter, sur les
+mêmes données ; duels des réseaux seuls (même prise apprise pour tous), 20 000 donnes :
+
+| Entrées | Précision d'imitation | Duel contre les entrées actuelles |
+|---|---|---|
+| actuelles (484) | 57,1 % | — |
+| + dérivées (530) | 58,6 % | **+3,9 ± 0,6** |
+| + dérivées + ordre (730) | 57,6 % | +2,7 ± 0,6 (−0,8 ± 0,6 contre « dérivées ») |
+
+Les entrées dérivées aident le réseau à apprendre ; l'ordre des plis n'apporte rien avec si peu
+de données (plus d'entrées, plus de « par cœur »). Limites : peu de données (les réseaux
+apprennent vite par cœur), et c'est la force du **réseau seul** ; or un réseau plus fort seul ne
+rendait pas l'hybride plus fort (6.4). Mettre les entrées dérivées dans le moteur oblige à tout
+refaire : nouveau calcul des entrées en Rust, nouvelles données, réentraînement des réseaux de
+jeu, de prise et de croyance.
+
