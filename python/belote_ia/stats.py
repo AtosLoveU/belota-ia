@@ -205,7 +205,7 @@ def bot_summary(steps: list[dict]) -> dict:
     sa note, et l'écart (en points espérés à la fin de la donne, selon le bot). Un écart de moins
     d'un point est du hasard (les notes viennent de donnes imaginées) : les deux se valent."""
     rows, plays = [], 0
-    for st in steps:
+    for i, st in enumerate(steps):
         if st["phase"] == "jeu" and st["action"] < 32:
             plays += 1
         c = st.get("conseil")
@@ -213,7 +213,7 @@ def bot_summary(steps: list[dict]) -> dict:
             continue
         values = {int(a): v for a, v in c.get("values") or []}
         gap = max(0.0, c["gap"]) if c["gap"] is not None else None
-        rows.append({"phase": st["phase"], "trick": (plays - 1) // 4 + 1 if st["phase"] == "jeu" and st["action"] < 32 else None,
+        rows.append({"step": i, "phase": st["phase"], "trick": (plays - 1) // 4 + 1 if st["phase"] == "jeu" and st["action"] < 32 else None,
                      "action": st["action"], "best": c["best"], "mine": values.get(st["action"]),
                      "bot": values.get(c["best"]), "gap": gap, "followed": c["followed"]})
     real = [r for r in rows if not r["followed"] and (r["gap"] or 0) >= 1]

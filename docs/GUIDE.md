@@ -1632,3 +1632,14 @@ changer). Calcul : `stats.bot_summary`.
 Corrigé au passage : la carte « Importer une partie de belote.com » s'affichait écrasée (elle
 avait le style des cartes à jouer).
 
+**Vérifier avec les vraies cartes** (bouton « Vérifier » sur chaque coup où je n'ai pas joué comme
+le bot). Une fois la donne finie, toutes les cartes sont connues : la donne est rejouée à partir du
+coup, une fois avec mon choix et une fois avec celui du bot, et la suite est jouée 24 fois par 4
+bots (chacun ne voit que ses cartes, comme en vrai). On obtient l'écart moyen de points en fin de
+donne pour chaque choix, *dans cette donne-là*, et la différence entre les deux avec sa marge
+d'erreur (les mêmes tirages au hasard servent aux deux choix, pour une comparaison plus juste).
+Exemple (15/12, donne 3, pli 4) : le bot préférait 10♠ de 3 points, mais tirer les atouts (9♦)
+rapportait 9 points de plus (± 5) avec les vraies cartes. Les notes du bot sont des moyennes sur
+des mains imaginées ; un écart de quelques points peut se retourner. Code : `verification.py`.
+Pas de vérification pour une donne inachevée (les cartes des autres n'y sont pas toutes connues).
+

@@ -1045,13 +1045,18 @@
         <p class="explain">Pour chacune de mes décisions : mon choix, celui du bot et leurs notes (points d'écart espérés pour mon
           équipe à la fin de la donne, selon le bot, calculés sur des donnes imaginées). Un écart de moins d'un point est du hasard :
           les deux choix se valent. ${bilanText(b)}.</p>
-        <table class="data bilan"><tr><th class="l">Moment</th><th class="l">Mon choix</th><th class="l">Le bot</th><th>Écart</th></tr>
+        <p class="explain">« Vérifier » rejoue cette donne avec les <b>vraies cartes</b> à partir du coup, une fois avec mon choix et une
+          fois avec celui du bot, et fait jouer la suite 24 fois par des bots (de quelques secondes à une minute) : on voit ce que chaque choix
+          aurait donné en moyenne dans cette donne-là.</p>
+        <table class="data bilan"><tr><th class="l">Moment</th><th class="l">Mon choix</th><th class="l">Le bot</th><th>Écart</th><th></th></tr>
         ${b.rows.map((x) => {
           const same = x.followed, equal = !x.followed && (x.gap || 0) < 1;
           return `<tr class="${same ? "muted" : equal ? "" : "bilan-diff"}"><td class="l">${when(x)}</td>
             <td class="l">${actionText(x.action)}${note(x.mine)}</td>
             <td class="l">${same ? "pareil" : `${actionText(x.best)}${note(x.bot)}`}</td>
-            <td>${same ? "" : equal ? "≈ 0" : `−${Math.round(x.gap)}`}</td></tr>`;
+            <td>${same ? "" : equal ? "≈ 0" : `−${Math.round(x.gap)}`}</td>
+            <td>${same || (r.conseil && r.conseil.unfinished) ? "" : `<button class="ghost small verify" data-step="${x.step}" data-mine="${x.action}" data-best="${x.best}">Vérifier</button>`}</td></tr>
+            ${same ? "" : `<tr class="verify-row" id="verify-${x.step}" hidden><td colspan="5" class="l"></td></tr>`}`;
         }).join("")}</table>`;
     }
 
@@ -1112,6 +1117,26 @@
     }
     content().innerHTML = html;
     $("review-back").onclick = () => renderDeals();
+    // « Vérifier » : rejouer la donne avec les vraies cartes, mon choix contre celui du bot.
+    document.querySelectorAll("button.verify").forEach((btn) => {
+      btn.onclick = async () => {
+        const step = +btn.dataset.step, mine = +btn.dataset.mine, best = +btn.dataset.best;
+        const row = $(`verify-${step}`), cell = row.firstElementChild;
+        row.hidden = false; btn.disabled = true;
+        cell.innerHTML = `<span class="muted">Calcul en cours : la suite de la donne est jouée 24 fois pour chaque choix…</span>`;
+        try {
+          const v = await api(`/api/labo/deal/${id}/verifier`, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ step, options: [mine, best] }) });
+          const m = v.options.find((o) => o.action === mine), b = v.options.find((o) => o.action === best);
+          const d = b.vs_mine, sure = Math.abs(d) > b.margin;
+          cell.innerHTML = `Avec les vraies cartes (suite jouée ${v.runs} fois par le bot « ${esc(v.bot_label)} ») :
+            ${actionText(mine)} <b>${signed(m.mean)}</b> · ${actionText(best)} <b>${signed(b.mean)}</b> (écart de points en fin de donne, en moyenne).
+            ${!sure ? "Pas de différence nette entre les deux choix dans cette donne."
+              : d > 0 ? `Le choix du bot aurait rapporté <b>${Math.round(d)} points</b> de plus (± ${Math.round(b.margin)}).`
+              : `Mon choix était meilleur ici : <b>${Math.round(-d)} points</b> de plus (± ${Math.round(b.margin)}).`}`;
+        } catch (e) { cell.textContent = `Vérification impossible : ${e.message}`; btn.disabled = false; }
+      };
+    });
   }
 
   // ---------------------------------------------------------------- avancement

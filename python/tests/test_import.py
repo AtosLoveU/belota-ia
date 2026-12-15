@@ -1,7 +1,14 @@
 """Import d'une partie jouée ailleurs (fichier texte) : rejouée, enregistrée, et relue."""
 
 from belote_ia import Deal
-from belote_ia._moteur import DECLARE_NO, DECLARE_YES, PASS, TAKE, TAKE_SUIT_BASE, card_name
+from belote_ia._moteur import (
+    DECLARE_NO,
+    DECLARE_YES,
+    PASS,
+    TAKE,
+    TAKE_SUIT_BASE,
+    card_name,
+)
 from belote_ia.agents import make_bot
 from belote_ia.import_partie import ImportError_, import_file, parse
 
@@ -90,3 +97,33 @@ def test_import_plis_par_place(tmp_path):
     from belote_ia.stats import deal_review
 
     assert deal_review(tmp_path / "db.sqlite", r["deal_ids"][0])["outcome"]["points"] == d.outcome()["points"]
+
+
+def test_verifier_avec_les_vraies_cartes(tmp_path):
+    """Revoir les parties : un choix est rejoué avec les vraies cartes, pour chaque option."""
+    from belote_ia import Deal, Rules
+    from belote_ia.agents import make_bot
+    from belote_ia.records import GameRecorder
+    from belote_ia.stats import deal_review
+    from belote_ia.verification import verify_choice
+
+    rec = GameRecorder(tmp_path / "db.sqlite")
+    match = rec.start_match("arene", [{"name": f"P{i}", "kind": "bot", "bot": "regles"} for i in range(4)], Rules())
+    for seed in range(20):
+        d = Deal.from_seed(seed, 0)
+        bots = [make_bot("regles", i) for i in range(4)]
+        while (p := d.current_player()) is not None:
+            d.apply(bots[p].choose(d.observation(p)))
+        if d.outcome()["kind"] != "redistribution":
+            break
+    deal_id = rec.record_deal(match, 1, d)
+    steps = deal_review(tmp_path / "db.sqlite", deal_id)["steps"]
+    step = next(i for i, s in enumerate(steps) if s["phase"] == "jeu" and s["seat"] == 0)
+    obs = Deal.from_seed(seed, 0)
+    for s in steps[:step]:
+        obs.apply(s["action"])
+    options = obs.observation(0)["legal_actions"][:2]
+    v = verify_choice(tmp_path / "db.sqlite", deal_id, step, options, runs=3)
+    assert [o["action"] for o in v["options"]] == options and v["bot"] in ("hybride_apprise", "regles")
+    for o in v["options"]:
+        assert o["min"] <= o["mean"] <= o["max"]

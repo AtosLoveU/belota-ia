@@ -370,6 +370,13 @@ def test_conseiller_enregistre_les_donnes_inachevees(tmp_path):
         b = review["bilan"]
         assert b["decisions"] == len(b["rows"]) and b["followed"] + b["equal"] + b["differ"] == b["decisions"]
         assert matches[0]["bilan"]["decisions"] == b["decisions"]
+        # Vérifier un choix avec les vraies cartes : rejoue la donne depuis ce coup, pour chaque choix.
+        step = next(i for i, x in enumerate(review["steps"]) if x["seat"] == 0 and x["phase"] == "jeu")
+        mine = review["steps"][step]["action"]
+        # (donne inachevée : les cartes des autres ne sont pas connues, pas de vérification)
+        v = client.post(f"/api/labo/deal/{deal_id}/verifier", json={"step": step, "options": [mine], "runs": 2})
+        assert v.status_code == 400 and "inachevée" in v.json()["detail"]
+        assert client.post(f"/api/labo/deal/{deal_id}/verifier", json={"step": 9999, "options": [0]}).status_code == 400
         # Les autres : seulement leurs cartes jouées (et la carte retournée pour le preneur).
         seen = {s: {c for s2, c in actions if s2 == s and c < 32} for s in range(4)}
         for s in (1, 2, 3):

@@ -453,6 +453,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(404, str(e)) from e
 
+    @app.post("/api/labo/deal/{deal_id}/verifier")
+    async def labo_verify(deal_id: int, body: dict) -> dict:
+        """Vérifie un de mes choix avec les vraies cartes : body {step, options} (voir verification.py)."""
+        from ..verification import verify_choice
+
+        try:
+            return await asyncio.to_thread(verify_choice, db_path(), deal_id, int(body["step"]),
+                                           [int(a) for a in body["options"]], int(body.get("runs") or 24))
+        except (KeyError, ValueError) as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.post("/api/conseil")
     async def conseil(body: dict) -> dict:
         """Le conseiller : état de la donne vu par le bot, et son choix quand c'est à lui (voir advisor.py)."""
