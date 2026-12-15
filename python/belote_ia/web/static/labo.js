@@ -919,6 +919,13 @@
 
   const openMatches = new Set();
 
+  /** Résumé « face au bot » : décisions comme lui, presque pareilles, différentes (et leur coût). */
+  function bilanText(b) {
+    return `${b.followed} décision(s) sur ${b.decisions} comme le bot`
+      + (b.equal ? `, ${b.equal} presque pareille(s) (moins d'un point d'écart)` : "")
+      + (b.differ ? `, <b>${b.differ} différente(s) : ${Math.round(b.gap)} points espérés perdus selon lui</b>` : "");
+  }
+
   async function renderDeals() {
     const matches = await api(`/api/labo/matches?humains=${humansOnly()}&limit=50`);
     const short = { reussi: "Réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution", inachevee: "Inachevée" };
@@ -927,7 +934,7 @@
       <p class="explain">Les 50 dernières parties. Cliquez sur une partie pour voir ses donnes, puis sur une donne pour la revoir pli par
         pli, avec toutes les mains et l'avis du bot « Règles » sur chaque décision (pour les parties du Conseiller : les conseils
         que le bot a donnés).</p>
-      <details class="card collapsible" id="scan-card"><summary>Importer une partie de belote.com (vidéo d'écran)</summary>
+      <details class="panel-box collapsible" id="scan-card"><summary>Importer une partie de belote.com (vidéo d'écran)</summary>
         <p class="explain">Filmez l'écran pendant que vous jouez (sans aide), puis déposez la vidéo ici : les plis, les cartes
           retournées, vos 5 premières cartes et le premier joueur sont lus automatiquement. Relisez le résultat (vous pouvez le
           corriger), puis importez : la partie apparaît ci-dessous avec l'avis du bot à chacune de vos décisions.
@@ -949,10 +956,11 @@
               ? ` <span class="muted">${m.finished_at ? "" : "· non terminée"}</span>` : ` · équipe ${m.winner ? "B" : "A"} gagne`}</span>
             <span class="muted">${m.deals.length} donne(s)</span>${m.source === "conseiller" ? `<span class="chip">Conseiller</span>` : m.source === "enregistrement" ? `<span class="chip">Enregistrée</span>` : ""}</summary>
           <div class="m-detail muted">Joueurs : ${m.players.map((p, i) => `${esc(m.names[i])} (${esc(p)})`).join(" · ")}</div>
-          ${m.deals.length ? `<table class="data"><tr><th>Donne</th><th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th><th>Score</th></tr>
+          ${m.bilan && m.bilan.decisions ? `<div class="m-detail">Face au bot : ${bilanText(m.bilan)}</div>` : ""}
+          ${m.deals.length ? `<table class="data"><tr><th>Donne</th><th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th><th>Score</th>${m.bilan ? `<th title="Points espérés perdus par rapport au choix du bot (écarts d'un point ou plus)">Écart / bot</th>` : ""}</tr>
             ${m.deals.map((d) => `<tr class="click" data-id="${d.id}"><td>${d.number}</td>
               <td class="l">${d.taker === null ? "—" : esc(m.names[d.taker]) + " " + SUITS[d.trump]}</td>
-              <td class="l">${short[d.kind]}</td>${d.kind === "inachevee" ? `<td></td><td></td><td></td>` : `<td>${d.points[0]}</td><td>${d.points[1]}</td><td>${d.scores[0]} – ${d.scores[1]}</td>`}</tr>`).join("")}
+              <td class="l">${short[d.kind]}</td>${d.kind === "inachevee" ? `<td></td><td></td><td></td>` : `<td>${d.points[0]}</td><td>${d.points[1]}</td><td>${d.scores[0]} – ${d.scores[1]}</td>`}${m.bilan ? `<td>${d.bilan && d.bilan.decisions ? (d.bilan.differ ? `−${Math.round(d.bilan.gap)} (${d.bilan.differ} coup${d.bilan.differ > 1 ? "s" : ""})` : "comme le bot") : ""}</td>` : ""}</tr>`).join("")}
           </table>` : `<p class="hint">Aucune donne terminée.</p>`}
         </details>`).join("")}</div>` : `<p class="hint">Aucune partie enregistrée pour l'instant.</p>`}`;
     for (const det of content().querySelectorAll("details.match")) {
@@ -1027,6 +1035,26 @@
         : `<span class="advice"> · ${rec ? "le bot aurait joué" : "le bot conseillait"} ${actionText(c.best)}${c.gap !== null ? ` (${signed(c.gap)})` : ""}${notes}</span>`;
     };
 
+    // Ce que le bot aurait fait à ma place : chacune de mes décisions avec son avis.
+    function bilanHtml() {
+      const b = r.bilan;
+      if (!b || !b.decisions) return "";
+      const when = (x) => (x.trick ? `Pli ${x.trick}` : x.phase === "jeu" ? "Annonce" : x.phase === "prise1" ? "Prise (1er tour)" : "Prise (2e tour)");
+      const note = (v) => (v === null || v === undefined ? "" : ` <span class="muted">(${signed(v)})</span>`);
+      return `<h2>Ce que le bot aurait fait à ma place</h2>
+        <p class="explain">Pour chacune de mes décisions : mon choix, celui du bot et leurs notes (points d'écart espérés pour mon
+          équipe à la fin de la donne, selon le bot, calculés sur des donnes imaginées). Un écart de moins d'un point est du hasard :
+          les deux choix se valent. ${bilanText(b)}.</p>
+        <table class="data bilan"><tr><th class="l">Moment</th><th class="l">Mon choix</th><th class="l">Le bot</th><th>Écart</th></tr>
+        ${b.rows.map((x) => {
+          const same = x.followed, equal = !x.followed && (x.gap || 0) < 1;
+          return `<tr class="${same ? "muted" : equal ? "" : "bilan-diff"}"><td class="l">${when(x)}</td>
+            <td class="l">${actionText(x.action)}${note(x.mine)}</td>
+            <td class="l">${same ? "pareil" : `${actionText(x.best)}${note(x.bot)}`}</td>
+            <td>${same ? "" : equal ? "≈ 0" : `−${Math.round(x.gap)}`}</td></tr>`;
+        }).join("")}</table>`;
+    }
+
     let html = `<button class="ghost" id="review-back">← Retour aux parties</button>
       <h2>Donne n° ${r.id}</h2>
       <div class="review-head">
@@ -1035,6 +1063,7 @@
         ${r.taker !== null ? `<span>Preneur : <b class="${teamCls(r.taker)}">${esc(names[r.taker])}</b> à ${SUITS[trump]} ${SUIT_NAMES[trump]}</span>` : ""}
         <span>Résultat : <b>${OUTCOME_LABELS[o.kind]}</b>${o.kind === "inachevee" ? ` (arrêtée ${r.taker === null ? "pendant la prise" : `après ${o.tricks} pli(s)`})` : ` · A ${o.points[0]} – B ${o.points[1]}`}</span>
       </div>
+      ${bilanHtml()}
       <h2>Prise et annonces</h2>
       <div class="bids-review">${bidSteps.map((s) => `<div><b class="${teamCls(s.seat)}">${esc(names[s.seat])}</b> ${actionText(s.action)}
         ${s.advice ? `<span class="advice"> · Règles aurait choisi : ${actionText(s.advice.best)} (écart ${num(s.advice.gap)})</span>` : ""}${conseilText(s, true)}</div>`).join("")}

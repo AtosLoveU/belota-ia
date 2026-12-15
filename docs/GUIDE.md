@@ -1617,3 +1617,18 @@ les points des 3 premières donnes donnent exactement le score affiché par belo
   se relit avec `python -m belote_ia.scan parties/lue-….mp4` (utile avec un lecteur amélioré).
 - Options : `--ecran 2` (deuxième écran), `--ips` (images par seconde, 3 par défaut).
 
+### 6.18 Revoir les parties : « Ce que le bot aurait fait à ma place » (15 décembre)
+
+Pour les parties du Conseiller et les parties enregistrées (belote.com), la relecture d'une donne
+commence par un tableau : pour chacune de mes décisions (prise, annonce, chaque pli), mon choix et
+sa note, le choix du bot et sa note, et l'écart. La note d'un choix est l'écart de points espéré
+pour mon équipe à la fin de la donne, selon le bot (moyenne sur des donnes imaginées). Un écart de
+moins d'un point compte comme « presque pareil » : c'est du hasard. La liste des parties donne le
+même résumé pour toute la partie (« Face au bot ») et l'écart de chaque donne (colonne « Écart /
+bot »). Ce sont des points *espérés* : ce que le choix du bot aurait rapporté en moyenne, pas ce
+qu'il aurait rapporté dans cette donne-là (les cartes cachées et les réponses des autres auraient pu
+changer). Calcul : `stats.bot_summary`.
+
+Corrigé au passage : la carte « Importer une partie de belote.com » s'affichait écrasée (elle
+avait le style des cartes à jouer).
+

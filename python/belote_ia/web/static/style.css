@@ -464,6 +464,12 @@ details.train-card[open] { display: flex; flex-direction: column; }
 .timeline li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 /* Revoir les parties */
 .matches { display: flex; flex-direction: column; gap: 8px; max-width: 1000px; }
+details.panel-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  max-width: 1000px; margin-bottom: 12px; }
+details.panel-box > summary { cursor: pointer; font-weight: 600; }
+details.panel-box[open] > :not(summary) { margin-top: 8px; }
+table.data.bilan { max-width: 760px; }
+table.data.bilan tr.bilan-diff td { color: var(--gold); }
 details.match { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 details.match > summary { flex-wrap: wrap; gap: 6px 16px; }
 details.match[open] > :not(summary) { margin-top: 8px; }

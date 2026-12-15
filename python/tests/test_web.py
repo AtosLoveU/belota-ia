@@ -366,6 +366,10 @@ def test_conseiller_enregistre_les_donnes_inachevees(tmp_path):
         review = client.get(f"/api/labo/deal/{deal_id}").json()
         assert review["outcome"]["kind"] == "inachevee" and review["outcome"]["tricks"] == 1
         assert review["conseil"]["unfinished"]
+        # « Ce que le bot aurait fait à ma place » : une ligne par décision du bot conseillé.
+        b = review["bilan"]
+        assert b["decisions"] == len(b["rows"]) and b["followed"] + b["equal"] + b["differ"] == b["decisions"]
+        assert matches[0]["bilan"]["decisions"] == b["decisions"]
         # Les autres : seulement leurs cartes jouées (et la carte retournée pour le preneur).
         seen = {s: {c for s2, c in actions if s2 == s and c < 32} for s in range(4)}
         for s in (1, 2, 3):

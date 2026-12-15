@@ -173,8 +173,21 @@ def recent_matches(db_path: str | Path, limit: int = 50, humans_only: bool = Fal
             rows.append({"id": d["id"], "number": d["number"], "played_at": d["played_at"], "kind": d["kind"],
                          "taker": d["taker"], "trump": d["trump"], "points": [d["points_a"], d["points_b"]],
                          "scores": running})
+        bilan = None
+        if m["source"] in ("conseiller", "enregistrement"):
+            # Écart avec le bot sur toute la partie (somme des donnes).
+            bilan = {"decisions": 0, "followed": 0, "equal": 0, "differ": 0, "gap": 0.0}
+            for row in rows:
+                try:
+                    b = deal_review(db_path, row["id"])["bilan"]
+                except Exception:  # noqa: BLE001, S112 - une donne illisible ne doit pas cacher la partie
+                    continue
+                row["bilan"] = {k: b[k] for k in ("decisions", "followed", "equal", "differ", "gap")}
+                for k in bilan:
+                    bilan[k] += b[k]
+            bilan["gap"] = round(bilan["gap"], 1)
         out.append({
-            "id": m["id"], "started_at": m["started_at"], "finished_at": m["finished_at"],
+            "id": m["id"], "started_at": m["started_at"], "finished_at": m["finished_at"], "bilan": bilan,
             "names": [s.get("name") for s in seats],
             "players": [display_name(player_label(s)) if s.get("kind") != "humain" else s.get("name") for s in seats],
             "humans": bool(m["has_humans"]), "winner": m["winner"], "source": m["source"],
@@ -183,6 +196,30 @@ def recent_matches(db_path: str | Path, limit: int = 50, humans_only: bool = Fal
         })
     db.close()
     return out
+
+
+def bot_summary(steps: list[dict]) -> dict:
+    """Ce que le bot aurait fait à ma place (parties du Conseiller et parties enregistrées).
+
+    Pour chacune de mes décisions avec un avis du bot : mon choix et sa note, le choix du bot et
+    sa note, et l'écart (en points espérés à la fin de la donne, selon le bot). Un écart de moins
+    d'un point est du hasard (les notes viennent de donnes imaginées) : les deux se valent."""
+    rows, plays = [], 0
+    for st in steps:
+        if st["phase"] == "jeu" and st["action"] < 32:
+            plays += 1
+        c = st.get("conseil")
+        if not c:
+            continue
+        values = {int(a): v for a, v in c.get("values") or []}
+        gap = max(0.0, c["gap"]) if c["gap"] is not None else None
+        rows.append({"phase": st["phase"], "trick": (plays - 1) // 4 + 1 if st["phase"] == "jeu" and st["action"] < 32 else None,
+                     "action": st["action"], "best": c["best"], "mine": values.get(st["action"]),
+                     "bot": values.get(c["best"]), "gap": gap, "followed": c["followed"]})
+    real = [r for r in rows if not r["followed"] and (r["gap"] or 0) >= 1]
+    return {"decisions": len(rows), "followed": sum(r["followed"] for r in rows),
+            "equal": sum(not r["followed"] and (r["gap"] or 0) < 1 for r in rows),
+            "differ": len(real), "gap": round(sum(r["gap"] for r in real), 1), "rows": rows}
 
 
 def deal_review(db_path: str | Path, deal_id: int) -> dict:
@@ -273,5 +310,6 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         "tricks": tricks,
         "revealed": final.observation(0)["revealed"],
         "steps": steps,
+        "bilan": bot_summary(steps),
         "outcome": outcome,
     }
