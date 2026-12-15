@@ -41,7 +41,8 @@ def test_texte_et_import(tmp_path):
     text, notes = deal_to_text(deal, 1)
     assert not notes
     f = tmp_path / "lue.txt"
-    f.write_text("bot: regles\n\n" + text, encoding="utf-8")
+    # Les annonces des autres sont proposées en commentaire ; ici (bots à règles), elles ont été faites.
+    f.write_text("bot: regles\n\n" + text.replace("# montre", "montre"), encoding="utf-8")
     r = import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
     from belote_ia.stats import deal_review
 

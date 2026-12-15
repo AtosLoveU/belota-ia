@@ -39,13 +39,26 @@ class Reader:
     def _new_bid(self):
         # On garde les notes de chaque lecture (pas seulement la meilleure carte) : à la fin de la
         # donne, on connaît mes 8 cartes, ce qui permet de choisir parmi elles seulement.
-        return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0}
+        return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0,"tops":[],"strange":0}
     def _bidding(self, fr):
         """Pendant les enchères (ma main a 5 cartes) : qui commence, carte retournée, ma main."""
         idx=find_indices(fr,740,960)
         if len(idx)!=5: return
-        b=self.bid; b["frames"]+=1
-        b["hand"].append([corner_scores(fr,r,s,self.m["corner"]) for r,s in idx])
+        hand=[corner_scores(fr,r,s,self.m["corner"]) for r,s in idx]
+        top={max(sc,key=sc.get) for sc in hand}
+        # Une autre main que celle des images précédentes (donne redistribuée : tout le monde a
+        # passé, aucun pli n'a été joué) → on repart de zéro, pour ne pas mélanger deux donnes.
+        known=collections.Counter(c for t in self.bid["tops"] for c in t)
+        usual={c for c,_ in known.most_common(5)}
+        if len(self.bid["tops"])>=3 and len(top&usual)<=2:
+            self.bid["strange"]+=1
+            if self.bid["strange"]>=3:
+                self.bid=self._new_bid()
+                self.log("nouvelle main (donne redistribuée ?)")
+        else:
+            self.bid["strange"]=0
+        b=self.bid; b["frames"]+=1; b["tops"].append(top)
+        b["hand"].append(hand)
         g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY)
         r=cv2.matchTemplate(g,self.m["badge"],cv2.TM_CCOEFF_NORMED); _,mx,_,loc=cv2.minMaxLoc(r)
         if mx>0.6:

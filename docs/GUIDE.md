@@ -1587,6 +1587,16 @@ donnes ont été ignorées (5 et 7 plis lus sur 8). Ce que l'essai a appris, et 
   n'est accepté que si ses 4 cartes sont différentes et pas déjà jouées dans la donne, et un
   cadre assombri (écran de fin de donne) n'est plus lu.
 - **La carte retournée** est choisie par vote des images (et plus par somme des notes).
+- **Donnes redistribuées** (tout le monde passe, aucun pli) : leurs images d'enchères se
+  mélangeaient à celles de la donne suivante (main et carte retournée fausses). Quand une autre
+  main apparaît pendant les enchères, la lecture repart de zéro.
+- **Annonces des autres** : elles ne sont plus supposées faites, mais écrites en commentaire
+  (`# montre …`), à décommenter si elles l'ont été. Sur la partie du 15/12, les scores affichés
+  par belote.com montraient qu'aucune n'avait été comptée.
+
+Vérification sur une vidéo de l'écran du PC (partie du 15/12, 4 donnes jouées et 2 donnes
+redistribuées) : 32 plis sur 32, mains et cartes retournées justes (contrôlées sur des images), et
+les points des 3 premières donnes donnent exactement le score affiché par belote.com (289 à 217).
 - **Une lecture incertaine est retentée** tant que le cadre reste immobile (avant, elle était
   abandonnée : une image d'écran en direct peut être floue juste après un changement).
 - **Dernier pli non vu** (il disparaît parfois vite sous l'écran de fin de donne ou de partie) :

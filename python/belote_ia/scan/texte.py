@@ -122,10 +122,17 @@ def _deal_text(d, tricks):
     lines=["donne", f"# lue automatiquement ; atout {trump}, preneur : {taker}",
            f"premier: {premier}", "main: "+" ".join(main), f"retournee: {turned}",
            "encheres: "+" ".join(bids), "recu: "+" ".join(received)]
+    # Annonces des autres : on ne les voit pas encore à l'écran. Sur belote.com (partie du 15/12),
+    # les scores affichés montrent qu'elles n'avaient pas été faites : elles sont donc écrites en
+    # commentaire, à décommenter (enlever le « # ») si elles ont été annoncées.
+    possible=[]
     for p in ("apres","partenaire","avant"):
         cards=[c for c,o in owner.items() if o==p]
         dec=best_declaration(cards)
-        if dec: lines.append(f"montre {p}: "+" ".join(dec))
+        if dec: possible.append(f"# montre {p}: "+" ".join(dec))
+    if possible:
+        lines.append("# annonces possibles (non comptées ; enlever le « # » si elles ont été faites) :")
+        lines+=possible
     for t in tricks:
         lines.append("pli: "+" ".join(f"{p}={t[p]}" for p in ("moi","apres","partenaire","avant")))
     return "\n".join(lines), notes
