@@ -127,3 +127,27 @@ def test_verifier_avec_les_vraies_cartes(tmp_path):
     assert [o["action"] for o in v["options"]] == options and v["bot"] in ("hybride_apprise", "regles")
     for o in v["options"]:
         assert o["min"] <= o["mean"] <= o["max"]
+
+
+def test_regles_belote_com(tmp_path):
+    """« regles: belote.com » : les annonces ne comptent pas pour le contrat ; règles gardées."""
+    import json
+    import sqlite3
+
+    from belote_ia.import_partie import parse_rules
+
+    assert parse_rules("bot: regles\nregles: belote.com  # commentaire\n") == {"declarations_count_for_contract": False}
+    assert parse_rules("bot: regles\n") == {}
+    text, d = deal_text(5, 1)
+    f = tmp_path / "p.txt"
+    f.write_text("bot: regles\nregles: belote.com\n\n" + text, encoding="utf-8")
+    r = import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
+    db = sqlite3.connect(tmp_path / "db.sqlite")
+    rules = json.loads(db.execute("SELECT rules_json FROM matches WHERE id = ?", (r["match_id"],)).fetchone()[0])
+    assert rules["declarations_count_for_contract"] is False
+    f.write_text("bot: regles\nregles: inconnues\n\n" + text, encoding="utf-8")
+    try:
+        import_file(f, tmp_path / "db2.sqlite", log=lambda m: None)
+        raise AssertionError("règles inconnues acceptées")
+    except ImportError_:
+        pass

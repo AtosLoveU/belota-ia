@@ -43,36 +43,56 @@ class Reader:
         self.empty_run=0  # images de suite où le cadre est vide
         self.pending=(None,0)  # lecture moins nette, et combien de fois de suite elle a été faite
     def _new_bid(self):
-        # On garde les notes de chaque lecture (pas seulement la meilleure carte) : à la fin de la
-        # donne, on connaît mes 8 cartes, ce qui permet de choisir parmi elles seulement.
-        return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0,"tops":[],"strange":0}
+        # Chaque lecture pendant les enchères est gardée (avec les notes de chaque carte, pas
+        # seulement la meilleure) : à la fin de la donne, on connaît mes 8 cartes, ce qui permet de
+        # choisir parmi elles seulement. « reads » : une entrée par image lue.
+        return {"reads":[]}
     def _bidding(self, fr):
         """Pendant les enchères (ma main a 5 cartes) : qui commence, carte retournée, ma main."""
+        if self.bid.get("closed"): return
         idx=find_indices(fr,740,960)
+        if len(idx)>=6:
+            # Ma main a ses 8 cartes : les enchères sont finies. On n'écoute plus rien jusqu'au
+            # premier pli (sinon, les cartes jouées au centre passeraient pour la carte retournée).
+            self.bid["closed"]=True; return
         if len(idx)!=5: return
         hand=[corner_scores(fr,r,s,self.m["corner"]) for r,s in idx]
-        top={max(sc,key=sc.get) for sc in hand}
-        # Une autre main que celle des images précédentes (donne redistribuée : tout le monde a
-        # passé, aucun pli n'a été joué) → on repart de zéro, pour ne pas mélanger deux donnes.
-        known=collections.Counter(c for t in self.bid["tops"] for c in t)
-        usual={c for c,_ in known.most_common(5)}
-        if len(self.bid["tops"])>=3 and len(top&usual)<=2:
-            self.bid["strange"]+=1
-            if self.bid["strange"]>=3:
-                self.bid=self._new_bid()
-                self.log("nouvelle main (donne redistribuée ?)")
-        else:
-            self.bid["strange"]=0
-        b=self.bid; b["frames"]+=1; b["tops"].append(top)
-        b["hand"].append(hand)
+        read={"top":{max(sc,key=sc.get) for sc in hand},"hand":hand,"premier":None,"turned":None}
         g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY)
         r=cv2.matchTemplate(g,self.m["badge"],cv2.TM_CCOEFF_NORMED); _,mx,_,loc=cv2.minMaxLoc(r)
         if mx>0.6:
             who=min(BADGES,key=lambda k:(BADGES[k][0]-loc[0])**2+(BADGES[k][1]-loc[1])**2)
-            if (BADGES[who][0]-loc[0])**2+(BADGES[who][1]-loc[1])**2<80**2: b["premier"][who]+=1
+            if (BADGES[who][0]-loc[0])**2+(BADGES[who][1]-loc[1])**2<80**2: read["premier"]=who
         ci=find_center_index(fr)
         if ci:
-            b["turned"].append(corner_scores(fr,*ci,self.m["corner"]))
+            read["turned"]=corner_scores(fr,*ci,self.m["corner"])
+        self.bid["reads"].append(read)
+    def _last_hand(self):
+        """Les lectures des enchères de la donne qui commence : en partant de la dernière image, on
+        remonte tant que c'est la même main (au moins 3 cartes en commun ; une image isolée
+        différente est tolérée). Les images d'avant appartiennent à des donnes redistribuées (tout
+        le monde a passé, aucun pli joué), qu'il ne faut pas mélanger à celle-ci."""
+        reads=self.bid["reads"]
+        if not reads: return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0}
+        # La main de référence : la dernière lecture confirmée par une des deux précédentes (une
+        # lecture isolée, par exemple sur la main de 8 cartes après la prise, ne compte pas).
+        last=len(reads)-1
+        for i in range(len(reads)-1,0,-1):
+            if any(len(reads[i]["top"]&reads[j]["top"])>=4 for j in range(max(0,i-2),i)):
+                last=i; break
+        ref=reads[last]["top"]; keep=[]; miss=0
+        for rd in reversed(reads[:last+1]):
+            if len(rd["top"]&ref)>=3:
+                keep.append(rd); miss=0
+            else:
+                miss+=1
+                if miss>=2: break
+        if len(keep)<len(reads):
+            self.log(f"enchères : {len(reads)-len(keep)} image(s) d'une donne précédente écartée(s) (redistribuée ?)")
+        keep.reverse()
+        return {"premier":collections.Counter(rd["premier"] for rd in keep if rd["premier"]),
+                "turned":[rd["turned"] for rd in keep if rd["turned"]],
+                "hand":[rd["hand"] for rd in keep],"frames":len(keep)}
     def feed(self, fr):
         self.n+=1
         box=fr[BOX[1]:BOX[1]+240, BOX[0]:BOX[0]+300]
@@ -81,8 +101,8 @@ class Reader:
         self.prev=g
         empty=is_empty(box)
         self.empty_run=self.empty_run+1 if empty else 0
-        if (empty or self.cur is None) and self.n%3==0:
-            self._bidding(fr)
+        if self.cur is None:
+            self._bidding(fr)  # à chaque image : quand je prends tout de suite, les enchères sont courtes
         if d>4: self.changed=True; self.quiet=0; self.doubt=0; self.pending=(None,0); return
         self.quiet+=1
         if not self.changed or self.quiet<2: return
@@ -118,7 +138,7 @@ class Reader:
         self.changed=False; self.doubt=0; self.pending=(None,0)
         if trick==self.last: return
         if self.cur is None:
-            self.cur={"tricks":[],"gold":collections.Counter(),"bid":self.bid,"sure":1.0}
+            self.cur={"tricks":[],"gold":collections.Counter(),"bid":self._last_hand(),"sure":1.0}
             self.deals.append(self.cur); self.bid=self._new_bid()
             self.log(f"donne {len(self.deals)}")
         self.cur["tricks"].append(trick); self.last=trick

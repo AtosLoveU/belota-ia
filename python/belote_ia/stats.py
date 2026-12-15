@@ -215,7 +215,8 @@ def bot_summary(steps: list[dict]) -> dict:
         gap = max(0.0, c["gap"]) if c["gap"] is not None else None
         rows.append({"step": i, "phase": st["phase"], "trick": (plays - 1) // 4 + 1 if st["phase"] == "jeu" and st["action"] < 32 else None,
                      "action": st["action"], "best": c["best"], "mine": values.get(st["action"]),
-                     "bot": values.get(c["best"]), "gap": gap, "followed": c["followed"]})
+                     "bot": values.get(c["best"]), "gap": gap, "followed": c["followed"],
+                     "values": c.get("values") or []})
     real = [r for r in rows if not r["followed"] and (r["gap"] or 0) >= 1]
     return {"decisions": len(rows), "followed": sum(r["followed"] for r in rows),
             "equal": sum(not r["followed"] and (r["gap"] or 0) < 1 for r in rows),

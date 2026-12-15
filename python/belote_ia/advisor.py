@@ -51,6 +51,7 @@ class AdvisorState:
     rest: list[int] = field(default_factory=list)    # cartes reçues après la prise (3, ou 2 si le bot prend)
     actions: list[tuple[int, int]] = field(default_factory=list)  # (place, action) dans l'ordre
     shown: dict[int, list[int]] = field(default_factory=dict)       # cartes montrées en annonce par les autres
+    rules: dict = field(default_factory=dict)  # écarts aux règles du projet (ex. parties de belote.com)
 
     @classmethod
     def from_json(cls, d: dict) -> AdvisorState:
@@ -62,7 +63,25 @@ class AdvisorState:
             rest=[int(c) for c in d.get("rest") or []],
             actions=[(int(s), int(a)) for s, a in d.get("actions") or []],
             shown={int(k): [int(c) for c in v] for k, v in (d.get("shown") or {}).items()},
+            rules=dict(d.get("rules") or {}),
         )
+
+
+def _rules(state: AdvisorState):
+    """Les règles de la donne : celles du projet, avec les écarts demandés (state.rules)."""
+    if not state.rules:
+        return None
+    from .records import rules_from_dict
+
+    return rules_from_dict({**_default_rules(), **state.rules})
+
+
+def _default_rules() -> dict:
+    from ._moteur import Rules
+    from .records import RULE_FIELDS
+
+    r = Rules()
+    return {k: getattr(r, k) for k in RULE_FIELDS if hasattr(r, k)}
 
 
 def _layout(dealer: int, taker: int | None) -> tuple[list[list[int]], int, list[list[int]] | None]:
@@ -194,7 +213,7 @@ def _deck(state: AdvisorState, rng: random.Random) -> list[int] | None:
 
 
 def _replay(state: AdvisorState, deck: list[int]) -> Deal | None:
-    d = Deal.from_deck(deck, state.dealer)
+    d = Deal.from_deck(deck, state.dealer, _rules(state))
 
     def settle_declarations() -> None:
         # Les autres joueurs : « annonce » seulement s'ils ont montré des cartes d'annonce.

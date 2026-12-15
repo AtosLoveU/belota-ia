@@ -469,6 +469,7 @@ details.panel-box { background: var(--panel); border: 1px solid var(--line); bor
 details.panel-box > summary { cursor: pointer; font-weight: 600; }
 details.panel-box[open] > :not(summary) { margin-top: 8px; }
 table.data.bilan { max-width: 760px; }
+table.data.bilan .small { font-size: 12px; margin-top: 2px; }
 table.data.bilan tr.bilan-diff td { color: var(--gold); }
 details.match { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 details.match > summary { flex-wrap: wrap; gap: 6px 16px; }

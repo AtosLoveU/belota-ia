@@ -74,7 +74,8 @@ def read_frames(frames, model: dict | None = None, progress=None, log=None) -> l
 
 def to_text(deals: list[dict], bot: str = "hybride_apprise", title: str = "") -> tuple[str, list[str]]:
     """Le fichier texte d'import, et les remarques (ce qui n'a pas pu être lu sûrement)."""
-    out = [f"# {title}" if title else "# Partie lue automatiquement", f"bot: {bot}", ""]
+    out = [f"# {title}" if title else "# Partie lue automatiquement", f"bot: {bot}",
+           "regles: belote.com  # les annonces ne comptent pas pour le contrat", ""]
     notes = []
     for k, d in enumerate(deals, 1):
         try:

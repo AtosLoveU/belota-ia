@@ -1652,3 +1652,26 @@ rapportait 9 points de plus (± 5) avec les vraies cartes. Les notes du bot sont
 des mains imaginées ; un écart de quelques points peut se retourner. Code : `verification.py`.
 Pas de vérification pour une donne inachevée (les cartes des autres n'y sont pas toutes connues).
 
+### 6.19 Points de belote.com, enchères redistribuées, et enchères dans le bilan (15 décembre)
+
+Partie du 15/12 à 17 h 22, comparée au score affiché par belote.com donne par donne :
+- **Donne 3 : règle du contrat différente.** Preneur avec 68 points de cartes, une cinquante et la
+  belote, contre 94 : « réussi » pour le moteur (les annonces comptent pour le contrat), « dedans »
+  sur belote.com (20 à 212 : la défense marque 162 et la cinquante, le preneur garde sa belote).
+  Sur belote.com, les annonces ne comptent donc pas pour le contrat. Les fichiers lus portent
+  maintenant la ligne `regles: belote.com` (`import_partie.RULESETS`), et l'import, les avis du
+  bot et la relecture utilisent ces règles. (Belote comprise ou non dans le contrat : pas encore
+  tranché, aucune donne ne permet de le voir.)
+- **Donne 2 : enchères mélangées.** Deux donnes redistribuées juste avant, et une prise immédiate
+  (peu d'images de la vraie donne) : la carte retournée et le preneur étaient faux. Maintenant,
+  les enchères sont lues à chaque image tant qu'aucun pli n'est joué, s'arrêtent dès que ma main a
+  ses 8 cartes, et seules les images de la dernière main (en remontant depuis la fin) servent.
+- **Annonces** : la vérification est juste (donne 1 : ma tierce comptée, comme sur belote.com).
+
+Avec ces corrections, les 3 donnes visibles en entier donnent le score de belote.com (136–46,
+126–36, 20–212), et les autres vidéos sont relues comme avant.
+
+Dans « Ce que le bot aurait fait à ma place », les lignes de prise montrent les notes de toutes
+les options, et « Vérifier » y est toujours proposé : chaque option (prendre, passer, prendre à
+une couleur) est rejouée avec les vraies cartes.
+

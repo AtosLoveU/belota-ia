@@ -56,6 +56,21 @@ class ImportError_(ValueError):
     pass
 
 
+#: Variantes de règles (ligne « regles: … » en tête du fichier). Sur belote.com, les annonces ne
+#: comptent pas pour savoir si le contrat est rempli (vu sur la partie du 15/12 à 17 h 22 : 68
+#: points de cartes plus une cinquante et la belote, contre 94, « dedans » sur belote.com).
+RULESETS = {"projet": {}, "belote.com": {"declarations_count_for_contract": False}}
+
+
+def parse_rules(text: str) -> dict:
+    """Les règles demandées par la ligne « regles: … » (par défaut celles du projet)."""
+    for raw in text.splitlines():
+        key, _, val = raw.split("#", 1)[0].partition(":")
+        if key.strip().lower() in ("regles", "règles"):
+            return dict(RULESETS.get(val.strip(), {}))
+    return {}
+
+
 @dataclass
 class DealText:
     first: int = 1
@@ -99,6 +114,10 @@ def parse(text: str) -> tuple[str, list[DealText]]:
         key, val = key.strip().lower(), val.strip()
         if key == "bot":
             bot = val
+            continue
+        if key in ("regles", "règles"):
+            if val not in RULESETS:
+                raise ImportError_(f"{where} : règles inconnues « {val} » ({', '.join(RULESETS)})")
             continue
         if not deals:
             raise ImportError_(f"{where} : « donne » attendu avant « {key} »")
@@ -148,12 +167,12 @@ def parse(text: str) -> tuple[str, list[DealText]]:
     return bot, deals
 
 
-def build_state(bot: str, dt: DealText, number: int) -> AdvisorState:
+def build_state(bot: str, dt: DealText, number: int, rules: dict | None = None) -> AdvisorState:
     """Rejoue la donne dans le moteur et renvoie l'état complet (toutes les actions)."""
     if len(dt.hand5) != 5 or dt.turned is None:
         raise ImportError_(f"donne {number} : il faut « main » (5 cartes) et « retournee »")
     state = AdvisorState(bot=bot, dealer=(dt.first - 1) % 4, hand5=dt.hand5, turned=dt.turned,
-                         shown=dt.shown)
+                         shown=dt.shown, rules=dict(rules or {}))
     bids = list(dt.bids)
     ordered = all(isinstance(t, list) for t in dt.tricks)
     cards = [c for t in dt.tricks for c in t] if ordered else []
@@ -210,7 +229,8 @@ def my_decisions(state: AdvisorState) -> dict[str, dict]:
             continue
         taken = any(a == TAKE or TAKE_SUIT_BASE <= a < TAKE_SUIT_BASE + 4 for _s, a in state.actions[:n])
         part = AdvisorState(bot=state.bot, dealer=state.dealer, hand5=state.hand5, turned=state.turned,
-                            rest=state.rest if taken else [], actions=state.actions[:n], shown=state.shown)
+                            rest=state.rest if taken else [], actions=state.actions[:n], shown=state.shown,
+                            rules=state.rules)
         view = advise(part.__dict__)
         adv = view.get("advice")
         if adv and len(view.get("legal") or []) > 1:
@@ -222,14 +242,16 @@ def import_file(path: str | Path, db: str | Path | None = None, log=print) -> di
     from .agents import BOTS
     from .records import DEFAULT_PATH, GameRecorder
 
-    bot, deals = parse(Path(path).read_text(encoding="utf-8"))
+    text = Path(path).read_text(encoding="utf-8")
+    bot, deals = parse(text)
+    rules = parse_rules(text)
     if bot not in BOTS:
         log(f"Bot « {bot} » introuvable (réseaux absents ?) : avis du bot « Règles » à la place.")
         bot = "regles"
     if not deals:
         raise ImportError_("aucune « donne » dans le fichier")
     try:
-        states = [build_state(bot, dt, k) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
+        states = [build_state(bot, dt, k, rules) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
     except AdvisorError as e:
         raise ImportError_(str(e)) from e
     rec = GameRecorder(db or DEFAULT_PATH)
