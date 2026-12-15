@@ -55,7 +55,7 @@ class Reader:
             # Ma main a ses 8 cartes : les enchères sont finies. On n'écoute plus rien jusqu'au
             # premier pli (sinon, les cartes jouées au centre passeraient pour la carte retournée).
             self.bid["closed"]=True; return
-        if len(idx)!=5: return
+        if len(idx) not in (4,5): return  # (4 : une de mes cartes mal découpée, les autres comptent)
         hand=[corner_scores(fr,r,s,self.m["corner"]) for r,s in idx]
         read={"top":{max(sc,key=sc.get) for sc in hand},"hand":hand,"premier":None,"turned":None}
         g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY)

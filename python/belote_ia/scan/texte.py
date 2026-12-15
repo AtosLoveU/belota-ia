@@ -38,18 +38,21 @@ def best_declaration(cards):
     return best
 
 def read_hand(frames, mine):
-    """Mes 5 premières cartes : à chaque image, les 5 cartes de mes 8 (jouées ensuite) qui
-    ressemblent le plus aux 5 index lus ; puis la réponse la plus fréquente."""
-    votes = {}
+    """Mes 5 premières cartes : à chaque image, chaque index lu est rapproché de la plus
+    ressemblante de mes 8 cartes (jouées ensuite) ; chaque carte reçoit une voix par image, et
+    les 5 cartes qui en ont le plus sont gardées. Une image où une carte est cachée ou mal
+    découpée (4 index sur 5) compte quand même pour les 4 autres."""
+    votes = collections.Counter(); score = collections.Counter()
     for idx in frames:
-        left = set(mine); got = []
+        left = set(mine)
         for sc in sorted(idx, key=lambda d: -max(d.get(c, -9) for c in mine)):
-            c = max(left, key=lambda c: sc.get(c, -9)) if left else None
-            if c is None: break
-            got.append(c); left.discard(c)
-        if len(got) == 5:
-            k = tuple(sorted(got)); votes[k] = votes.get(k, 0) + 1
-    return list(max(votes, key=votes.get)) if votes else None
+            if not left: break
+            c = max(left, key=lambda c: sc.get(c, -9))
+            votes[c] += 1; score[c] += sc.get(c, 0); left.discard(c)
+    ranked = sorted(mine, key=lambda c: (votes[c], score[c]), reverse=True)
+    if votes[ranked[4]] == 0 if len(ranked) > 4 else True:
+        return None
+    return sorted(ranked[:5])
 
 
 def read_turned(frames, main, owner):
@@ -73,6 +76,13 @@ def deal_to_text(d, number=0):
     premier peut être mal lu), il est reconstitué : ses 4 cartes sont celles qui n'ont pas été
     vues, une par joueur, à une place et dans une répartition que le moteur accepte."""
     tricks=d["tricks"]
+    b=d["bid"]
+    missing=[x for x,ok in (("mes 5 premières cartes",b["hand"]),("premier joueur",b["premier"]),
+                            ("carte retournée",b["turned"])) if not ok]
+    if missing:
+        # Sans les enchères, la donne serait importée avec des cartes inventées : mieux vaut
+        # l'ignorer (souvent : lecture lancée après le début de la donne).
+        raise ValueError("enchères non lues ("+", ".join(missing)+") : donne commencée avant la lecture ?")
     if len(tricks)==7:
         rest=[c for c in ALL_CARDS if c not in {c for t in tricks for c in t.values()}]
         from ..import_partie import ImportError_, build_state, parse

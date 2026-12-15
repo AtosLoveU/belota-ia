@@ -1668,6 +1668,13 @@ Partie du 15/12 à 17 h 22, comparée au score affiché par belote.com donne par
   ses 8 cartes, et seules les images de la dernière main (en remontant depuis la fin) servent.
 - **Annonces** : la vérification est juste (donne 1 : ma tierce comptée, comme sur belote.com).
 
+- **Partie de 17 h 52, donne 1 : enchères non lues**, parce qu'une de mes 5 cartes n'était jamais
+  découpée (4 index sur 5 à chaque image). Le fichier contenait alors des enchères inventées. Les
+  images à 4 index comptent maintenant (chaque carte reçoit une voix par image, les 5 qui en ont le
+  plus sont gardées), et une donne dont les enchères restent illisibles est ignorée au lieu d'être
+  importée avec des cartes inventées. Partie relue : les 3 premières donnes donnent le score de
+  belote.com (162–0, 229–95, 278–208).
+
 Avec ces corrections, les 3 donnes visibles en entier donnent le score de belote.com (136–46,
 126–36, 20–212), et les autres vidéos sont relues comme avant.
 
