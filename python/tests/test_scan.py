@@ -46,6 +46,15 @@ def test_texte_et_import(tmp_path):
     from belote_ia.stats import deal_review
 
     assert deal_review(tmp_path / "db.sqlite", r["deal_ids"][0])["outcome"]["points"] == d.outcome()["points"]
+    # Dernier pli non vu : reconstitué (une des répartitions que le moteur accepte), avec une remarque.
+    deal7 = _deal(tricks[:7], "moi", [card_name(c) for c in hand5], [{card_name(turned): 2.0}], trump)
+    text7, notes7 = deal_to_text(deal7, 1)
+    assert notes7 and "dernier pli" in notes7[-1]
+    assert text7.count("pli:") == 8
+    last = {x.split("=")[1] for x in text7.splitlines()[-1].replace("pli: ", "").split()}
+    assert last == set(tricks[7].values())  # les 4 cartes jamais vues
+    with pytest.raises(ValueError, match="commencée"):
+        deal_to_text(_deal(tricks[3:], "moi", [card_name(c) for c in hand5], [{card_name(turned): 2.0}], trump), 1)
     assert best_declaration(["7♠", "8♠", "9♠", "A♥"]) == ["7♠", "8♠", "9♠"]
     assert sorted(best_declaration(["9♠", "9♥", "9♦", "9♣", "V♣", "D♣", "R♣"])) == sorted(["9♠", "9♥", "9♦", "9♣"])
 
@@ -53,7 +62,6 @@ def test_texte_et_import(tmp_path):
 def test_modele_et_lecteur():
     """Le modèle fourni se charge, et le lecteur accepte des images sans planter."""
     import numpy as np
-
     from belote_ia.scan.modele import load
     from belote_ia.scan.video import find_game, read_frames
 

@@ -11,6 +11,9 @@ Ce qui n'est pas lu à l'écran est déduit :
   annonce plus petite que celle de l'autre équipe ne change rien.
 """
 
+import collections
+import itertools
+
 PLACES_ORDER = ["moi", "apres", "partenaire", "avant"]
 SEQ=["7","8","9","10","V","D","R","A"]
 CARRE={"V","9","A","10","R","D"}
@@ -50,20 +53,53 @@ def read_hand(frames, mine):
 
 
 def read_turned(frames, main, owner):
-    """La carte retournée : la somme des notes sur toutes les images, parmi les cartes jouées
-    qui ne sont pas dans mes 5 premières."""
+    """La carte retournée, parmi les cartes jouées qui ne sont pas dans mes 5 premières : la
+    réponse la plus fréquente des images (un vote : quelques images floues, où ♣ et ♠ se
+    ressemblent, ne l'emportent pas sur les autres), la somme des notes départageant."""
     if not frames: return None
     cand = [c for c in owner if c not in main]
+    votes = collections.Counter(max(cand, key=lambda c: sc.get(c, -9)) for sc in frames)
     tot = {c: sum(sc.get(c, 0) for sc in frames) for c in cand}
-    return max(tot, key=tot.get)
+    return max(cand, key=lambda c: (votes[c], tot[c]))
+
+
+ALL_CARDS=[r+s for s in "♠♥♦♣" for r in ("7","8","9","10","V","D","R","A")]
 
 
 def deal_to_text(d, number=0):
-    """Renvoie (texte, remarques). d : une donne lue par Reader."""
-    notes=[]
+    """Renvoie (texte, remarques). d : une donne lue par Reader.
+
+    Si seul le dernier pli manque (il disparaît parfois très vite, sous l'écran de fin de donne
+    ou de fin de partie), il est reconstitué : ses 4 cartes sont celles qui n'ont pas été vues,
+    une par joueur, et on garde la répartition que le moteur accepte (règles du jeu)."""
     tricks=d["tricks"]
+    if len(tricks)==7:
+        rest=[c for c in ALL_CARDS if c not in {c for t in tricks for c in t.values()}]
+        from ..import_partie import ImportError_, build_state, parse
+
+        good=[]
+        for perm in itertools.permutations(rest):
+            last=dict(zip(PLACES_ORDER,perm, strict=True))
+            try:
+                txt,notes=_deal_text(d,[*tricks,last])
+                build_state("regles",parse("bot: regles\n"+txt)[1][0],number)
+            except (ImportError_, ValueError, StopIteration):
+                continue
+            good.append((txt,notes))
+        if not good:
+            raise ValueError("7 plis lus au lieu de 8, et le dernier n'a pas pu être reconstitué")
+        txt,notes=good[0]
+        notes=[*notes,f"dernier pli non vu : reconstitué ({len(good)} répartition(s) possible(s)"
+               + (", la première est prise : à vérifier" if len(good)>1 else "")+")"]
+        return txt,notes
     if len(tricks)!=8:
-        raise ValueError(f"{len(tricks)} plis lus au lieu de 8 (donne filmée en partie ?)")
+        raise ValueError(f"{len(tricks)} plis lus au lieu de 8"
+                         + (" (donne commencée avant le lancement de la lecture ?)" if len(tricks)<7 else ""))
+    return _deal_text(d,tricks)
+
+
+def _deal_text(d, tricks):
+    notes=[]
     owner={c:p for t in tricks for p,c in t.items()}
     mine=[c for t in tricks for p,c in t.items() if p=="moi"]
     trump=max("♠♥♦♣",key=lambda s:d["gold"].get(s,0))

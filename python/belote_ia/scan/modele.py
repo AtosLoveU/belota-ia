@@ -1,6 +1,8 @@
 """Le modèle de lecture : les formes connues des rangs et des couleurs (vecteurs), et l'image du
 badge « 1er ». Il a été construit à partir d'une partie filmée sur belote.com (14/12/2026),
-lue à la main puis vérifiée (fichier `belote_com.npz` à côté de ce fichier)."""
+lue à la main puis vérifiée (fichier `belote_com.npz` à côté de ce fichier). Pour le cadre
+« Dernier pli », chaque exemple y est aussi en copies réduites et compressées (comme une image de
+« Lien avec Windows »), pour bien lire une image moins nette."""
 
 from __future__ import annotations
 

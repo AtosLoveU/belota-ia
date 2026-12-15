@@ -1566,3 +1566,38 @@ bot, les deux se valent. Avec des humains (`for_humans`), deux cartes à moins d
 préfère le bot à règles (garder ses gros points, jouer petit). Le Conseiller l'indique sous les
 notes. Effet sur la force : trop petit pour être mesuré (moins d'un point par choix concerné).
 
+### 6.17 Lecture en direct : premier essai et corrections (15 décembre)
+
+Premier essai sur le PC de Loris (« Lien avec Windows » en plein écran, 1920x1080) : le jeu est
+bien trouvé et bien cadré (vérifié sur une capture : mêmes positions qu'en vidéo), mais les deux
+donnes ont été ignorées (5 et 7 plis lus sur 8). Ce que l'essai a appris, et les corrections :
+
+- **Le cadre « Dernier pli » se vide un court instant entre deux plis.** Avec plus de 3 images par
+  seconde (essayé à 4 et 6, en simulation), ce vide était pris pour la fin de la donne, qui se
+  retrouvait coupée en morceaux. Maintenant, la donne n'est finie que si le cadre reste vide 2
+  secondes (6 images). Vérifié de 2 à 6 images par seconde : 4 donnes de 8 plis à chaque fois.
+- **La vraie cause des plis perdus : la compression de l'image.** En relisant une vidéo
+  compressée (comme l'image de « Lien avec Windows », qui arrive du téléphone en flux vidéo), les
+  cartes à ♣ étaient lues justes mais avec trop peu d'écart avec le ♠ : le pli était rejeté. Les
+  formes sont maintenant comparées en « encre douce » (de 0 à 1, au lieu de tout ou rien après un
+  seuil) et le modèle contient aussi des copies réduites et compressées des exemples. Résultat
+  (vidéo du 14/12 recompressée) : aux 3/4 de la taille, les 4 donnes identiques à la lecture à la
+  main ; à la moitié, les 32 plis justes mais une carte retournée lue 10♠ au lieu de 10♣. Avant :
+  6 plis sur 32 faux ou rejetés. Le seuil d'écart passe de 0,1 à 0,05 ; en contrepartie, un pli
+  n'est accepté que si ses 4 cartes sont différentes et pas déjà jouées dans la donne, et un
+  cadre assombri (écran de fin de donne) n'est plus lu.
+- **La carte retournée** est choisie par vote des images (et plus par somme des notes).
+- **Une lecture incertaine est retentée** tant que le cadre reste immobile (avant, elle était
+  abandonnée : une image d'écran en direct peut être floue juste après un changement).
+- **Dernier pli non vu** (il disparaît parfois vite sous l'écran de fin de donne ou de partie) :
+  ses 4 cartes sont celles qui n'ont pas été vues, une par joueur ; on garde une répartition que
+  le moteur accepte. Souvent plusieurs conviennent (4 à 24 sur la vidéo du 14/12) : la remarque
+  « à vérifier » le signale, car le gagnant du dernier pli (et donc les points) peut être faux.
+- **Une donne commencée avant le lancement** reste ignorée (il manque les enchères), avec un
+  message qui le dit.
+- **Pour comprendre après coup** : le mode direct affiche chaque pli lu, l'heure de chaque
+  donne, le nombre d'images par seconde, et garde une vidéo de ce qu'il a lu
+  (`parties/lue-….mp4`, aux 3/4 de la taille ; `--sans-video` pour ne pas la garder). Cette vidéo
+  se relit avec `python -m belote_ia.scan parties/lue-….mp4` (utile avec un lecteur amélioré).
+- Options : `--ecran 2` (deuxième écran), `--ips` (images par seconde, 3 par défaut).
+

@@ -14,16 +14,19 @@ BOX=(110,0)
 SLOTS={"apres":(48,80),"partenaire":(122,26),"moi":(122,125),"avant":(196,79)}
 W,H=52,78
 def _masks(card):
-    hsv=cv2.cvtColor(card,cv2.COLOR_BGR2HSV); h,s,v=cv2.split(hsv)
-    red=(((h<10)|(h>165))&(s>90)&(v>90)).astype(np.float32)
-    black=((v<110)&(s<120)).astype(np.float32)
-    return red+black, red
+    """Encre « douce » (entre 0 et 1) plutôt que tout ou rien : une image d'écran en direct ou une
+    vidéo compressée a des bords flous, qu'un seuil net déforme (le ♣ y devenait proche du ♠)."""
+    c=card.astype(np.float32); b,g,r=c[...,0],c[...,1],c[...,2]
+    red=np.clip((r-np.maximum(g,b)-40)/80,0,1)
+    dark=np.clip((170-c.max(axis=2))/110,0,1)*(1-red)
+    ink=np.clip(red+dark,0,1)
+    return cv2.GaussianBlur(ink,(0,0),1.0), cv2.GaussianBlur(red,(0,0),1.0)
 def _vec(m,size):
     f=cv2.resize(m,size,interpolation=cv2.INTER_AREA).ravel(); f=f-f.mean(); n=np.linalg.norm(f); return f/n if n else f
 def features(card):
     ink,red=_masks(card)
-    rank=_vec(ink[4:36,8:44],(36,32))
-    suit=_vec(ink[36:74,8:44],(36,38))
+    rank=_vec(ink[4:36,8:44],(18,16))
+    suit=_vec(ink[36:74,8:44],(18,19))
     isred=float(red.sum()/(ink.sum()+1e-6))
     return rank,suit,isred
 def slot_crops(frame):
@@ -38,7 +41,7 @@ def _nearest(f,T):
 def classify(card, model):
     rank,suit,isred=features(card)
     r,gr=_nearest(rank,model["rank"])
-    cand=[(c,t) for c,t in model["suit"] if (c in "♥♦")==(isred>0.5)]
+    cand=[(c,t) for c,t in model["suit"] if (c in "♥♦")==(isred>0.4)]
     s,gs=_nearest(suit,cand or model["suit"])
     return r+s, min(gr,gs)
 def build(samples):

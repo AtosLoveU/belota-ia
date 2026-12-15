@@ -59,8 +59,8 @@ def crop_game(img: np.ndarray, zone: tuple[int, int, int, int]) -> np.ndarray:
     return cv2.resize(pad[y:y + h, x:x + w], (W, H))
 
 
-def read_frames(frames, model: dict | None = None, progress=None) -> list[dict]:
-    reader = Reader(model or load())
+def read_frames(frames, model: dict | None = None, progress=None, log=None) -> list[dict]:
+    reader = Reader(model or load(), log)
     for k, fr in enumerate(frames):
         reader.feed(fr)
         if progress and k % 30 == 0:
@@ -83,13 +83,15 @@ def to_text(deals: list[dict], bot: str = "hybride_apprise", title: str = "") ->
     return "\n".join(out), notes
 
 
-def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0, stop=None) -> Iterator[np.ndarray]:
+def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0, stop=None,
+                screen: int = 1) -> Iterator[np.ndarray]:
     """Captures d'écran en direct (module `mss`), ramenées au jeu seul. Sans zone, l'écran du
-    jeu est cherché dans tout l'écran principal (le tapis turquoise) à la première capture."""
+    jeu est cherché dans toute la capture (le tapis turquoise). screen : 1 = écran principal,
+    2 = le deuxième écran…"""
     import mss
 
     with mss.mss() as sct:
-        mon = sct.monitors[1]
+        mon = sct.monitors[min(screen, len(sct.monitors) - 1)]
 
         def grab():
             return cv2.cvtColor(np.asarray(sct.grab(mon)), cv2.COLOR_BGRA2BGR)
@@ -116,3 +118,18 @@ def stabilized(grab, zone=None, fps: float = 3.0, stop=None, sleep=True) -> Iter
             yield crop_game(img, zone)
         if sleep:
             time.sleep(max(0.0, 1 / fps - (time.time() - t)))
+
+
+def recorded(frames: Iterator[np.ndarray], path, fps: float) -> Iterator[np.ndarray]:
+    """Laisse passer les images en les enregistrant aussi dans une vidéo (aux 3/4 de la taille :
+    assez pour être relue par `python -m belote_ia.scan video.mp4`). Sert à comprendre après coup
+    une lecture ratée, et à la refaire avec une version améliorée du lecteur."""
+    size = (W * 3 // 4, H * 3 // 4)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    try:
+        for fr in frames:
+            out.write(cv2.resize(fr, size, interpolation=cv2.INTER_AREA))
+            yield fr
+    finally:
+        out.release()
+
