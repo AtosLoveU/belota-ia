@@ -555,3 +555,25 @@ def test_entrees_derivees(tmp_path):
             d.apply(choices.pop())
     play_deal(Deal.from_seed(9, 1), [HybridAgent(tmp_path / "large.bin", k, worlds=3, threads=1) for k in range(4)])
     assert np.isfinite(NumpyNet.from_torch(model).forward(np.zeros((1, WITH_DERIVED), np.float32))[0]).all()
+
+
+def test_quasi_egalite_choix_naturel(tmp_path):
+    """Avec des humains, deux cartes à moins d'un point d'écart sont départagées comme un humain."""
+    from belote_ia.agents import HUMAN_TIE_GAP, for_humans
+    from belote_ia.hybrid import HybridAgent
+    from belote_ia.neural.export import export_bin
+
+    export_bin(BeloteNet(32), tmp_path / "n.bin")
+    bot = HybridAgent(tmp_path / "n.bin", 1, worlds=2, threads=1)
+    assert bot.tie_gap < 1e-6
+    for_humans(bot)
+    assert bot.human_ties and bot.tie_gap == HUMAN_TIE_GAP
+    # Le choix fait partie des cartes à moins d'un point de la meilleure.
+    for seed in range(4):
+        d = Deal.from_seed(seed, 0)
+        while (s := d.current_player()) is not None:
+            o = d.observation(s)
+            a = bot.choose(o)
+            if bot.last_values and o["phase"] == "jeu":
+                assert bot.last_values[a] >= max(bot.last_values.values()) - HUMAN_TIE_GAP
+            d.apply(a)

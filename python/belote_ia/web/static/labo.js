@@ -7,6 +7,7 @@
 (function () {
   const OUTCOME_LABELS = {
     reussi: "Contrat réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution",
+    inachevee: "Inachevée",
   };
   let sub = "resume";
   let pollTimer = null;
@@ -920,7 +921,7 @@
 
   async function renderDeals() {
     const matches = await api(`/api/labo/matches?humains=${humansOnly()}&limit=50`);
-    const short = { reussi: "Réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution" };
+    const short = { reussi: "Réussi", dedans: "Dedans", litige: "Litige", capot: "Capot", redistribution: "Redistribution", inachevee: "Inachevée" };
     content().innerHTML = `
       <h2>Revoir les parties</h2>
       <p class="explain">Les 50 dernières parties. Cliquez sur une partie pour voir ses donnes, puis sur une donne pour la revoir pli par
@@ -951,7 +952,7 @@
           ${m.deals.length ? `<table class="data"><tr><th>Donne</th><th class="l">Preneur</th><th class="l">Résultat</th><th>A</th><th>B</th><th>Score</th></tr>
             ${m.deals.map((d) => `<tr class="click" data-id="${d.id}"><td>${d.number}</td>
               <td class="l">${d.taker === null ? "—" : esc(m.names[d.taker]) + " " + SUITS[d.trump]}</td>
-              <td class="l">${short[d.kind]}</td><td>${d.points[0]}</td><td>${d.points[1]}</td><td>${d.scores[0]} – ${d.scores[1]}</td></tr>`).join("")}
+              <td class="l">${short[d.kind]}</td>${d.kind === "inachevee" ? `<td></td><td></td><td></td>` : `<td>${d.points[0]}</td><td>${d.points[1]}</td><td>${d.scores[0]} – ${d.scores[1]}</td>`}</tr>`).join("")}
           </table>` : `<p class="hint">Aucune donne terminée.</p>`}
         </details>`).join("")}</div>` : `<p class="hint">Aucune partie enregistrée pour l'instant.</p>`}`;
     for (const det of content().querySelectorAll("details.match")) {
@@ -1032,7 +1033,7 @@
         <span>Donneur : <b class="${teamCls(r.dealer)}">${esc(names[r.dealer])}</b></span>
         <span>Carte retournée : ${cardHtml(r.turned, null, "", true).replace('class="card', 'style="display:inline-block;vertical-align:middle" class="card')}</span>
         ${r.taker !== null ? `<span>Preneur : <b class="${teamCls(r.taker)}">${esc(names[r.taker])}</b> à ${SUITS[trump]} ${SUIT_NAMES[trump]}</span>` : ""}
-        <span>Résultat : <b>${OUTCOME_LABELS[o.kind]}</b> · A ${o.points[0]} – B ${o.points[1]}</span>
+        <span>Résultat : <b>${OUTCOME_LABELS[o.kind]}</b>${o.kind === "inachevee" ? ` (arrêtée ${r.taker === null ? "pendant la prise" : `après ${o.tricks} pli(s)`})` : ` · A ${o.points[0]} – B ${o.points[1]}`}</span>
       </div>
       <h2>Prise et annonces</h2>
       <div class="bids-review">${bidSteps.map((s) => `<div><b class="${teamCls(s.seat)}">${esc(names[s.seat])}</b> ${actionText(s.action)}
@@ -1043,7 +1044,9 @@
     // Les mains : les 5 cartes de la prise, puis les cartes reçues ensuite (3, ou 2 + la carte
     // retournée pour le preneur).
     const shownSuit = trump !== null ? trump : suitOf(r.turned);
-    html += `<h2>Les mains</h2>${r.conseil ? `<p class="explain">${r.conseil.mode === "enregistrement" ? "Partie enregistrée (jouée ailleurs)" : "Partie du Conseiller"}, bot « ${esc(r.conseil.bot)} ». ${o.kind === "redistribution"
+    html += `<h2>Les mains</h2>${r.conseil ? `<p class="explain">${r.conseil.mode === "enregistrement" ? "Partie enregistrée (jouée ailleurs)" : "Partie du Conseiller"}, bot « ${esc(r.conseil.bot)} ». ${o.kind === "inachevee"
+      ? "Donne inachevée : seules les cartes vues sont montrées (pour les autres joueurs : leurs cartes jouées ou montrées en annonce)."
+      : o.kind === "redistribution"
       ? "Tout le monde a passé : les cartes des autres joueurs n'ont pas été vues."
       : "Les mains des autres joueurs sont connues (toutes leurs cartes ont été jouées), mais pas lesquelles faisaient partie de leurs 5 premières cartes : cette répartition est reconstituée au hasard."}</p>` : ""}<div class="hands-grid hands-split">
       <span></span><span class="muted">5 premières cartes (pendant la prise)</span><span class="muted">${r.taker !== null ? "Reçues ensuite" : ""}</span>
@@ -1074,7 +1077,7 @@
             return `<div class="play ${t.winner === s ? "win" : ""}">${cardHtml(c, trump, "", false)}
               <span class="${teamCls(s)}">${esc(names[s])}</span>${adv}</div>`;
           }).join("")}
-          <div class="meta">Gagné par <b class="${teamCls(t.winner)}">${esc(names[t.winner])}</b><br>${pts} points</div></div>`;
+          <div class="meta">${t.winner === null || t.winner === undefined ? "Pli en cours" : `Gagné par <b class="${teamCls(t.winner)}">${esc(names[t.winner])}</b><br>${pts} points`}</div></div>`;
       });
       html += `</div>`;
     }

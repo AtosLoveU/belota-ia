@@ -327,3 +327,50 @@ def test_conseiller_enregistre_les_donnes(tmp_path):
         assert again["deal_id"] in [x["id"] for x in matches[0]["deals"]]
         # Les statistiques des joueurs ignorent le Conseiller.
         assert client.get("/api/labo/players").json() == []
+
+
+def test_conseiller_enregistre_les_donnes_inachevees(tmp_path):
+    """Une donne abandonnée en cours de route est enregistrée (« Inachevée ») et se revoit, avec
+    seulement les cartes vues ; terminée ensuite, elle remplace la version inachevée."""
+    from belote_ia import Deal
+    from belote_ia._moteur import DECLARE_NO, DECLARE_YES, TAKE, TAKE_SUIT_BASE
+    from belote_ia.agents import make_bot
+
+    app = create_app(tmp_path / "conseil.db")
+    with TestClient(app) as client:
+        st0 = {"bot": "regles", "dealer": 3, "hand5": [], "turned": None, "rest": [], "actions": [], "shown": {}}
+        d = Deal.from_seed(5, 3)
+        st0["hand5"], st0["turned"] = sorted(d.observation(0)["hand"]), d.observation(0)["turned"]
+        # Rien de renseigné : rien à enregistrer.
+        assert client.post("/api/conseil/enregistrer", json={"state": st0, "number": 1}).status_code == 400
+        bots = [make_bot("regles", i) for i in range(4)]
+        actions, rest, played, deal_id, match_id = [], [], 0, None, None
+        while (p := d.current_player()) is not None and played < 6:
+            a = bots[p].choose(d.observation(p))
+            if p != 0 and a in (DECLARE_YES, DECLARE_NO):
+                d.apply(a)
+                continue
+            d.apply(a)
+            actions.append((p, a))
+            played += a < 32
+            if a == TAKE or TAKE_SUIT_BASE <= a < TAKE_SUIT_BASE + 4:
+                rest = sorted(set(d.observation(0)["hand"]) - set(st0["hand5"]) - ({st0["turned"]} if p == 0 else set()))
+            st = {**st0, "rest": rest, "actions": actions}
+            r = client.post("/api/conseil/enregistrer", json={"state": st, "match_id": match_id, "deal_id": deal_id,
+                                                              "number": 1}).json()
+            deal_id, match_id = r["deal_id"], r["match_id"]
+        assert d.outcome() is None  # (6 cartes jouées : la donne n'est pas finie)
+        matches = client.get("/api/labo/matches").json()
+        assert len(matches) == 1 and [x["kind"] for x in matches[0]["deals"]] == ["inachevee"]
+        assert matches[0]["winner"] is None
+        review = client.get(f"/api/labo/deal/{deal_id}").json()
+        assert review["outcome"]["kind"] == "inachevee" and review["outcome"]["tricks"] == 1
+        assert review["conseil"]["unfinished"]
+        # Les autres : seulement leurs cartes jouées (et la carte retournée pour le preneur).
+        seen = {s: {c for s2, c in actions if s2 == s and c < 32} for s in range(4)}
+        for s in (1, 2, 3):
+            assert set(review["starting_hands"][s]) <= seen[s] | {st0["turned"]}
+        assert sorted(review["starting_hands"][0]) == sorted(d.starting_hands()[0])
+        # Le pli en cours est montré, sans gagnant.
+        assert len(review["tricks"]) == 2 and review["tricks"][1]["winner"] is None
+        assert len(review["tricks"][1]["cards"]) == 2

@@ -211,6 +211,10 @@ PARTNER_HUMAN_VARIANT = {"hybride_apprise": "hybride_apprise_humain",
 HUMAN_TABLE_WORLDS = 64
 
 
+#: Écart de notes (points espérés) sous lequel le bot joue la carte la plus naturelle (for_humans).
+HUMAN_TIE_GAP = 1.0
+
+
 def for_humans(agent: Agent) -> Agent:
     """Règle un bot pour jouer avec ou contre des humains (plus de donnes imaginées)."""
     if hasattr(agent, "worlds") and agent.worlds < HUMAN_TABLE_WORLDS:
@@ -219,6 +223,9 @@ def for_humans(agent: Agent) -> Agent:
         # Quand la suite est jouée d'avance, toutes les cartes se valent : on joue comme un humain
         # (ne pas lâcher un as ou un 10 pour rien), ce qui ne change rien au résultat.
         agent.human_ties = True
+        # Et quand deux cartes ne diffèrent que d'un point au plus (moins que l'incertitude des
+        # notes), même chose : la plus naturelle. Évite les choix qui paraissent étranges.
+        agent.tie_gap = HUMAN_TIE_GAP
     return agent
 
 

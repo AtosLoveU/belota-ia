@@ -240,14 +240,26 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         deal.apply(action)
     final = replay(deck, r["dealer"], history, rules)
     starting = final.starting_hands()
-    if conseil and final.outcome()["kind"] == "redistribution":
+    outcome = final.outcome() or json.loads(r["outcome_json"])  # donne inachevée : résultat enregistré
+    tricks = final.observation(0)["tricks"]
+    known = conseil.get("known") if conseil else None
+    if known is not None:
+        # Donne inachevée du Conseiller : on ne montre que les cartes vraiment vues (le reste des
+        # mains des autres a été inventé pour pouvoir rejouer la donne), et le pli en cours.
+        first_hands = [[c for c in h if c in known[s]] for s, h in enumerate(first_hands)]
+        starting = [[c for c in h if c in known[s]] for s, h in enumerate(starting)]
+        current = final.observation(0)["current_trick"]
+        if current["cards"]:
+            tricks = [*tricks, {**current, "winner": None}]
+    elif conseil and outcome["kind"] == "redistribution":
         # Conseiller, tout le monde a passé : aucune carte des autres n'a été vue, leurs mains sont
         # inventées. On ne montre que celle du bot.
         first_hands = [first_hands[0], [], [], []]
         starting = [starting[0], [], [], []]
     return {
         "id": deal_id,
-        "conseil": {"bot": conseil.get("bot_label") or conseil.get("bot"), "mode": conseil.get("mode", "conseil")}
+        "conseil": {"bot": conseil.get("bot_label") or conseil.get("bot"), "mode": conseil.get("mode", "conseil"),
+                    "unfinished": known is not None}
         if conseil else None,
         "names": [s.get("name") for s in seats],
         "kinds": [s.get("kind") for s in seats],
@@ -258,8 +270,8 @@ def deal_review(db_path: str | Path, deal_id: int) -> dict:
         "first_hands": first_hands,
         "starting_hands": starting,
         "announced": final.observation(0)["announced"],
-        "tricks": final.observation(0)["tricks"],
+        "tricks": tricks,
         "revealed": final.observation(0)["revealed"],
         "steps": steps,
-        "outcome": final.outcome(),
+        "outcome": outcome,
     }

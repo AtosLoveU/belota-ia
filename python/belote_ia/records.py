@@ -135,11 +135,16 @@ class GameRecorder:
         self.db.commit()
         return cur.lastrowid
 
-    def record_deal(self, match_id: int | None, number: int, deal: Deal, notes: dict | None = None) -> int:
-        """notes : informations en plus (pour le Conseiller : les conseils du bot)."""
+    def record_deal(self, match_id: int | None, number: int, deal: Deal, notes: dict | None = None,
+                    unfinished: bool = False) -> int:
+        """notes : informations en plus (pour le Conseiller : les conseils du bot).
+        unfinished : accepter une donne inachevée (Conseiller : donne abandonnée en cours de
+        route) ; elle est enregistrée avec le résultat « inachevee » et 0 point de chaque côté."""
         o = deal.outcome()
         if o is None:
-            raise ValueError("la donne n'est pas terminée")
+            if not unfinished:
+                raise ValueError("la donne n'est pas terminée")
+            o = {"kind": "inachevee", "points": [0, 0], "tricks": len(deal.observation(0)["tricks"])}
         cur = self.db.execute(
             """INSERT INTO deals (match_id, number, played_at, dealer, deck_json, history_json, outcome_json,
                                   kind, taker, trump, points_a, points_b, notes_json)

@@ -101,6 +101,10 @@ class HybridAgent(Agent):
         (bot à règles : garder ses as et ses 10, jouer petit) plutôt que par le réseau."""
         self.rng = random.Random(seed)
         self.refine_gap, self.refine_worlds, self.human_ties = refine_gap, refine_worlds, human_ties
+        #: Écart de notes sous lequel deux cartes sont « à égalité » (départagées comme ci-dessus).
+        #: Presque 0 par défaut ; 1 point pour les tables avec humains (`for_humans`) : un écart si
+        #: petit est du hasard (64 donnes imaginées), autant jouer la carte la plus naturelle.
+        self.tie_gap = 1e-9
         #: Notes de la dernière décision ({action: écart de points espéré pour son équipe}), ou None :
         #: le Conseiller les affiche (« prendre +4, passer −10 »).
         self.last_values: dict[int, float] | None = None
@@ -148,7 +152,7 @@ class HybridAgent(Agent):
                 scores = {c: (v * w0 + more.get(c, v) * w1) / (w0 + w1) for c, v in scores.items()}
         self.last_values = dict(scores)
         best = max(scores.values())
-        tied = [c for c, v in scores.items() if v >= best - 1e-9]
+        tied = [c for c, v in scores.items() if v >= best - self.tie_gap]
         if len(tied) == 1:
             return tied[0]
         if self.human_ties:

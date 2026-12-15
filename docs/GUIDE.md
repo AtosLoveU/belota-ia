@@ -1549,3 +1549,20 @@ renforcement acceptent aussi ces réseaux.
 Au passage : le choix « Duel de sélection : réseaux seuls » de la carte 5 n'était pas transmis
 (le duel se faisait toujours entre bots hybrides) ; corrigé.
 
+### 6.16 Conseiller : donnes inachevées, et quasi-égalités jouées « naturellement » (15 décembre)
+
+**Donnes inachevées.** Dès que le bot a pris une décision, la donne en cours est enregistrée au fil
+de la saisie (chaque enregistrement remplace le précédent, puis la donne terminée remplace la
+version inachevée). Si on la recommence avant la fin, elle reste dans Laboratoire › Revoir les
+parties, avec le résultat « Inachevée » et 0 point (le score de la partie ne change pas). Pour la
+rejouer, il faut une donne complète : les cartes jamais vues des autres joueurs sont inventées,
+mais la relecture ne montre que les cartes vues (les leurs jouées ou montrées en annonce, la carte
+retournée pour le preneur) et le pli en cours.
+
+**Quasi-égalités.** Exemple vu en partie : notes D♣ −24, 9♣ −25, le bot jouait la dame sur un
+pli perdu. Un point d'écart est moins que l'incertitude des notes (64 donnes imaginées) : pour le
+bot, les deux se valent. Avec des humains (`for_humans`), deux cartes à moins d'un point
+(`HUMAN_TIE_GAP`) sont maintenant départagées comme pour une égalité parfaite : la carte que
+préfère le bot à règles (garder ses gros points, jouer petit). Le Conseiller l'indique sous les
+notes. Effet sur la force : trop petit pour être mesuré (moins d'un point par choix concerné).
+

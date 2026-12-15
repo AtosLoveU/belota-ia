@@ -519,15 +519,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/conseil/enregistrer")
     async def conseil_save(body: dict) -> dict:
-        """Enregistre une donne terminée du Conseiller (avec les conseils du bot), pour la revoir dans
+        """Enregistre une donne du Conseiller (avec les conseils du bot), pour la revoir dans
         « Revoir les parties ». body : state, advices {n: {action, values}}, match_id, deal_id (à
-        remplacer), number, scores, winner."""
-        from ..advisor import AdvisorError, bot_label, finished_deal
+        remplacer), number, scores, winner. Une donne inachevée est enregistrée aussi (elle est
+        remplacée au fil de la saisie, puis par la donne terminée)."""
+        from ..advisor import AdvisorError, bot_label, deal_to_save
 
         if room.recorder is None:
             raise HTTPException(400, "pas de base de données")
         try:
-            state, deal = await asyncio.to_thread(finished_deal, body.get("state") or {})
+            state, deal, known = await asyncio.to_thread(deal_to_save, body.get("state") or {})
         except AdvisorError as e:
             raise HTTPException(400, str(e)) from e
         rec = room.recorder
@@ -541,10 +542,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if body.get("deal_id"):
             rec.delete_deal(int(body["deal_id"]))
         advices = {str(k): v for k, v in (body.get("advices") or {}).items()}
-        deal_id = rec.record_deal(int(match_id), int(body.get("number") or 1), deal,
-                                  notes={"source": "conseiller", "bot": state.bot, "bot_label": bot_label(state.bot),
-                                         "advices": advices})
-        if body.get("winner") is not None:
+        notes = {"source": "conseiller", "bot": state.bot, "bot_label": bot_label(state.bot), "advices": advices}
+        if known is not None:
+            notes["known"] = known  # donne inachevée : les cartes vraiment vues de chaque place
+        deal_id = rec.record_deal(int(match_id), int(body.get("number") or 1), deal, notes=notes,
+                                  unfinished=known is not None)
+        if known is None and body.get("winner") is not None:
             scores = body.get("scores") or [0, 0]
             rec.finish_match(int(match_id), int(body["winner"]), [int(scores[0]), int(scores[1])])
         return {"match_id": match_id, "deal_id": deal_id}

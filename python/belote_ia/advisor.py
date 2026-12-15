@@ -268,6 +268,31 @@ def bot_label(key: str) -> str:
     return BOTS[key][0] if key in BOTS else key
 
 
+def deal_to_save(raw: dict) -> tuple[AdvisorState, Deal, list[list[int]] | None]:
+    """La donne à enregistrer, terminée ou non (pour revoir aussi une donne abandonnée).
+
+    Renvoie (état, donne, connues). Pour une donne inachevée, `connues` donne, pour chaque place,
+    les cartes vraiment vues : celles du bot, et pour les autres leurs cartes jouées, montrées en
+    annonce, et la carte retournée s'ils ont pris. Le reste de leurs mains est inventé (il faut
+    une donne complète pour la rejouer) : la relecture ne le montre pas. `connues` vaut None
+    pour une donne terminée (toutes les cartes ont été jouées)."""
+    state = AdvisorState.from_json(raw)
+    d = rebuild(state)
+    if d.outcome() is not None:
+        return state, d, None
+    if not state.actions:
+        raise AdvisorError("rien à enregistrer : aucune enchère ni carte jouée")
+    known: list[set[int]] = [set(state.hand5) | set(state.rest), set(), set(), set()]
+    for seat, a in state.actions:
+        if a < 32:
+            known[seat].add(a)
+    for seat, cards in state.shown.items():
+        known[seat] |= set(cards)
+    if d.taker is not None and state.turned is not None:
+        known[d.taker].add(state.turned)
+    return state, d, [sorted(k) for k in known]
+
+
 def finished_deal(raw: dict) -> tuple[AdvisorState, Deal]:
     """La donne terminée, à enregistrer : toutes les cartes ont été jouées, donc chaque main est
     connue ; seule la répartition des autres joueurs entre leurs 5 premières cartes et les
