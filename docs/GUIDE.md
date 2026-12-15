@@ -1600,6 +1600,12 @@ donnes ont été ignorées (5 et 7 plis lus sur 8). Ce que l'essai a appris, et 
   (écart d'au moins 0,015) est acceptée si elle est identique sur 3 images de suite, et le pli
   manquant est cherché à toutes les places.
 
+- **Partie du 15/12 à 17 h** : rien n'a été lu. La zone du jeu avait été trouvée au lancement
+  sur un autre écran de l'application (la vidéo gardée ne montre que le centre de la table, agrandi)
+  et n'était plus jamais recherchée. Maintenant, la zone est recherchée en continu : si toutes
+  les recherches trouvent une autre zone pendant 5 secondes, l'image est recadrée (message « jeu
+  recadré » dans le terminal ; « jeu cadré » donne la zone choisie au départ).
+
 Vérification sur une vidéo de l'écran du PC (partie du 15/12, 4 donnes jouées et 2 donnes
 redistribuées) : 32 plis sur 32, mains et cartes retournées justes (contrôlées sur des images), et
 les points des 3 premières donnes donnent exactement le score affiché par belote.com (289 à 217).

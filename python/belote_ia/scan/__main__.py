@@ -36,7 +36,10 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("v", True))
         print("Recherche du jeu à l'écran… (Ctrl+C à la fin de la partie)")
         t0 = time.time()
-        frames = live_frames(zone, args.ips, stop=lambda: stop["v"], screen=args.ecran)
+        def log(m):
+            print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
+
+        frames = live_frames(zone, args.ips, stop=lambda: stop["v"], screen=args.ecran, log=log)
         video = out.with_suffix(".mp4")
         if not args.sans_video:
             frames = recorded(frames, video, args.ips)
@@ -50,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                 count["n"] += 1
                 yield fr
 
-        deals = read_frames(counted(frames), log=lambda m: print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True))
+        deals = read_frames(counted(frames), log=log)
         if count["t"] is None:
             print("Le jeu n'a jamais été trouvé à l'écran : fenêtre « Lien avec Windows » visible et en grand,"
                   " sur l'écran principal (ou --ecran 2) ?")

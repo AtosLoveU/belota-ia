@@ -84,7 +84,7 @@ def to_text(deals: list[dict], bot: str = "hybride_apprise", title: str = "") ->
 
 
 def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0, stop=None,
-                screen: int = 1) -> Iterator[np.ndarray]:
+                screen: int = 1, log=None) -> Iterator[np.ndarray]:
     """Captures d'écran en direct (module `mss`), ramenées au jeu seul. Sans zone, l'écran du
     jeu est cherché dans toute la capture (le tapis turquoise). screen : 1 = écran principal,
     2 = le deuxième écran…"""
@@ -96,24 +96,47 @@ def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0,
         def grab():
             return cv2.cvtColor(np.asarray(sct.grab(mon)), cv2.COLOR_BGRA2BGR)
 
-        yield from stabilized(grab, zone, fps, stop)
+        yield from stabilized(grab, zone, fps, stop, log=log)
 
 
-def stabilized(grab, zone=None, fps: float = 3.0, stop=None, sleep=True) -> Iterator[np.ndarray]:
-    """Images du jeu seul à partir de captures (`grab()` renvoie une capture). Sans zone donnée,
-    elle est cherchée sur les premières captures (médiane de 9 essais, plus sûr qu'un seul)."""
-    found = []
+def _close(a, b, tol: float) -> bool:
+    """Deux zones presque pareilles (écart relatif à la largeur inférieur à tol)."""
+    return max(abs(a[i] - b[i]) for i in range(4)) <= tol * max(a[2], b[2])
+
+
+def stabilized(grab, zone=None, fps: float = 3.0, stop=None, sleep=True, log=None) -> Iterator[np.ndarray]:
+    """Images du jeu seul à partir de captures (`grab()` renvoie une capture).
+
+    Sans zone donnée, elle est cherchée sur les premières captures (médiane de 9 essais, plus sûr
+    qu'un seul), puis **recherchée en continu** : si, pendant 5 secondes, toutes les recherches
+    trouvent une autre zone (fenêtre déplacée ou agrandie, ou zone d'abord trouvée sur un autre
+    écran de l'application que la table de jeu), on recadre."""
+    fixed = zone is not None
+    found: list = []
+    recent: list = []
     while not (stop and stop()):
         t = time.time()
         img = grab()
         if img is None:
             return
-        if zone is None:
+        if not fixed:
             z = find_game(img)
-            if z is not None:
-                found.append(z)
-            if len(found) >= 9:
-                zone = tuple(int(np.median([f[i] for f in found])) for i in range(4))
+            if zone is None:
+                if z is not None:
+                    found.append(z)
+                if len(found) >= 9:
+                    zone = tuple(int(np.median([f[i] for f in found])) for i in range(4))
+                    if log:
+                        log(f"jeu cadré : x={zone[0]} y={zone[1]}, {zone[2]}x{zone[3]} pixels")
+            else:
+                recent = [*recent, z][-int(5 * fps):]
+                if (len(recent) == int(5 * fps) and all(r is not None for r in recent)
+                        and all(_close(r, recent[0], 0.02) for r in recent)
+                        and not _close(recent[0], zone, 0.03)):
+                    zone = tuple(int(np.median([r[i] for r in recent])) for i in range(4))
+                    recent = []
+                    if log:
+                        log(f"jeu recadré : x={zone[0]} y={zone[1]}, {zone[2]}x{zone[3]} pixels")
         if zone is not None:
             yield crop_game(img, zone)
         if sleep:
