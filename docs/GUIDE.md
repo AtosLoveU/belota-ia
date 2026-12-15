@@ -1604,7 +1604,10 @@ donnes ont été ignorées (5 et 7 plis lus sur 8). Ce que l'essai a appris, et 
   sur un autre écran de l'application (la vidéo gardée ne montre que le centre de la table, agrandi)
   et n'était plus jamais recherchée. Maintenant, la zone est recherchée en continu : si toutes
   les recherches trouvent une autre zone pendant 5 secondes, l'image est recadrée (message « jeu
-  recadré » dans le terminal ; « jeu cadré » donne la zone choisie au départ).
+  recadré » dans le terminal ; « jeu cadré » donne la zone choisie au départ). Cause trouvée sur
+  l'essai de 17 h 17 : la lecture lancée sur l'écran de fin de donne (table assombrie) avait pris
+  l'anneau turquoise d'un avatar pour la table. Une zone de moins de 600 pixels de large est
+  désormais refusée.
 
 Vérification sur une vidéo de l'écran du PC (partie du 15/12, 4 donnes jouées et 2 donnes
 redistribuées) : 32 plis sur 32, mains et cartes retournées justes (contrôlées sur des images), et

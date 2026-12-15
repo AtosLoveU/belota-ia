@@ -46,6 +46,10 @@ def find_game(img: np.ndarray) -> tuple[int, int, int, int] | None:
     if len(xs) < 50 or len(ys) < 50:
         return None
     scale = (xs.max() - xs.min()) / (TABLE_X1 - TABLE_X0)
+    # Trop petit pour être la table (par exemple, sur l'écran de fin de donne, la table est
+    # assombrie et seuls les anneaux turquoise des avatars restent) : pas de jeu trouvé.
+    if W * scale < 600:
+        return None
     x = round(float(xs.min() - TABLE_X0 * scale))
     y = round(float(ys.min()))
     return x, y, round(float(W * scale)), round(float(H * scale))
