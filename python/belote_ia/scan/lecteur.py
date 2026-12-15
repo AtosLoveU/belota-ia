@@ -22,6 +22,11 @@ PLACES=["moi","apres","partenaire","avant"]
 #: Écart minimal entre la meilleure carte et la suivante pour accepter une lecture du cadre (en
 #: dessous : image floue, cadre assombri par l'écran de fin de donne, animation…).
 MIN_MARGIN=0.05
+#: Une lecture moins nette (écart d'au moins LOW_MARGIN) est acceptée si elle est identique sur
+#: SAME_READS images de suite, cadre immobile et non assombri : une erreur, elle, varie d'une image
+#: à l'autre (premier pli du 15/12 : R♥ lu avec un écart de 0,025, mais trois fois de suite).
+LOW_MARGIN=0.015
+SAME_READS=3
 
 def is_empty(box):
     hsv=cv2.cvtColor(box,cv2.COLOR_BGR2HSV); h,s,v=cv2.split(hsv)
@@ -36,6 +41,7 @@ class Reader:
         self.log=log or (lambda msg: None)  # messages au fil de la lecture (mode direct)
         self.doubt=0  # images où le cadre était immobile mais illisible (pour les messages)
         self.empty_run=0  # images de suite où le cadre est vide
+        self.pending=(None,0)  # lecture moins nette, et combien de fois de suite elle a été faite
     def _new_bid(self):
         # On garde les notes de chaque lecture (pas seulement la meilleure carte) : à la fin de la
         # donne, on connaît mes 8 cartes, ce qui permet de choisir parmi elles seulement.
@@ -77,7 +83,7 @@ class Reader:
         self.empty_run=self.empty_run+1 if empty else 0
         if (empty or self.cur is None) and self.n%3==0:
             self._bidding(fr)
-        if d>4: self.changed=True; self.quiet=0; self.doubt=0; return
+        if d>4: self.changed=True; self.quiet=0; self.doubt=0; self.pending=(None,0); return
         self.quiet+=1
         if not self.changed or self.quiet<2: return
         if empty:
@@ -96,13 +102,20 @@ class Reader:
             # Cadre assombri (écran de fin de donne ou de partie par-dessus) : pas un nouveau pli.
             self.changed=False; return
         seen={c for t in (self.cur["tricks"] if self.cur and trick!=self.last else []) for c in t.values()}
-        if low<MIN_MARGIN or len(set(trick.values()))<4 or seen & set(trick.values()):
+        valid=len(set(trick.values()))==4 and not seen & set(trick.values())
+        if valid and LOW_MARGIN<=low<MIN_MARGIN:
+            same=self.pending[1]+1 if self.pending[0]==trick else 1
+            self.pending=(trick,same)
+            if same>=SAME_READS: low=MIN_MARGIN  # lue pareil plusieurs fois : acceptée
+        else:
+            self.pending=(None,0)
+        if low<MIN_MARGIN or not valid:
             # Lecture incertaine : on réessaie aux images suivantes tant que le cadre reste immobile
             # (une image d'écran en direct est souvent floue juste après un changement, puis nette).
             self.doubt+=1
             if self.doubt==6: self.log("cadre « Dernier pli » immobile mais illisible (masqué ? flou ?)")
             return
-        self.changed=False; self.doubt=0
+        self.changed=False; self.doubt=0; self.pending=(None,0)
         if trick==self.last: return
         if self.cur is None:
             self.cur={"tricks":[],"gold":collections.Counter(),"bid":self.bid,"sure":1.0}

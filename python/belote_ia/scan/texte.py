@@ -69,27 +69,32 @@ ALL_CARDS=[r+s for s in "♠♥♦♣" for r in ("7","8","9","10","V","D","R","A
 def deal_to_text(d, number=0):
     """Renvoie (texte, remarques). d : une donne lue par Reader.
 
-    Si seul le dernier pli manque (il disparaît parfois très vite, sous l'écran de fin de donne
-    ou de fin de partie), il est reconstitué : ses 4 cartes sont celles qui n'ont pas été vues,
-    une par joueur, et on garde la répartition que le moteur accepte (règles du jeu)."""
+    Si un seul pli manque (le dernier disparaît parfois très vite sous l'écran de fin de donne, le
+    premier peut être mal lu), il est reconstitué : ses 4 cartes sont celles qui n'ont pas été
+    vues, une par joueur, à une place et dans une répartition que le moteur accepte."""
     tricks=d["tricks"]
     if len(tricks)==7:
         rest=[c for c in ALL_CARDS if c not in {c for t in tricks for c in t.values()}]
         from ..import_partie import ImportError_, build_state, parse
 
         good=[]
-        for perm in itertools.permutations(rest):
-            last=dict(zip(PLACES_ORDER,perm, strict=True))
-            try:
-                txt,notes=_deal_text(d,[*tricks,last])
-                build_state("regles",parse("bot: regles\n"+txt)[1][0],number)
-            except (ImportError_, ValueError, StopIteration):
-                continue
-            good.append((txt,notes))
+        # Le pli manquant est le plus souvent le dernier, parfois le premier (lecture lancée
+        # juste à temps) : on essaie toutes les places, en commençant par la fin.
+        for pos in (7,0,*range(1,7)):
+            for perm in itertools.permutations(rest):
+                miss=dict(zip(PLACES_ORDER,perm, strict=True))
+                try:
+                    txt,notes=_deal_text(d,[*tricks[:pos],miss,*tricks[pos:]])
+                    build_state("regles",parse("bot: regles\n"+txt)[1][0],number)
+                except (ImportError_, ValueError, StopIteration):
+                    continue
+                good.append((pos,txt,notes))
+            if good:
+                break
         if not good:
-            raise ValueError("7 plis lus au lieu de 8, et le dernier n'a pas pu être reconstitué")
-        txt,notes=good[0]
-        notes=[*notes,f"dernier pli non vu : reconstitué ({len(good)} répartition(s) possible(s)"
+            raise ValueError("7 plis lus au lieu de 8, et le pli manquant n'a pas pu être reconstitué")
+        pos,txt,notes=good[0]
+        notes=[*notes,f"pli {pos+1} non vu : reconstitué ({len(good)} répartition(s) possible(s)"
                + (", la première est prise : à vérifier" if len(good)>1 else "")+")"]
         return txt,notes
     if len(tricks)!=8:

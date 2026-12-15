@@ -50,7 +50,7 @@ def test_texte_et_import(tmp_path):
     # Dernier pli non vu : reconstitué (une des répartitions que le moteur accepte), avec une remarque.
     deal7 = _deal(tricks[:7], "moi", [card_name(c) for c in hand5], [{card_name(turned): 2.0}], trump)
     text7, notes7 = deal_to_text(deal7, 1)
-    assert notes7 and "dernier pli" in notes7[-1]
+    assert notes7 and "pli 8 non vu" in notes7[-1]
     assert text7.count("pli:") == 8
     last = {x.split("=")[1] for x in text7.splitlines()[-1].replace("pli: ", "").split()}
     assert last == set(tricks[7].values())  # les 4 cartes jamais vues

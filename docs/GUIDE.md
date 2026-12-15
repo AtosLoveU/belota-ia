@@ -1594,6 +1594,12 @@ donnes ont été ignorées (5 et 7 plis lus sur 8). Ce que l'essai a appris, et 
   (`# montre …`), à décommenter si elles l'ont été. Sur la partie du 15/12, les scores affichés
   par belote.com montraient qu'aucune n'avait été comptée.
 
+- **Partie du 15/12 à 16 h 33** : le premier pli (8♥ V♥ D♥ R♥) est resté 3 secondes dans le
+  cadre, mais le R♥ était lu avec un écart de 0,025 (sous le seuil de 0,05) : pli rejeté, et la
+  reconstitution ne cherchait le pli manquant qu'à la fin. Maintenant, une lecture moins nette
+  (écart d'au moins 0,015) est acceptée si elle est identique sur 3 images de suite, et le pli
+  manquant est cherché à toutes les places.
+
 Vérification sur une vidéo de l'écran du PC (partie du 15/12, 4 donnes jouées et 2 donnes
 redistribuées) : 32 plis sur 32, mains et cartes retournées justes (contrôlées sur des images), et
 les points des 3 premières donnes donnent exactement le score affiché par belote.com (289 à 217).
