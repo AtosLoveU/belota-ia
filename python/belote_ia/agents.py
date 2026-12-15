@@ -89,14 +89,16 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
         best = next((models_dir() / f"{n}.pt" for n in ("reseau_rl", "reseau") if (models_dir() / f"{n}.pt").exists()), None)
         if best is not None:
             def hybrid(pt, label, belief_bin=None, bidding="reseau", margin=0.0, bid_net=None, endgame=5,
-                       model_humans="", worlds=32, refine_gap=0.0, human_ties=False):
+                       model_humans="", worlds=32, refine_gap=0.0, human_ties=False, variant="projet"):
                 def make(seed):
                     from .hybrid import HybridAgent
                     from .neural.export import ensure_bin
+                    from .variantes import make_rules
 
                     return HybridAgent(ensure_bin(pt), seed, worlds=worlds, belief=belief_bin, name=label, bidding=bidding,
                                        bid_margin=margin, bid_net=bid_net, endgame=endgame,
-                                       model_humans=model_humans, refine_gap=refine_gap, human_ties=human_ties)
+                                       model_humans=model_humans, refine_gap=refine_gap, human_ties=human_ties,
+                                       rules=make_rules(variant))
 
                 return make
 
@@ -149,6 +151,14 @@ def _catalog() -> dict[str, tuple[str, Callable[[int | None], Agent]]]:
                         "Hybride (prise apprise) + croyance",
                         hybrid(best, "Hybride (prise apprise) + croyance", str(belief), bidding="apprise",
                                bid_net=str(prise)))
+            # Prise apprise avec les règles de belote.com (neural/bidnet.py --regles belote.com) : bot
+            # utilisé pour les parties de belote.com (import, vérifications), avec ces règles.
+            prise_bc = models_dir() / "prise" / "prise_belotecom.bin"
+            if prise_bc.exists():
+                bots["hybride_apprise_belotecom"] = ("Hybride (prise apprise, règles belote.com)",
+                                                     hybrid(best, "Hybride (prise apprise, règles belote.com)",
+                                                            bidding="apprise", bid_net=str(prise_bc),
+                                                            variant="belote.com"))
             # Prise apprise sur des donnes jouées par le bot hybride (neural/bidnet.py --jeu hybride).
             prise_h = models_dir() / "prise" / "prise_hybride.bin"
             if prise_h.exists():
@@ -213,6 +223,8 @@ HUMAN_TABLE_WORLDS = 64
 
 #: Écart de notes (points espérés) sous lequel le bot joue la carte la plus naturelle (for_humans).
 HUMAN_TIE_GAP = 1.0
+#: Donnes imaginées en fin de donne (4 cartes ou moins) pour les tables avec humains (for_humans).
+HUMAN_ENDGAME_WORLDS = 512
 
 
 def for_humans(agent: Agent) -> Agent:
@@ -226,6 +238,9 @@ def for_humans(agent: Agent) -> Agent:
         # Et quand deux cartes ne diffèrent que d'un point au plus (moins que l'incertitude des
         # notes), même chose : la plus naturelle. Évite les choix qui paraissent étranges.
         agent.tie_gap = HUMAN_TIE_GAP
+        # En fin de donne (4 cartes ou moins), beaucoup plus de donnes imaginées : moins de hasard
+        # dans les notes, pour un coût minime (voir HybridAgent.endgame_worlds).
+        agent.endgame_worlds = HUMAN_ENDGAME_WORLDS
     return agent
 
 

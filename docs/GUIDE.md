@@ -1682,3 +1682,69 @@ Dans « Ce que le bot aurait fait à ma place », les lignes de prise montrent l
 les options, et « Vérifier » y est toujours proposé : chaque option (prendre, passer, prendre à
 une couleur) est rejouée avec les vraies cartes.
 
+### 6.20 Quatre pistes après les parties de belote.com (15 décembre)
+
+Après la partie de 17 h 52, quatre pistes pour que le bot fasse moins d'erreurs. Les données réelles
+du moment : 5 parties de belote.com lues ou écrites (19 donnes, dossier `parties/`).
+
+**1. Un banc d'essai sur les vraies parties** (`banc_reel.py`). Pour chaque décision des parties
+enregistrées (les miennes : prise, annonces, cartes ; celles des autres joueurs : leurs cartes, leurs
+mains étant connues à la fin), chaque bot comparé dit ce qu'il jouerait, en ne voyant que ce que le
+joueur voyait. Là où les choix diffèrent, chacun est rejoué avec les vraies cartes et la suite est
+jouée plusieurs fois par un bot de référence. Sur une décision, c'est jugé après coup ; en moyenne
+sur beaucoup de décisions, c'est une mesure honnête du jeu dans de vraies situations. Commande :
+
+    python -m belote_ia.banc_reel parties/*.txt --bots hybride_apprise,hybride_apprise_croyance
+
+(options : `--places moi|toutes|prise|jeu`, `--suites 8`, `--suite-par hybride_apprise+m8` ; un bot
+peut porter des options : `+p20` prudence à la prise, `+m8` 8 donnes imaginées). Les doublons
+(même partie importée deux fois) ne comptent qu'une fois.
+
+Premier essai (19 donnes, 413 décisions, 155 où les bots diffèrent) : toutes les différences
+sont dans la marge d'erreur (par exemple hybride contre hybride + croyance : +5,4 ± 8,7 points là où
+ils diffèrent). **Il faut beaucoup plus de parties** : la marge baisse comme 1/√(nombre de
+décisions) ; une centaine de parties la ramènerait vers ± 2.
+
+**2. Les règles de belote.com pour le bot** (`variantes.py`). Le bot hybride reçoit maintenant les
+règles de la donne (import, Conseiller, « Vérifier », banc d'essai) : ses donnes imaginées sont
+comptées comme sur belote.com. Avec les règles de belote.com, 9 % des donnes (bots entre eux)
+changent de résultat, de 200 points en moyenne quand ça change. Le réseau de prise peut être appris
+avec ces règles (carte 6, « Règles : celles de belote.com », ou `neural.bidnet --regles belote.com`,
+réseau `prise_belotecom`, bot « Hybride (prise apprise, règles belote.com) », utilisé
+automatiquement pour les parties de belote.com). Entraîné ici (3 tours de 300 000 donnes) :
+
+| Duel de prise (60 000 donnes, réseau seul à la carte) | Écart |
+|---|---|
+| prise belote.com contre prise actuelle, règles de belote.com | +0,5 ± 0,3 |
+| idem, avec un faux humain pour partenaire | +0,1 ± 0,4 |
+| contrôle : mêmes réseaux, règles du projet | +0,3 ± 0,3 |
+
+Le gain vient surtout d'un apprentissage plus long, pas des règles : la prise change peu (les
+annonces ne décident du contrat que rarement). L'important était surtout que les analyses comptent
+juste.
+
+**3. Prudence à la prise réglée sur les vraies parties.** Le bot à prise apprise accepte une
+prudence (`bid_margin` : prendre seulement si « prendre » vaut au moins X points de plus que
+« passer »), réglable dans le Conseiller (« Prudence à la prise » : aucune, 10, 20, 30 points).
+Sur les 16 décisions de prise réelles, une prudence de 10 à 30 points ne change **aucune** décision
+du bot : rien à régler pour l'instant, le réglage reste à « aucune ». Le banc d'essai
+(`--places prise --bots hybride_apprise,hybride_apprise+p10,hybride_apprise+p20`) donnera la
+réponse quand il y aura plusieurs centaines de prises enregistrées.
+
+**4. Mieux deviner les cartes cachées.** Le cas du pli 7 (17 h 52) : avec 2 cartes en main, le bot
+ne devait deviner que la place de 3 cartes. Il compte bien les points du contrat dans chaque donne
+imaginée (la fin est calculée exactement) ; ce qu'il ne savait pas, c'est qui avait le 10♠. En
+donnant la même probabilité à chaque répartition, jouer 9♠ vaut mieux en moyenne (+47 contre +32
+avec 4 096 donnes imaginées) ; avec les vraies cartes (10♠ chez le partenaire), A♠ valait 228 points
+de plus. Ce n'était donc pas une faute de calcul, mais un pari. Deux enseignements :
+- **Le hasard des donnes imaginées** : avec 64 donnes, ce coup était noté différemment selon le
+  tirage (le bot choisissait l'A♠ une fois sur trois). Correction : en fin de donne (4 cartes ou
+  moins), 512 donnes imaginées pour les tables avec humains et le Conseiller (`endgame_worlds`, coût
+  0,3 s par coup au plus). Sur les 172 décisions réelles à 4 cartes ou moins, le choix changeait
+  selon le tirage dans 24 cas, et dans 6 cas avec 512 donnes.
+- **La déduction** (le preneur aurait-il ouvert la D♠ s'il avait le 10♠ ?) : les variantes
+  existantes (réseau de croyance, modèle du partenaire) ne se distinguent pas sur le banc d'essai
+  pour l'instant (+5,4 ± 8,7 et +1,8 ± 8,9 en faveur du bot sans elles). À reprendre avec plus de
+  parties : c'est le banc d'essai réel qui dira si une déduction plus fine aide contre les joueurs
+  de belote.com.
+

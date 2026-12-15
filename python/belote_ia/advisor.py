@@ -52,6 +52,7 @@ class AdvisorState:
     actions: list[tuple[int, int]] = field(default_factory=list)  # (place, action) dans l'ordre
     shown: dict[int, list[int]] = field(default_factory=dict)       # cartes montrées en annonce par les autres
     rules: dict = field(default_factory=dict)  # écarts aux règles du projet (ex. parties de belote.com)
+    margin: float = 0.0  # prudence à la prise, en points (HybridAgent.bid_margin)
 
     @classmethod
     def from_json(cls, d: dict) -> AdvisorState:
@@ -64,24 +65,15 @@ class AdvisorState:
             actions=[(int(s), int(a)) for s, a in d.get("actions") or []],
             shown={int(k): [int(c) for c in v] for k, v in (d.get("shown") or {}).items()},
             rules=dict(d.get("rules") or {}),
+            margin=float(d.get("margin") or 0.0),
         )
 
 
 def _rules(state: AdvisorState):
     """Les règles de la donne : celles du projet, avec les écarts demandés (state.rules)."""
-    if not state.rules:
-        return None
-    from .records import rules_from_dict
+    from .variantes import make_rules
 
-    return rules_from_dict({**_default_rules(), **state.rules})
-
-
-def _default_rules() -> dict:
-    from ._moteur import Rules
-    from .records import RULE_FIELDS
-
-    r = Rules()
-    return {k: getattr(r, k) for k in RULE_FIELDS if hasattr(r, k)}
+    return make_rules(state.rules)
 
 
 def _layout(dealer: int, taker: int | None) -> tuple[list[list[int]], int, list[list[int]] | None]:
@@ -270,7 +262,12 @@ def advise(raw: dict) -> dict:
         return out
     legal = d.legal_actions()
     if to_play == 0:
-        agent = for_humans(make_bot(state.bot, 12345))  # (une vraie partie : 64 donnes imaginées)
+        from .variantes import with_rules
+
+        # (une vraie partie : 64 donnes imaginées ; règles de la donne, par exemple celles de belote.com)
+        agent = with_rules(for_humans(make_bot(state.bot, 12345)), _rules(state))
+        if state.margin and hasattr(agent, "bid_margin"):
+            agent.bid_margin = state.margin  # prudence à la prise choisie dans le Conseiller
         a = agent.choose(obs)
         values = getattr(agent, "last_values", None)
         out["advice"] = {"action": a, "name": action_name(a) if a >= 32 else card_name(a),

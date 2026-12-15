@@ -14,7 +14,7 @@
   let error = "";
   let picking = [];   // cartes en cours de sélection (5 premières, cartes reçues, cartes montrées)
   let showFor = null; // joueur dont on renseigne les cartes montrées en annonce
-  let prefs = { bot: "hybride_apprise", dealer: 3 }; // donneur 3 : le bot parle en premier
+  let prefs = { bot: "hybride_apprise", dealer: 3, margin: 0 }; // donneur 3 : le bot parle en premier
   const TARGET = 501;
   // La partie en cours : score (équipe du bot, adversaires), points en litige, donnes jouées.
   let match = null;
@@ -32,7 +32,7 @@
   const firstOf = (dealer) => (dealer + 1) % 4;
 
   function fresh() {
-    st = { bot: prefs.bot, dealer: prefs.dealer, hand5: [], turned: null, rest: [], actions: [], shown: {},
+    st = { bot: prefs.bot, dealer: prefs.dealer, margin: prefs.margin, hand5: [], turned: null, rest: [], actions: [], shown: {},
       scores: match ? [...match.scores] : [0, 0], pot: match ? match.pot : 0 };
     view = null; error = ""; picking = []; showFor = null;
     advices = {}; saveError = "";
@@ -210,6 +210,8 @@
         <label>Bot <select id="cs-bot">${bots.map((b) => `<option value="${esc(b.key)}" ${b.key === st.bot ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
         <label>1er joueur <select id="cs-dealer" title="Le joueur qui parle en premier aux enchères (et joue la première carte)">${NAMES.map((n, i) =>
           `<option value="${i}" ${i === firstOf(st.dealer) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label title="Points d'avance exigés pour prendre plutôt que passer (bots à prise apprise). 0 : le bot prend dès que prendre vaut mieux en moyenne ; plus haut : il prend moins souvent. Réglage mesuré sur vos parties enregistrées : GUIDE 6.20.">Prudence à la prise
+          <select id="cs-margin">${[0, 10, 20, 30].map((m) => `<option value="${m}" ${m === (st.margin || 0) ? "selected" : ""}>${m ? `${m} points` : "aucune"}</option>`).join("")}</select></label>
         <button class="ghost" id="cs-undo">↶ Annuler la dernière saisie</button>
         <button class="ghost" id="cs-new" title="Recommencer la donne en cours (le score de la partie ne change pas)">Recommencer la donne</button>
         <button class="ghost" id="cs-restart" title="Remettre le score à 0">Nouvelle partie</button>
@@ -235,6 +237,7 @@
       </div>`;
 
     $("cs-bot").onchange = (e) => { prefs.bot = st.bot = e.target.value; refresh(); };
+    $("cs-margin").onchange = (e) => { prefs.margin = st.margin = +e.target.value; refresh(); };
     $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = (+e.target.value + 3) % 4; refresh(); };
     $("cs-dealer").disabled = st.actions.length > 0;
     $("cs-new").onclick = () => { fresh(); draw(); };

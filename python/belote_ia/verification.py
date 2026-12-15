@@ -27,6 +27,7 @@ def verify_choice(db_path: str | Path, deal_id: int, step: int, options: list[in
     chaque action de `options`, fait jouer la suite `runs` fois par 4 bots et renvoie, pour chaque
     action, l'écart moyen de points (équipe de la place qui décide moins l'autre) à la fin."""
     from .agents import BOTS, make_bot
+    from .variantes import with_rules
 
     db = _connect(db_path)
     r = db.execute(
@@ -59,7 +60,8 @@ def verify_choice(db_path: str | Path, deal_id: int, step: int, options: list[in
         for k in range(runs):
             d = replay(deck, r["dealer"], history[:step], rules)
             d.apply(a)
-            bots = [make_bot(bot, 1000 * k + s) for s in range(4)]  # mêmes graines pour chaque choix
+            # mêmes graines pour chaque choix ; règles de la donne (par exemple celles de belote.com)
+            bots = [with_rules(make_bot(bot, 1000 * k + s), rules) for s in range(4)]
             while (p := d.current_player()) is not None:
                 d.apply(bots[p].choose(d.observation(p)))
             pts = d.outcome()["points"]

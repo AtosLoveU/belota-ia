@@ -81,7 +81,7 @@ class HybridAgent(Agent):
         règles, comme le PIMC : utile pour comparer seulement le jeu de la carte) ou
         « recherche » (chaque enchère est essayée dans des donnes imaginées, dont le réseau
         joue toute la suite). Les annonces sont toujours décidées par le réseau.
-        bid_margin : avec « recherche », points d'avance exigés pour prendre plutôt que passer
+        bid_margin : avec « recherche » ou « apprise », points d'avance exigés pour prendre plutôt que passer
         (prudence : un réseau faible défend mal dans les donnes imaginées, ce qui rend la prise
         trop flatteuse).
         endgame : fin de donne calculée. Quand il reste `endgame` cartes (ou moins) au joueur qui
@@ -101,6 +101,12 @@ class HybridAgent(Agent):
         (bot à règles : garder ses as et ses 10, jouer petit) plutôt que par le réseau."""
         self.rng = random.Random(seed)
         self.refine_gap, self.refine_worlds, self.human_ties = refine_gap, refine_worlds, human_ties
+        #: Donnes imaginées quand il me reste 4 cartes ou moins (0 : comme d'habitude). En fin de
+        #: donne, chaque donne imaginée coûte très peu (la fin est calculée exactement), et 32 ou 64
+        #: donnes laissent beaucoup de hasard : sur la partie du 15/12 (17 h 52, pli 7), le même coup
+        #: était noté 9♠ +34 / A♠ +46 ou 9♠ +30 / A♠ +55 selon le tirage, et 9♠ +47 / A♠ +32 avec
+        #: 4 096 donnes. 512 suffisent (environ 0,3 s par coup à 4 cartes).
+        self.endgame_worlds = 0
         #: Écart de notes sous lequel deux cartes sont « à égalité » (départagées comme ci-dessus).
         #: Presque 0 par défaut ; 1 point pour les tables avec humains (`for_humans`) : un écart si
         #: petit est du hasard (64 donnes imaginées), autant jouer la carte la plus naturelle.
@@ -140,7 +146,8 @@ class HybridAgent(Agent):
                 perm = obs["suit_perm"]
                 # Le réseau de prise prédit l'écart de points de la donne ÷ 100.
                 self.last_values = {a: 100.0 * q[canonical_action(a, perm)] for a in legal}
-                return max(legal, key=lambda a: q[canonical_action(a, perm)])
+                # Prudence (bid_margin, en points) : une prise doit battre « passe » d'au moins autant.
+                return max(legal, key=lambda a: self.last_values[a] - (self.bid_margin if a != PASS else 0.0))
             return self.bidder.choose(obs)
         scores = dict(self.score_cards(obs))
         if self.refine_gap > 0 and len(scores) > 1:
@@ -186,5 +193,8 @@ class HybridAgent(Agent):
         return max(tied, key=lambda a: z[canonical_action(a, perm)])
 
     def score_cards(self, obs: dict) -> list[tuple[int, float]]:
-        return hybrid_scores(obs, self.net_path, self.worlds, self.rng.getrandbits(63), self.threads,
+        worlds = self.worlds
+        if self.endgame_worlds and len(obs["hand"]) <= 4:
+            worlds = max(worlds, self.endgame_worlds)
+        return hybrid_scores(obs, self.net_path, worlds, self.rng.getrandbits(63), self.threads,
                              self.rules, self.belief, self.endgame, self.humans_mask(obs))

@@ -6,6 +6,7 @@ moi, apres (l'adversaire qui joue après moi), partenaire, avant (l'adversaire q
 
     # Partie sur belote.com, 14/12/2026          (les lignes « # » sont ignorées)
     bot: hybride_apprise                          (le bot qui donne son avis, facultatif)
+    regles: belote.com                            (facultatif : variante de règles, voir variantes.py)
 
     donne
     premier: apres                                (qui parle et joue en premier)
@@ -56,10 +57,10 @@ class ImportError_(ValueError):
     pass
 
 
-#: Variantes de règles (ligne « regles: … » en tête du fichier). Sur belote.com, les annonces ne
-#: comptent pas pour savoir si le contrat est rempli (vu sur la partie du 15/12 à 17 h 22 : 68
-#: points de cartes plus une cinquante et la belote, contre 94, « dedans » sur belote.com).
-RULESETS = {"projet": {}, "belote.com": {"declarations_count_for_contract": False}}
+# Variantes de règles (ligne « regles: … » en tête du fichier) : voir variantes.py. Sur belote.com,
+# les annonces ne comptent pas pour savoir si le contrat est rempli (partie du 15/12 à 17 h 22 : 68
+# points de cartes plus une cinquante et la belote, contre 94, « dedans » sur belote.com).
+from .variantes import RULESETS
 
 
 def parse_rules(text: str) -> dict:
@@ -241,10 +242,12 @@ def my_decisions(state: AdvisorState) -> dict[str, dict]:
 def import_file(path: str | Path, db: str | Path | None = None, log=print) -> dict:
     from .agents import BOTS
     from .records import DEFAULT_PATH, GameRecorder
+    from .variantes import bot_for, variant_of
 
     text = Path(path).read_text(encoding="utf-8")
     bot, deals = parse(text)
     rules = parse_rules(text)
+    bot = bot_for(bot, variant_of(rules))
     if bot not in BOTS:
         log(f"Bot « {bot} » introuvable (réseaux absents ?) : avis du bot « Règles » à la place.")
         bot = "regles"

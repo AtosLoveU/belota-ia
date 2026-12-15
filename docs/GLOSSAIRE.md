@@ -154,6 +154,10 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
   les probabilités par petits pas pour rester stable.
 - **Avantage** : à quel point le résultat d'une action a été meilleur (ou pire) que ce que le
   réseau prévoyait.
+- **Banc d'essai réel** : comparer des bots sur les décisions de vraies parties enregistrées, en
+  rejouant chaque choix avec les vraies cartes (voir GUIDE 6.20).
+- **Variante de règles** : un petit écart aux règles du projet, par exemple celles de belote.com
+  (annonces hors contrat).
 - **Entrées dérivées** : informations calculées d'avance et données au réseau en plus de ce
   qu'il voit (mes cartes maîtresses, qui gagne le pli…), alors qu'il pourrait les déduire seul.
 - **Élargir un réseau** : lui ajouter des entrées dont les poids valent 0 au départ ; il joue

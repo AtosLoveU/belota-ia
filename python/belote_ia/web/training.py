@@ -320,6 +320,9 @@ def build_command(kind: str, p: dict) -> tuple[list[str], dict]:
         }
         args = ["--tours", q["rounds"], "--donnes", q["deals"], "--epochs", q["epochs"], "--duel", q["duel"],
                 "--jeu", q["play"], "--mondes", q["worlds"], "--partenaire", q["partner"], "--workers", q["workers"]]
+        if p.get("rules") == "belote.com":
+            q["rules"] = "belote.com"
+            args += ["--regles", "belote.com"]
         if p.get("resume"):
             q["resume"] = True
             args.append("--reprendre")
