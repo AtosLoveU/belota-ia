@@ -46,9 +46,7 @@ def main(argv: list[str] | None = None) -> int:
 
         window = None
         if not args.ecran_entier and sys.platform == "win32":
-            from .fenetre import TITLES
-
-            window = args.fenetre or TITLES
+            window = args.fenetre or []  # [] : la fenêtre de « Lien avec Windows », cherchée seule
         frames = live_frames(zone, args.ips, stop=lambda: stop["v"], screen=args.ecran, log=log, window=window)
         video = out.with_suffix(".mp4")
         if not args.sans_video:

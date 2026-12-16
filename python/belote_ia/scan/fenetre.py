@@ -21,6 +21,9 @@ import numpy as np
 #: Morceaux de titre essayés par défaut (français, anglais, et la fenêtre d'une appli du téléphone
 #: ouverte à part, qui porte le nom de l'appli).
 TITLES = ["Lien avec Windows", "Phone Link", "Belote"]
+#: Programmes de « Lien avec Windows » : la fenêtre de l'écran du téléphone porte le nom du
+#: téléphone (« A55 de Loris »), elle est donc aussi reconnue au programme qui l'affiche.
+PROGRAMS = ["PhoneExperienceHost", "YourPhone", "PhoneLink"]
 
 PW_CLIENTONLY, PW_RENDERFULLCONTENT = 1, 2
 
@@ -48,8 +51,32 @@ def _api():
     return ctypes, wintypes, user32, gdi32
 
 
-def windows(names: list[str]) -> list[tuple[int, str]]:
-    """Fenêtres visibles dont le titre contient un des morceaux donnés : [(identifiant, titre)]."""
+def _program(hwnd: int) -> str:
+    """Nom du programme qui affiche la fenêtre (par exemple « PhoneExperienceHost.exe »)."""
+    ctypes, wintypes, user32, _ = _api()
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    h = kernel32.OpenProcess(0x1000, False, pid.value)  # droit minimal : lire le nom du programme
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        ok = kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))
+        return buf.value.replace("/", "\\").split("\\")[-1] if ok else ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def windows(names: list[str], programs: list[str] | None = None, every: bool = False) -> list[tuple[int, str]]:
+    """Fenêtres visibles dont le titre contient un des morceaux donnés, ou affichées par un des
+    programmes donnés : [(identifiant, titre)]. every : toutes les fenêtres visibles avec un titre."""
     ctypes, wintypes, user32, _ = _api()
     found: list[tuple[int, str]] = []
 
@@ -60,8 +87,10 @@ def windows(names: list[str]) -> list[tuple[int, str]]:
             if n:
                 buf = ctypes.create_unicode_buffer(n + 1)
                 user32.GetWindowTextW(hwnd, buf, n + 1)
-                if any(x.lower() in buf.value.lower() for x in names):
-                    found.append((hwnd, buf.value))
+                title = buf.value
+                if (every or any(x.lower() in title.lower() for x in names)
+                        or (programs and any(p.lower() in _program(hwnd).lower() for p in programs))):
+                    found.append((hwnd, title))
         return True
 
     user32.EnumWindows(each, 0)
@@ -104,7 +133,7 @@ def capture(hwnd: int) -> np.ndarray | None:
     return np.ascontiguousarray(buf[..., :3])
 
 
-def window_grabber(names: list[str] | None = None, stop=None, log=None):
+def window_grabber(names: list[str] | None = None, stop=None, log=None, programs: list[str] | None = None):
     """Renvoie grab() pour `video.stabilized` : la capture de la fenêtre du jeu. La fenêtre est
     choisie parmi celles dont le titre convient : la première où l'on voit le tapis de jeu (un
     terminal dont le titre contient « belote » ne convient donc pas). Tant qu'elle n'est pas
@@ -113,7 +142,8 @@ def window_grabber(names: list[str] | None = None, stop=None, log=None):
 
     if sys.platform != "win32":
         raise RuntimeError("capture d'une fenêtre : seulement sous Windows (sinon --ecran-entier)")
-    names = names or TITLES
+    if not names:  # par défaut : titres connus, et programmes de « Lien avec Windows »
+        names, programs = TITLES, PROGRAMS if programs is None else programs
     say = log or (lambda m: None)
     state = {"hwnd": None, "said": set(), "black": 0}
 
@@ -123,12 +153,22 @@ def window_grabber(names: list[str] | None = None, stop=None, log=None):
             say(msg)
 
     def find():
-        for hwnd, title in windows(names):
+        seen = []
+        for hwnd, title in windows(names, programs):
             img = capture(hwnd)
             if img is not None and find_game(img) is not None:
                 say(f"fenêtre lue : « {title} » (elle peut être derrière d'autres fenêtres, pas réduite)")
                 state["said"].clear()
                 return hwnd
+            seen.append(title)
+        if seen:
+            once("table", "fenêtre trouvée (« " + " », « ".join(seen) + " ») : en attente de la table de"
+                 " jeu (lancez une partie ; fenêtre pas réduite)")
+        else:
+            titles = [t for _h, t in windows([], every=True)][:20]
+            once("absente", "fenêtre du jeu introuvable : ouvrez l'écran du téléphone dans « Lien avec"
+                 " Windows », ou donnez un morceau de son titre avec --fenetre. Fenêtres ouvertes : "
+                 + " | ".join(titles))
         return None
 
     def grab():
@@ -136,16 +176,13 @@ def window_grabber(names: list[str] | None = None, stop=None, log=None):
             if state["hwnd"] is None:
                 state["hwnd"] = find()
                 if state["hwnd"] is None:
-                    once("absente", "fenêtre du jeu introuvable (titre contenant : " + ", ".join(names)
-                         + ") : ouvrez l'écran du téléphone dans « Lien avec Windows », partie lancée"
-                         " (ou --fenetre \"morceau du titre\")")
                     time.sleep(1)
                     continue
             img = capture(state["hwnd"])
             if img is None:
                 once("reduite", "fenêtre réduite ou fermée : la remettre à l'écran (elle peut rester"
                      " derrière d'autres fenêtres)")
-                if not windows(names):
+                if not windows(names, programs):
                     state["hwnd"] = None
                 time.sleep(0.5)
                 continue
@@ -158,3 +195,22 @@ def window_grabber(names: list[str] | None = None, stop=None, log=None):
         return None
 
     return grab
+
+
+if __name__ == "__main__":
+    # Essai : python -m belote_ia.scan.fenetre ["morceau du titre"]
+    # Dit quelles fenêtres conviennent et si Windows accepte de les dessiner à part (image non noire).
+    from .video import find_game
+
+    args = sys.argv[1:]
+    found = windows(args, None) if args else windows(TITLES, PROGRAMS)
+    if not found:
+        print("aucune fenêtre ; fenêtres ouvertes :", " | ".join(t for _h, t in windows([], every=True)))
+    for hwnd, title in found:
+        img = capture(hwnd)
+        if img is None:
+            print(f"« {title} » ({_program(hwnd)}) : réduite ou fermée")
+            continue
+        print(f"« {title} » ({_program(hwnd)}) : {img.shape[1]}x{img.shape[0]} pixels,"
+              f" {'image NOIRE (capture refusée)' if img.max() < 16 else 'image correcte'},"
+              f" table de jeu {'vue' if find_game(img) is not None else 'pas vue'}")

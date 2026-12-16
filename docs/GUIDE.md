@@ -1799,9 +1799,12 @@ option « contenu complet »). Elle peut donc être **derrière d'autres fenêtr
 pas être **réduite** dans la barre des tâches (Windows ne la dessine plus du tout : la lecture
 attend qu'elle revienne, et le dit). Rien à installer.
 
-- La fenêtre est cherchée par son titre (« Lien avec Windows », « Phone Link », ou « Belote » pour
-  une appli du téléphone ouverte dans sa propre fenêtre), et gardée seulement si on y voit le tapis
-  de jeu. Autre titre : `--fenetre "morceau du titre"`.
+- La fenêtre est cherchée par son titre (« Lien avec Windows », « Phone Link », « Belote ») ou par
+  le programme qui l'affiche (`PhoneExperienceHost.exe`, celui de « Lien avec Windows ») : la
+  fenêtre de l'écran du téléphone porte en effet le nom du téléphone (« A55 de Loris »). Elle est
+  gardée seulement quand on y voit le tapis de jeu (en attendant, un message le dit). Autre
+  fenêtre : `--fenetre "morceau du titre"` (si rien n'est trouvé, la liste des fenêtres ouvertes
+  s'affiche).
 - Si la capture reste noire (Windows refuse de dessiner certaines fenêtres à part), un message le
   dit : relancer avec `--ecran-entier` (l'ancienne façon, fenêtre visible à l'écran).
 - La taille de la fenêtre compte toujours : plus elle est grande, plus les cartes sont nettes.

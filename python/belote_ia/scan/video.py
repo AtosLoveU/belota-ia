@@ -94,7 +94,8 @@ def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0,
     la capture (le tapis turquoise).
 
     window : capturer seulement la fenêtre dont le titre contient un de ces morceaux (Windows,
-    voir fenetre.py), même cachée derrière d'autres fenêtres. Sinon, capture de l'écran (module
+    voir fenetre.py ; liste vide : la fenêtre de « Lien avec Windows »), même cachée derrière
+    d'autres fenêtres. Sinon, capture de l'écran (module
     `mss`) : screen 1 = écran principal, 2 = le deuxième écran…"""
     if window is not None:
         from .fenetre import window_grabber
