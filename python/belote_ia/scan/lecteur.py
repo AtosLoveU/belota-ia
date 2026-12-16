@@ -42,6 +42,36 @@ def is_empty(box):
     card=((s<60)&(v>170))|((h>10)&(h<35)&(v>120))
     return card.mean()<0.05
 
+#: Recalage de l'image sur la table de référence (voir `table_warp`).
+ALIGN_SCALE=0.25      # l'image est comparée au quart de sa taille
+ALIGN_EVERY=9         # une estimation toutes les 9 images (3 secondes)
+ALIGN_MIN=0.9         # ressemblance minimale pour croire l'estimation (sinon : autre écran, menu…)
+
+def table_warp(fr, model, init=None):
+    """Petit décalage et zoom de l'image par rapport à la table de référence, ou None si la table
+    n'est pas reconnue. Si le jeu a été un peu mal cadré (fenêtre retrouvée à quelques pixels
+    près), tout est décalé : les cartes du dernier pli ne sont plus là où on les lit. On compare
+    les parties fixes de la table (cadre central, bande noire, boutons) à celles de la référence
+    (méthode « ECC » d'OpenCV : elle cherche la transformation qui fait le mieux coïncider les deux
+    images). Renvoie une matrice 2x3 (pixels de l'image 2340x1080)."""
+    ref,mask=model["align"]
+    small=cv2.resize(fr,(ref.shape[1],ref.shape[0]),interpolation=cv2.INTER_AREA)
+    g=cv2.GaussianBlur(cv2.cvtColor(small,cv2.COLOR_BGR2GRAY),(0,0),1).astype(np.float32)
+    w=np.eye(2,3,dtype=np.float32) if init is None else init.copy()
+    if init is not None: w[:,2]*=ALIGN_SCALE
+    r=cv2.GaussianBlur(ref,(0,0),1).astype(np.float32)
+    try:
+        cc,w=cv2.findTransformECC(r,g,w,cv2.MOTION_AFFINE,
+                                  (cv2.TERM_CRITERIA_EPS|cv2.TERM_CRITERIA_COUNT,100,1e-5),mask,5)
+    except cv2.error:
+        return None
+    # Un recadrage plausible : zoom proche de 1, pas de rotation, décalage modéré.
+    if (cc<ALIGN_MIN or abs(w[0,0]-1)>0.08 or abs(w[1,1]-1)>0.08 or abs(w[0,1])>0.01 or abs(w[1,0])>0.01
+            or abs(w[0,2])>40 or abs(w[1,2])>40):
+        return None
+    w[:,2]/=ALIGN_SCALE
+    return w
+
 def read_chip(fr, model):
     """(place du preneur, atout) d'après la pastille d'atout, ou None si on ne la voit pas (ou à
     plusieurs places : image de transition)."""
@@ -68,6 +98,9 @@ class Reader:
         self.empty_run=0  # images de suite où le cadre est vide
         self.pending=(None,0)  # lecture moins nette, et combien de fois de suite elle a été faite
         self.chips=collections.Counter()  # (preneur, atout) lus sur la pastille, depuis la fin de la donne précédente
+        self.warp=None  # recalage de l'image sur la table de référence (None : pas de recalage)
+        self.warps=[]  # les dernières estimations (on garde leur médiane : moins de tremblement)
+        self.said_warp=None
     def _new_bid(self):
         # Chaque lecture pendant les enchères est gardée (avec les notes de chaque carte, pas
         # seulement la meilleure) : à la fin de la donne, on connaît mes 8 cartes, ce qui permet de
@@ -123,8 +156,30 @@ class Reader:
         return {"premier":collections.Counter(rd["premier"] for rd in keep if rd["premier"]),
                 "turned":[rd["turned"] for rd in keep if rd["turned"]],
                 "hand":[rd["hand"] for rd in keep],"frames":len(keep),"full":self.bid["full"]}
+    def _align(self, fr):
+        """L'image recalée sur la table de référence (si elle est décalée d'au moins un demi-pixel).
+        Elle ne sert qu'au cadre « Dernier pli », lu à une place fixe ; ma main, la carte retournée,
+        le badge et la pastille sont cherchés dans l'image, qui reste telle quelle (le recalage la
+        rendrait un peu plus floue)."""
+        if "align" not in self.m: return fr
+        if self.n%ALIGN_EVERY==1 or self.warp is None and self.n%3==1:
+            w=table_warp(fr,self.m,self.warp)
+            if w is not None:
+                self.warps=[*self.warps,w][-7:]
+                w=np.median(np.stack(self.warps),axis=0).astype(np.float32)
+                self.warp=w
+                key=(round(float(w[0,2])),round(float(w[1,2])),round(float(w[0,0])*100),round(float(w[1,1])*100))
+                last=self.said_warp or (0,0,100,100)
+                if max(abs(key[0]-last[0]),abs(key[1]-last[1]))>=5 or max(abs(key[2]-last[2]),abs(key[3]-last[3]))>=1:
+                    self.log(f"image recalée : décalage {key[0]:+d}, {key[1]:+d} pixels, taille {key[2]} % x {key[3]} %")
+                    self.said_warp=key
+        w=self.warp
+        if w is None or (abs(w[0,2])<0.5 and abs(w[1,2])<0.5 and abs(w[0,0]-1)<5e-4 and abs(w[1,1]-1)<5e-4):
+            return fr
+        return cv2.warpAffine(fr,w,(fr.shape[1],fr.shape[0]),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)
     def feed(self, fr):
         self.n+=1
+        raw,fr=fr,self._align(fr)
         box=fr[BOX[1]:BOX[1]+240, BOX[0]:BOX[0]+300]
         g=cv2.cvtColor(cv2.resize(box,(150,120)),cv2.COLOR_BGR2GRAY).astype(np.int16)
         d=np.abs(g-self.prev).mean() if self.prev is not None else 99
@@ -132,9 +187,9 @@ class Reader:
         empty=is_empty(box)
         self.empty_run=self.empty_run+1 if empty else 0
         if self.cur is None:
-            self._bidding(fr)  # à chaque image : quand je prends tout de suite, les enchères sont courtes
+            self._bidding(raw)  # à chaque image : quand je prends tout de suite, les enchères sont courtes
         if "chip" in self.m:
-            ch=read_chip(fr,self.m)
+            ch=read_chip(raw,self.m)
             if ch: self.chips[ch]+=1
         if d>4: self.changed=True; self.quiet=0; self.doubt=0; self.pending=(None,0); return
         self.quiet+=1

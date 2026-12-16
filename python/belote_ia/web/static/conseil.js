@@ -169,9 +169,14 @@
           : `<div class="cs-buttons"><button class="primary" id="cs-next">Donne suivante</button>
              <span class="muted">${esc(NAMES[(st.dealer + 2) % 4])} commencera</span></div>`}`;
     } else if (showFor !== null) {
+      // Ses propres cartes restent cliquables : celles qu'il a déjà jouées (annonce renseignée en
+      // retard), la carte retournée s'il a pris, et celles déjà montrées.
+      const his = new Set([...(st.shown[showFor] || []), ...st.actions.filter(([s, a]) => s === showFor && a < 32).map(([, a]) => a)]);
+      if (view && view.taker === showFor && st.turned !== null) his.add(st.turned);
       step = `<h3>Cartes montrées en annonce par ${esc(NAMES[showFor])}</h3>
-        <p class="explain">Cliquez les cartes de son annonce (tierce, cinquante…), puis validez.</p>
-        ${picker(new Set([...seen].filter((c) => !(st.shown[showFor] || []).includes(c))), picking, trump)}
+        <p class="explain">Cliquez les cartes de son annonce (tierce, cinquante…), puis validez. Ses cartes déjà jouées
+          peuvent être choisies aussi.</p>
+        ${picker(new Set([...seen].filter((c) => !his.has(c))), picking, trump)}
         <div class="cs-buttons"><button class="primary" id="cs-show-ok">Valider</button><button class="ghost" id="cs-show-cancel">Annuler</button></div>`;
     } else if (view.need_rest) {
       const n = view.rest_count;

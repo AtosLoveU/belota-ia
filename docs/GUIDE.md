@@ -1812,3 +1812,32 @@ attend qu'elle revienne, et le dit). Rien à installer.
 - Essai : `python -m belote_ia.scan.fenetre` dit quelles fenêtres conviennent, si leur image est
   correcte (pas noire) et si la table de jeu y est vue. Premier essai (16/12) : « A55 de Loris »,
   image correcte, table vue.
+
+### 6.23 Recalage sur la table, et annonces renseignées en retard (16 décembre)
+
+**Partie de 16 h 27 : 1 seule donne lue sur 5.** La fenêtre du téléphone était bien capturée, mais
+le jeu y était retrouvé avec une petite erreur : environ 20 pixels de décalage (sur 2340) et 1 % de
+taille. Le recadrage fin des cartes (± 4 pixels, 6.21) ne suffisait plus : presque tous les plis
+étaient « illisibles ».
+
+**Correction : recaler chaque image sur une table de référence** (`lecteur.table_warp`). Le modèle
+contient maintenant une image de la table au quart de sa taille, faite de la médiane de nombreuses
+images (seules les parties fixes restent : cadre central, bande noire de gauche, boutons), et
+rien d'autre (pas de pseudos). Toutes les 3 secondes, l'image lue est comparée à cette référence
+par la méthode « ECC » d'OpenCV (elle cherche le décalage et le zoom qui font le mieux coïncider
+les deux images) ; on garde la médiane des 7 dernières estimations, pour ne pas trembler. L'image
+recalée ne sert qu'au cadre « Dernier pli » (lu à une place fixe) ; ma main, la carte retournée et
+la pastille sont cherchées dans l'image telle quelle. Le mode direct affiche
+« image recalée : décalage … » quand le recalage change nettement.
+
+Résultat : la partie de 16 h 27 est lue en entier (5 donnes de 8 plis) ; les 8 autres vidéos sont
+relues à l'identique. Les points calculés sont ceux de belote.com, sauf deux annonces :
+- donne 1 : l'import suppose que j'ai annoncé ma tierce (8, 9, 10♠) ; belote.com ne l'a pas
+  comptée (ligne `annonce: non` à ajouter dans le fichier si je ne l'ai pas annoncée) ;
+- donne 5 : la cinquante de l'adversaire (V, D, R, A♣), comptée par belote.com (322 points), est
+  écrite en commentaire `# montre avant: …` : enlever le « # ».
+Les annonces ne se lisent pas encore à l'écran.
+
+**Conseiller : annonce d'un autre joueur renseignée en retard.** Dans « Annonce d'un autre
+joueur », les cartes que ce joueur a déjà jouées sont maintenant cliquables (ainsi que la carte
+retournée s'il a pris) : on peut renseigner sa tierce même après qu'il en a joué une carte.

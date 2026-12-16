@@ -5,7 +5,11 @@ lue à la main puis vérifiée (fichier `belote_com.npz` à côté de ce fichier
 « Lien avec Windows »), pour bien lire une image moins nette.
 
 « chip » : des images de la pastille d'atout, affichée sous le nom du preneur pendant toute la
-donne (une par couleur et par place où elle a été vue ; parties des 15 et 16/12/2026)."""
+donne (une par couleur et par place où elle a été vue ; parties des 15 et 16/12/2026).
+
+« align » : la table vue au quart de sa taille (médiane de nombreuses images : seules les parties
+fixes restent) et son masque (les parties qui servent à recaler : cadre central, bande noire de
+gauche, boutons sur les côtés ; rien d'autre n'est gardé dans l'image)."""
 
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ def save(model: dict, path: str | Path = MODEL_PATH) -> None:
     if model.get("chip"):
         arrays["chip_names"] = np.array([n for n, _ in model["chip"]])
         arrays["chip_imgs"] = np.stack([im for _, im in model["chip"]]).astype(np.uint8)
+    if model.get("align") is not None:
+        arrays["align_ref"], arrays["align_mask"] = model["align"]
     for part in ("box", "corner"):
         for kind in ("rank", "suit"):
             items = model[part][kind]
@@ -40,4 +46,6 @@ def load(path: str | Path = MODEL_PATH) -> dict:
             model[part][kind] = list(zip(names, vecs, strict=True))
     if "chip_names" in z:
         model["chip"] = list(zip([str(n) for n in z["chip_names"]], z["chip_imgs"], strict=True))
+    if "align_ref" in z:
+        model["align"] = (z["align_ref"], z["align_mask"])
     return model

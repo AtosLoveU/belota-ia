@@ -20,9 +20,8 @@ def _deal(tricks, premier, main, turned_scores, trump):
 
 def test_texte_et_import(tmp_path):
     """Une donne « lue » (plis par place, votes des enchères) devient un fichier importable."""
-    from belote_ia._moteur import card_name
-
     from belote_ia import Deal
+    from belote_ia._moteur import card_name
     from belote_ia.agents import make_bot
     from belote_ia.import_partie import import_file
     from belote_ia.scan.texte import best_declaration, deal_to_text
@@ -64,7 +63,6 @@ def test_texte_et_import(tmp_path):
 def test_modele_et_lecteur():
     """Le modèle fourni se charge, et le lecteur accepte des images sans planter."""
     import numpy as np
-
     from belote_ia.scan.modele import load
     from belote_ia.scan.video import find_game, read_frames
 
@@ -76,9 +74,8 @@ def test_modele_et_lecteur():
 
 
 def _played_deal():
-    from belote_ia._moteur import card_name
-
     from belote_ia import Deal
+    from belote_ia._moteur import card_name
     from belote_ia.agents import make_bot
 
     place = ["moi", "apres", "partenaire", "avant"]
@@ -132,7 +129,6 @@ def test_pastille_et_donne_incomplete(tmp_path):
 def test_lecture_pastille():
     """La pastille d'atout est reconnue à sa place (image de synthèse : une pastille du modèle)."""
     import numpy as np
-
     from belote_ia.scan.lecteur import CHIPS, read_chip
     from belote_ia.scan.modele import load
 
@@ -156,3 +152,19 @@ def test_fenetre_seule_hors_windows():
         pytest.skip("sous Windows, la capture est possible")
     with pytest.raises(RuntimeError, match="Windows"):
         window_grabber()
+
+
+def test_recalage_sur_la_table():
+    """Une image décalée de quelques pixels (jeu mal cadré) est recalée sur la table de référence."""
+    import numpy as np
+    from belote_ia.scan.lecteur import table_warp
+    from belote_ia.scan.modele import load
+
+    m = load()
+    ref, _mask = m["align"]
+    big = cv2.resize(ref, (2340, 1080), interpolation=cv2.INTER_LINEAR)
+    fr = cv2.cvtColor(big, cv2.COLOR_GRAY2BGR)
+    shifted = cv2.warpAffine(fr, np.float32([[1, 0, 16], [0, 1, -8]]), (2340, 1080))
+    w = table_warp(shifted, m)
+    assert w is not None and abs(w[0, 2] - 16) < 3 and abs(w[1, 2] + 8) < 3
+    assert table_warp(np.zeros((1080, 2340, 3), np.uint8), m) is None  # pas de table : pas de recalage
