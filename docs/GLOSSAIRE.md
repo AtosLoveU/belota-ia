@@ -206,3 +206,7 @@ Les termes techniques du projet, expliqués simplement. Le glossaire grandit ave
 
 - **Modèle (de reconnaissance)** : des exemples connus auxquels on compare ce qu'on voit à l'écran.
 - **Vote** : garder la réponse la plus fréquente parmi plusieurs lectures.
+- **Pastille d'atout** : sur belote.com, le petit rond sous le nom du preneur, avec le symbole de
+  l'atout. La lecture s'en sert pour savoir qui a pris et à quelle couleur.
+- **Recadrage fin** : chercher, à quelques pixels près, la position exacte d'une carte avant de la
+  reconnaître, au lieu de la lire à une place fixe.

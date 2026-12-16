@@ -20,8 +20,9 @@ def _deal(tricks, premier, main, turned_scores, trump):
 
 def test_texte_et_import(tmp_path):
     """Une donne « lue » (plis par place, votes des enchères) devient un fichier importable."""
-    from belote_ia import Deal
     from belote_ia._moteur import card_name
+
+    from belote_ia import Deal
     from belote_ia.agents import make_bot
     from belote_ia.import_partie import import_file
     from belote_ia.scan.texte import best_declaration, deal_to_text
@@ -63,6 +64,7 @@ def test_texte_et_import(tmp_path):
 def test_modele_et_lecteur():
     """Le modèle fourni se charge, et le lecteur accepte des images sans planter."""
     import numpy as np
+
     from belote_ia.scan.modele import load
     from belote_ia.scan.video import find_game, read_frames
 
@@ -71,3 +73,74 @@ def test_modele_et_lecteur():
     blank = np.full((1080, 2340, 3), (150, 140, 40), np.uint8)
     assert read_frames([blank] * 10, m) == []
     assert find_game(np.zeros((500, 800, 3), np.uint8)) is None
+
+
+def _played_deal():
+    from belote_ia._moteur import card_name
+
+    from belote_ia import Deal
+    from belote_ia.agents import make_bot
+
+    place = ["moi", "apres", "partenaire", "avant"]
+    for seed in range(40):
+        d = Deal.from_seed(seed, 3)  # premier : moi
+        bots = [make_bot("regles", i) for i in range(4)]
+        hand5, turned = d.observation(0)["hand"], d.observation(0)["turned"]
+        while (p := d.current_player()) is not None:
+            d.apply(bots[p].choose(d.observation(p)))
+        if d.outcome()["kind"] != "redistribution":
+            break
+    tricks = [{place[s]: card_name(c) for s, c in t["cards"]} for t in d.observation(0)["tricks"]]
+    mine = [card_name(c) for c in d.starting_hands()[0]]
+    return d, tricks, [card_name(c) for c in hand5], card_name(turned), place[d.taker], "♠♥♦♣"[d.trump], mine
+
+
+def test_pastille_et_donne_incomplete(tmp_path):
+    """Preneur et atout pris sur la pastille d'atout ; une donne lue en partie (moins de 8 plis)
+    est écrite avec « arretee: oui » et importée comme inachevée."""
+    import collections
+
+    from belote_ia.import_partie import import_file
+    from belote_ia.scan.texte import deal_to_text
+    from belote_ia.stats import deal_review
+
+    _d, tricks, main, turned, taker, trump, mine = _played_deal()
+    # Carte retournée mal lue (une carte d'un autre joueur) : la pastille corrige le preneur.
+    other = next(c for t in tricks for p, c in t.items() if p != taker and c not in main)
+    deal = _deal(tricks, "moi", main, [{other: 2.0}], trump)
+    deal["chip"] = collections.Counter({(taker, trump): 9})
+    text, _notes = deal_to_text(deal, 1)
+    assert f"preneur : {taker}" in text and f"retournee: {turned}" in text
+
+    # Trois plis lus seulement ; mes 8 cartes lues dans ma main après la prise.
+    part = _deal(tricks[:3], "moi", main, [{turned: 2.0}], trump)
+    part["chip"] = collections.Counter({(taker, trump): 9})
+    part["bid"]["full"] = [[{c: (2.0 if c == x else 0.0) for c in mine} for x in mine]] * 3
+    text3, notes3 = deal_to_text(part, 1)
+    assert "arretee: oui" in text3 and text3.count("pli:") == 3
+    assert any("inachevée" in n for n in notes3)
+    f = tmp_path / "lue.txt"
+    f.write_text("bot: regles\n\n" + text3, encoding="utf-8")
+    r = import_file(f, tmp_path / "db.sqlite", log=lambda m: None)
+    rev = deal_review(tmp_path / "db.sqlite", r["deal_ids"][0])
+    assert rev["outcome"]["kind"] == "inachevee"
+    # Sans les 8 cartes ni la pastille : donne ignorée, comme avant.
+    with pytest.raises(ValueError):
+        deal_to_text(_deal(tricks[:3], "moi", main, [{turned: 2.0}], trump), 1)
+
+
+def test_lecture_pastille():
+    """La pastille d'atout est reconnue à sa place (image de synthèse : une pastille du modèle)."""
+    import numpy as np
+
+    from belote_ia.scan.lecteur import CHIPS, read_chip
+    from belote_ia.scan.modele import load
+
+    m = load()
+    suit, img = m["chip"][0]
+    fr = np.full((1080, 2340, 3), (150, 140, 40), np.uint8)
+    x, y = CHIPS["avant"]
+    h, w = img.shape[:2]
+    fr[y - h // 2 + 3:y - h // 2 + 3 + h, x - w // 2 - 5:x - w // 2 - 5 + w] = img  # un peu décalée
+    assert read_chip(fr, m) == ("avant", suit)
+    assert read_chip(np.full((1080, 2340, 3), (150, 140, 40), np.uint8), m) is None

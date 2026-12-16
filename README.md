@@ -184,7 +184,8 @@ finies se revoient dans Laboratoire › Revoir les parties (étiquette « Consei
 Une partie jouée ailleurs (par exemple filmée) peut aussi être importée pour être analysée :
 `python -m belote_ia.import_partie partie.txt` (format et explications : GUIDE 6.13).
 Pour belote.com, la partie peut être lue automatiquement dans une vidéo d'écran (Laboratoire ›
-Revoir les parties) ou en direct : `python -m belote_ia.scan --direct --importer` (GUIDE 6.14).
+Revoir les parties) ou en direct : `python -m belote_ia.scan --direct --importer` (GUIDE 6.14 ;
+une donne lue en partie est importée comme inachevée, GUIDE 6.21).
 Comparer des bots sur ces vraies parties : `python -m belote_ia.banc_reel parties/*.txt --bots A,B` (GUIDE 6.20).
 
 ### Utiliser le moteur depuis Python

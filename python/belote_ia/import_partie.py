@@ -21,6 +21,10 @@ moi, apres (l'adversaire qui joue après moi), partenaire, avant (l'adversaire q
                                                    n'importe quel ordre ; l'ordre de jeu est
                                                    retrouvé par le moteur)
     pli: ...                                      (8 plis)
+    arretee: oui                                  (facultatif : donne arrêtée avant la fin, par
+                                                   exemple par belote.com quand le résultat est
+                                                   joué d'avance ; moins de 8 plis, importée
+                                                   comme inachevée)
 
     donne
     ...
@@ -45,7 +49,7 @@ from .advisor import (
     AdvisorState,
     advise,
     bot_label,
-    finished_deal,
+    deal_to_save,
     rebuild,
 )
 
@@ -82,6 +86,7 @@ class DealText:
     declare: bool | None = None
     shown: dict[int, list[int]] = field(default_factory=dict)
     tricks: list = field(default_factory=list)  # liste de cartes (ordre de jeu) ou {place: carte}
+    stopped: bool = False  # donne arrêtée avant la fin (« arretee: oui ») : moins de 8 plis
 
 
 def _cards(text: str, where: str) -> list[int]:
@@ -143,6 +148,8 @@ def parse(text: str) -> tuple[str, list[DealText]]:
                     i += 1
         elif key in ("recu", "reçu"):
             d.rest = _cards(val, where)
+        elif key in ("arretee", "arrêtée"):
+            d.stopped = val.lower() in ("oui", "o", "yes")
         elif key == "annonce":
             d.declare = val.lower() in ("oui", "o", "yes")
         elif key.startswith("montre"):
@@ -201,6 +208,8 @@ def build_state(bot: str, dt: DealText, number: int, rules: dict | None = None) 
             a = bids.pop(0)
         elif DECLARE_YES in legal:
             a = DECLARE_YES if (dt.declare is None or dt.declare) else DECLARE_NO
+        elif dt.stopped and (not cards if ordered else len(obs["tricks"]) >= len(dt.tricks)):
+            break  # donne arrêtée : tous les plis écrits sont joués
         elif ordered:
             if not cards:
                 raise ImportError_(f"donne {number} : plis incomplets ({len(state.actions)} coups lus)")
@@ -260,16 +269,20 @@ def import_file(path: str | Path, db: str | Path | None = None, log=print) -> di
     rec = GameRecorder(db or DEFAULT_PATH)
     seats = [{"kind": "humain", "name": "Moi"}, {"kind": "humain", "name": "Adversaire après"},
              {"kind": "humain", "name": "Partenaire"}, {"kind": "humain", "name": "Adversaire avant"}]
-    _state0, deal0 = finished_deal(states[0].__dict__)
+    _state0, deal0, _known = deal_to_save(states[0].__dict__)
     match_id = rec.start_match("enregistrement", seats, deal0.rules)
     ids = []
-    for k, st in enumerate(states, 1):
+    for k, (st, dt) in enumerate(zip(states, deals, strict=True), 1):
         log(f"donne {k}/{len(states)} : avis du bot…")
         advices = my_decisions(st)
-        _s, deal = finished_deal(st.__dict__)
-        ids.append(rec.record_deal(match_id, k, deal, notes={
-            "source": "conseiller", "mode": "enregistrement", "bot": bot, "bot_label": bot_label(bot),
-            "advices": advices}))
+        _s, deal, known = deal_to_save(st.__dict__)
+        notes = {"source": "conseiller", "mode": "enregistrement", "bot": bot, "bot_label": bot_label(bot),
+                 "advices": advices}
+        if known is not None:  # (seule une donne « arretee: oui » peut ne pas être terminée)
+            # Donne arrêtée : enregistrée comme inachevée, avec les cartes vraiment vues.
+            notes["known"] = known
+            notes["arretee"] = len(dt.tricks)
+        ids.append(rec.record_deal(match_id, k, deal, notes=notes, unfinished=known is not None))
     log(f"Partie enregistrée : {len(ids)} donne(s), à revoir dans Laboratoire › Revoir les parties.")
     return {"match_id": match_id, "deal_ids": ids}
 

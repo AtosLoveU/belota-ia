@@ -5,6 +5,10 @@ On donne au lecteur les images dans l'ordre, environ 3 par seconde (vidéo ou ca
 déjà ramenées à 2340x1080. Il repère un nouveau pli quand le cadre « Dernier pli » change puis
 reste immobile, et une nouvelle donne quand ce cadre se vide. Pendant les enchères (ma main a 5
 cartes), il compte ses lectures (« votes ») : le badge « 1er », la carte retournée, ma main.
+Après la prise (ma main a 8 cartes), il lit mes 8 cartes ; pendant toute la donne, la pastille
+d'atout sous le nom du preneur. Ces deux lectures servent quand belote.com arrête la donne avant
+le 8e pli (résultat joué d'avance : « Vous êtes dedans », « Contrat rempli ! ») : des cartes ne
+sont alors jamais jouées.
 """
 
 import collections
@@ -12,12 +16,17 @@ import collections
 import cv2
 import numpy as np
 
-from .cadre import BOX, is_gold, slot_crops
+from .cadre import BOX, aligned_crops, is_gold
 from .cadre import classify as classify_box
 from .index import find_center_index, find_indices
 from .index import scores as corner_scores
 
 BADGES={"partenaire":(1377,19),"avant":(2253,336),"moi":(220,815),"apres":(116,336)}
+#: Centre de la pastille d'atout (sous le nom de chaque joueur), dans l'image 2340x1080.
+CHIPS={"partenaire":(1240,144),"moi":(294,1031),"apres":(242,610),"avant":(2180,610)}
+#: Ressemblance minimale avec une image connue de la pastille, et écart minimal avec la meilleure
+#: autre couleur (une carte posée là, avec son symbole, ressemble moins : pas de bord turquoise).
+CHIP_MIN, CHIP_MARGIN = 0.8, 0.02
 PLACES=["moi","apres","partenaire","avant"]
 #: Écart minimal entre la meilleure carte et la suivante pour accepter une lecture du cadre (en
 #: dessous : image floue, cadre assombri par l'écran de fin de donne, animation…).
@@ -33,6 +42,22 @@ def is_empty(box):
     card=((s<60)&(v>170))|((h>10)&(h<35)&(v>120))
     return card.mean()<0.05
 
+def read_chip(fr, model):
+    """(place du preneur, atout) d'après la pastille d'atout, ou None si on ne la voit pas (ou à
+    plusieurs places : image de transition)."""
+    found=[]
+    for p,(x,y) in CHIPS.items():
+        win=fr[max(0,y-45):y+45, x-70:x+70]
+        if win.shape[0]<model["chip"][0][1].shape[0]: continue
+        best={}
+        for suit,img in model["chip"]:
+            sc=cv2.minMaxLoc(cv2.matchTemplate(win,img,cv2.TM_CCOEFF_NORMED))[1]
+            best[suit]=max(best.get(suit,-1.0),sc)
+        top=sorted(best.values())
+        s=max(best,key=best.get)
+        if top[-1]>=CHIP_MIN and top[-1]-top[-2]>=CHIP_MARGIN: found.append((p,s))
+    return found[0] if len(found)==1 else None
+
 class Reader:
     """On lui donne les images une par une (2340x1080), dans l'ordre, environ 3 par seconde."""
     def __init__(self, model, log=None):
@@ -42,19 +67,24 @@ class Reader:
         self.doubt=0  # images où le cadre était immobile mais illisible (pour les messages)
         self.empty_run=0  # images de suite où le cadre est vide
         self.pending=(None,0)  # lecture moins nette, et combien de fois de suite elle a été faite
+        self.chips=collections.Counter()  # (preneur, atout) lus sur la pastille, depuis la fin de la donne précédente
     def _new_bid(self):
         # Chaque lecture pendant les enchères est gardée (avec les notes de chaque carte, pas
         # seulement la meilleure) : à la fin de la donne, on connaît mes 8 cartes, ce qui permet de
-        # choisir parmi elles seulement. « reads » : une entrée par image lue.
-        return {"reads":[]}
+        # choisir parmi elles seulement. « reads » : une entrée par image lue. « full » : mes 8
+        # cartes après la prise (une liste de notes par index lu, une entrée par image).
+        return {"reads":[],"full":[]}
     def _bidding(self, fr):
         """Pendant les enchères (ma main a 5 cartes) : qui commence, carte retournée, ma main."""
-        if self.bid.get("closed"): return
         idx=find_indices(fr,740,960)
         if len(idx)>=6:
-            # Ma main a ses 8 cartes : les enchères sont finies. On n'écoute plus rien jusqu'au
+            # Ma main a ses 8 cartes : les enchères sont finies. On ne lit plus que ma main jusqu'au
             # premier pli (sinon, les cartes jouées au centre passeraient pour la carte retournée).
-            self.bid["closed"]=True; return
+            # 7 cartes (j'ai joué au 1er pli) : les 7 lues sont toujours à moi.
+            self.bid["closed"]=True
+            self.bid["full"].append([corner_scores(fr,r,s,self.m["corner"]) for r,s in idx])
+            return
+        if self.bid.get("closed"): return
         if len(idx) not in (4,5): return  # (4 : une de mes cartes mal découpée, les autres comptent)
         hand=[corner_scores(fr,r,s,self.m["corner"]) for r,s in idx]
         read={"top":{max(sc,key=sc.get) for sc in hand},"hand":hand,"premier":None,"turned":None}
@@ -73,7 +103,7 @@ class Reader:
         différente est tolérée). Les images d'avant appartiennent à des donnes redistribuées (tout
         le monde a passé, aucun pli joué), qu'il ne faut pas mélanger à celle-ci."""
         reads=self.bid["reads"]
-        if not reads: return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0}
+        if not reads: return {"premier":collections.Counter(),"turned":[],"hand":[],"frames":0,"full":self.bid["full"]}
         # La main de référence : la dernière lecture confirmée par une des deux précédentes (une
         # lecture isolée, par exemple sur la main de 8 cartes après la prise, ne compte pas).
         last=len(reads)-1
@@ -92,7 +122,7 @@ class Reader:
         keep.reverse()
         return {"premier":collections.Counter(rd["premier"] for rd in keep if rd["premier"]),
                 "turned":[rd["turned"] for rd in keep if rd["turned"]],
-                "hand":[rd["hand"] for rd in keep],"frames":len(keep)}
+                "hand":[rd["hand"] for rd in keep],"frames":len(keep),"full":self.bid["full"]}
     def feed(self, fr):
         self.n+=1
         box=fr[BOX[1]:BOX[1]+240, BOX[0]:BOX[0]+300]
@@ -103,6 +133,9 @@ class Reader:
         self.empty_run=self.empty_run+1 if empty else 0
         if self.cur is None:
             self._bidding(fr)  # à chaque image : quand je prends tout de suite, les enchères sont courtes
+        if "chip" in self.m:
+            ch=read_chip(fr,self.m)
+            if ch: self.chips[ch]+=1
         if d>4: self.changed=True; self.quiet=0; self.doubt=0; self.pending=(None,0); return
         self.quiet+=1
         if not self.changed or self.quiet<2: return
@@ -113,9 +146,10 @@ class Reader:
             self.changed=False
             if self.cur is not None:
                 self.log(f"fin de la donne {len(self.deals)} ({len(self.cur['tricks'])} plis lus)")
+                self.chips=collections.Counter()
             self.cur=None; self.last=None; return
         trick={}; low=1.0; gold={}; dim=255
-        for k,crop in slot_crops(fr).items():
+        for k,crop in aligned_crops(fr,self.m["box"]).items():
             c,g2=classify_box(crop,self.m["box"]); trick[k]=c; low=min(low,g2); gold[k]=is_gold(crop)
             dim=min(dim,float(np.median(crop.max(axis=2))))
         if dim<160:
@@ -138,7 +172,9 @@ class Reader:
         self.changed=False; self.doubt=0; self.pending=(None,0)
         if trick==self.last: return
         if self.cur is None:
-            self.cur={"tricks":[],"gold":collections.Counter(),"bid":self._last_hand(),"sure":1.0}
+            # La pastille : lue depuis la fin de la donne précédente, et jusqu'à la fin de celle-ci.
+            self.cur={"tricks":[],"gold":collections.Counter(),"bid":self._last_hand(),"sure":1.0,
+                      "chip":self.chips}
             self.deals.append(self.cur); self.bid=self._new_bid()
             self.log(f"donne {len(self.deals)}")
         self.cur["tricks"].append(trick); self.last=trick

@@ -32,6 +32,28 @@ def features(card):
 def slot_crops(frame):
     x0,y0=BOX
     return {k:frame[y0+y:y0+y+H, x0+x:x0+x+W] for k,(x,y) in SLOTS.items()}
+#: Décalages essayés autour de la place prévue de chaque carte (en pixels de l'image 2340x1080).
+SHIFTS=[(dx,dy) for dx in range(-4,5,2) for dy in range(-4,5,2)]
+def aligned_crops(frame, model):
+    """Comme `slot_crops`, mais chaque carte est recadrée au mieux (à quelques pixels près) : si le
+    jeu a été cadré un peu trop grand ou trop petit (partie en direct du 16/12 : 2 % d'écart), les
+    cartes de droite sont décalées de 4 pixels, et le rang, lu sur sa forme exacte, n'est plus
+    reconnu (R♦ lu 9♦). On garde le décalage où rang et couleur ressemblent le plus à un exemple."""
+    if "_mats" not in model:  # tous les exemples empilés : une seule multiplication par essai
+        model["_mats"]=(np.stack([t for _,t in model["rank"]]),np.stack([t for _,t in model["suit"]]))
+    R,S=model["_mats"]
+    x0,y0=BOX; out={}
+    for k,(x,y) in SLOTS.items():
+        best=None
+        for dx,dy in SHIFTS:
+            X,Y=x0+x+dx,y0+y+dy
+            if X<0 or Y<0: continue
+            crop=frame[Y:Y+H, X:X+W]
+            rank,suit,_=features(crop)
+            sc=float((R@rank).max()+(S@suit).max())
+            if best is None or sc>best[0]: best=(sc,crop)
+        out[k]=best[1]
+    return out
 RANKS=["7","8","9","10","V","D","R","A"]; SUITS="♠♥♦♣"
 def _nearest(f,T):
     best={}

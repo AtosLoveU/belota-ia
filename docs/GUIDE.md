@@ -1748,3 +1748,40 @@ de plus. Ce n'était donc pas une faute de calcul, mais un pari. Deux enseigneme
   parties : c'est le banc d'essai réel qui dira si une déduction plus fine aide contre les joueurs
   de belote.com.
 
+
+### 6.21 Plis manquants : un défaut de cadrage, pas belote.com (16 décembre)
+
+Partie en direct du 16/12 : la lecture a ignoré les 3 donnes (5, 5 et 3 plis lus). J'avais
+d'abord pensé que belote.com arrêtait les donnes avant la fin (« Vous êtes dedans », « Contrat
+rempli ! »). **C'était faux** : en regardant la vidéo image par image, les 8 plis de chaque donne
+sont bien joués et bien visibles dans le cadre « Dernier pli ».
+
+**La vraie cause : le cadrage.** En direct, la fenêtre du jeu est retrouvée dans la capture d'écran
+d'après le tapis turquoise. Ce jour-là, elle a été estimée environ 2 % trop petite : les cartes de
+droite du cadre étaient lues 4 pixels à côté de leur vraie place. Le rang se reconnaît à sa forme
+exacte : décalé, le R♦ était lu 9♦, le 7♥ lu 9♥… Le lecteur refusait alors le pli (carte en double,
+ou pas assez nette), et la donne finissait avec trop peu de plis.
+
+**Corrections :**
+1. **Recadrage fin** (`cadre.aligned_crops`) : chaque carte du cadre est cherchée à ±4 pixels autour
+   de sa place, et on garde la position où rang et couleur ressemblent le plus à un exemple connu.
+   Les 3 donnes du 16/12 sont maintenant lues entières, et les points sont ceux de belote.com
+   (0–162, 151–11, 215–17, soit 366 à 190). Les 6 autres vidéos sont relues à l'identique.
+2. **La pastille d'atout** (`lecteur.read_chip`) : sous le nom du preneur, belote.com affiche
+   l'atout pendant toute la donne. Elle est comparée à 8 images connues (une par couleur et par
+   place). Quand elle a été vue, c'est elle qui donne le preneur et l'atout ; la carte retournée est
+   alors cherchée parmi les cartes du preneur. Le 16/12, la carte retournée (petite, au centre)
+   avait été mal lue à la 3e donne : sans la pastille, le preneur était faux (« dedans » au lieu de
+   « contrat rempli »). Sur les 22 donnes des 6 parties filmées, la pastille donne toujours le bon preneur et
+   le bon atout.
+3. **Donne incomplète** : si une donne a moins de 7 plis lus (lecture arrêtée en cours de donne,
+   partie quittée, plis illisibles), elle n'est plus perdue : mes 8 cartes sont lues dans ma main
+   après la prise (avant le 1er pli), le preneur et l'atout sur la pastille, et la donne est écrite
+   avec la ligne `arretee: oui`. L'import l'enregistre comme **inachevée** (comme une donne
+   abandonnée du Conseiller) : on revoit mes décisions et l'avis du bot sur les plis joués, mais pas
+   de « Vérifier » ni de points. Essai sur ces 22 donnes coupées après 1, 3, 5 ou 6 plis : mes 8 cartes
+   sont justes 84 fois sur 88 ; les erreurs portent sur une carte non jouée, ♣ lue ♠ (les deux se
+   ressemblent en petit) — une remarque le signale quand c'est douteux.
+
+Une remarque « seulement N pli(s) lu(s) sur 8 » s'affiche à la fin de la lecture : si la donne
+avait été jouée jusqu'au bout, c'est le signe d'un problème de lecture à me signaler.

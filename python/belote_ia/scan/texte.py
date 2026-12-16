@@ -6,6 +6,11 @@ Ce qui n'est pas lu à l'écran est déduit :
 - les enchères : au 1er tour si l'atout est la couleur retournée (tout le monde passe jusqu'au
   preneur), sinon au 2e tour (4 « passe », puis jusqu'au preneur) ;
 - mes cartes reçues : mes 8 cartes (jouées dans les plis) moins mes 5 premières ;
+- le preneur et l'atout se lisent aussi sur la pastille d'atout (sous le nom du preneur) : quand
+  elle a été vue, c'est elle qui compte (plus sûr que la carte retournée, lue en petit) ;
+- donne incomplète (lecture arrêtée en cours de donne, partie quittée) : mes 8 cartes sont lues
+  dans ma main après la prise ; la donne est écrite avec « arretee: oui » et importée comme
+  inachevée ;
 - les annonces des autres : on suppose que chacun a annoncé sa meilleure annonce s'il en avait
   une (toutes leurs cartes sont connues à la fin). Seule la meilleure équipe marque, donc une
   annonce plus petite que celle de l'autre équipe ne change rien.
@@ -66,6 +71,30 @@ def read_turned(frames, main, owner):
     return max(cand, key=lambda c: (votes[c], tot[c]))
 
 
+def read_full(frames, cand, played):
+    """Mes 8 cartes, lues dans ma main après la prise (des images à 8 ou 7 cartes) : mes cartes
+    jouées, plus celles qui ont le plus de voix parmi les candidates (les cartes qu'aucun autre
+    joueur n'a jouées). Comme pour `read_hand`, chaque index lu d'une image va à une carte
+    différente. Renvoie (mes 8 cartes, cartes douteuses), ou None s'il manque des cartes. Douteuse :
+    une carte non jouée dont la jumelle de même rang et de même couleur d'encre (♣/♠, ♥/♦) a eu
+    presque autant de voix (♣ et ♠ se ressemblent en petit)."""
+    votes=collections.Counter(); score=collections.Counter()
+    for idx in frames:
+        left=set(cand)
+        for sc in sorted(idx, key=lambda d: -max(d.get(c, -9) for c in cand)):
+            if not left: break
+            c=max(left, key=lambda c: sc.get(c, -9))
+            votes[c]+=1; score[c]+=sc.get(c, 0); left.discard(c)
+    others=sorted((c for c in cand if c not in played and votes[c]>0),
+                  key=lambda c: (votes[c], score[c]), reverse=True)
+    mine=[*played, *others[:8-len(played)]]
+    if len(mine)!=8: return None
+    twin={"♣":"♠","♠":"♣","♥":"♦","♦":"♥"}
+    doubt=[c for c in others[:8-len(played)]
+           if (t:=c[:-1]+twin[c[-1]]) in cand and t not in mine and votes[t]>=votes[c]/2]
+    return mine, doubt
+
+
 ALL_CARDS=[r+s for s in "♠♥♦♣" for r in ("7","8","9","10","V","D","R","A")]
 
 
@@ -108,9 +137,68 @@ def deal_to_text(d, number=0):
                + (", la première est prise : à vérifier" if len(good)>1 else "")+")"]
         return txt,notes
     if len(tricks)!=8:
+        if d.get("chip") and b.get("full"):
+            return _stopped_text(d, tricks)
         raise ValueError(f"{len(tricks)} plis lus au lieu de 8"
                          + (" (donne commencée avant le lancement de la lecture ?)" if len(tricks)<7 else ""))
     return _deal_text(d,tricks)
+
+
+def _bids(premier, taker, turned, trump):
+    """Les enchères, déduites : 1er tour si l'atout est la couleur retournée, sinon 2e tour."""
+    order=PLACES_ORDER[PLACES_ORDER.index(premier):]+PLACES_ORDER[:PLACES_ORDER.index(premier)]
+    upto=order.index(taker)
+    if turned[-1]==trump:
+        return ["passe"]*upto+["prend"]
+    return ["passe"]*(4+upto)+["prend "+trump]
+
+
+def _chip(d):
+    """(preneur, atout) lus sur la pastille d'atout, ou None si elle n'a pas été assez vue."""
+    if not d.get("chip"): return None
+    (taker,trump),n=d["chip"].most_common(1)[0]
+    return (taker,trump) if n>=3 else None
+
+
+def _stopped_text(d, tricks):
+    """Donne incomplète (moins de 8 plis lus : lecture arrêtée en cours de donne, partie quittée,
+    plis illisibles) : on écrit ce qui a été vu (mes 8 cartes, les plis lus) ; la donne est
+    importée comme inachevée."""
+    b=d["bid"]; notes=[]
+    chip=_chip(d)
+    if chip is None:
+        raise ValueError(f"{len(tricks)} plis lus, et le preneur n'a pas pu être lu (pastille d'atout)")
+    taker,trump=chip
+    owner={c:p for t in tricks for p,c in t.items()}
+    played=[t["moi"] for t in tricks]
+    got=read_full([*b["full"], *b["hand"]], [c for c in ALL_CARDS if owner.get(c,"moi")=="moi"], played)
+    if got is None:
+        raise ValueError(f"{len(tricks)} plis lus, et mes 8 cartes n'ont pas pu être lues")
+    mine,doubt=got
+    if doubt:
+        notes.append("cartes non jouées peu sûres (♣/♠ ou ♥/♦ à vérifier) : "+" ".join(doubt))
+    main=read_hand(b["hand"], mine)
+    if main is None:
+        raise ValueError(f"{len(tricks)} plis lus, et mes 5 premières cartes n'ont pas pu être lues")
+    premier=b["premier"].most_common(1)[0][0]
+    # La carte retournée est chez le preneur : jouée par lui, ou pas encore jouée.
+    if taker=="moi":
+        cand=[c for c in mine if c not in main]
+    else:
+        cand=[c for c in ALL_CARDS if owner.get(c)==taker or (c not in owner and c not in mine)]
+    turned=read_turned(b["turned"], main, {c:None for c in cand})
+    bids=_bids(premier, taker, turned, trump)
+    received=[c for c in mine if c not in main and not (taker=="moi" and c==turned)]
+    lines=["donne", f"# lue automatiquement ; atout {trump}, preneur : {taker}",
+           f"# donne incomplète : {len(tricks)} pli(s) lu(s) sur 8, importée comme inachevée",
+           "arretee: oui",
+           f"premier: {premier}", "main: "+" ".join(main), f"retournee: {turned}",
+           "encheres: "+" ".join(bids), "recu: "+" ".join(received)]
+    for t in tricks:
+        lines.append("pli: "+" ".join(f"{p}={t[p]}" for p in PLACES_ORDER))
+    notes.append(f"seulement {len(tricks)} pli(s) lu(s) sur 8 (lecture arrêtée ? partie quittée ? plis"
+                 " illisibles ?) : donne enregistrée comme inachevée")
+    return "\n".join(lines), notes
 
 
 def _deal_text(d, tricks):
@@ -123,16 +211,21 @@ def _deal_text(d, tricks):
     if premier is None: notes.append("premier joueur non lu"); premier="moi"
     main=read_hand(b["hand"], mine)
     if main is None: notes.append("mes 5 premières cartes non lues"); main=mine[:5]
-    turned=read_turned(b["turned"], main, owner)
-    if turned is None:
-        notes.append("carte retournée non lue"); turned=next(c for c in owner if c[-1]==trump and c not in main)
-    taker=owner[turned]
-    order=PLACES_ORDER[PLACES_ORDER.index(premier):]+PLACES_ORDER[:PLACES_ORDER.index(premier)]
-    upto=order.index(taker)
-    if turned[-1]==trump:
-        bids=["passe"]*upto+["prend"]
+    chip=_chip(d)
+    if chip:
+        # Preneur et atout lus sur la pastille : la carte retournée est une des cartes du preneur.
+        taker,trump=chip
+        theirs={c:p for c,p in owner.items() if p==taker and c not in main}
+        turned=read_turned(b["turned"], main, theirs)
+        if turned is None:
+            notes.append("carte retournée non lue")
+            turned=next((c for c in theirs if c[-1]==trump), next(iter(theirs)))
     else:
-        bids=["passe"]*(4+upto)+["prend "+trump]
+        turned=read_turned(b["turned"], main, owner)
+        if turned is None:
+            notes.append("carte retournée non lue"); turned=next(c for c in owner if c[-1]==trump and c not in main)
+        taker=owner[turned]
+    bids=_bids(premier, taker, turned, trump)
     received=[c for c in mine if c not in main and not (taker=="moi" and c==turned)]
     lines=["donne", f"# lue automatiquement ; atout {trump}, preneur : {taker}",
            f"premier: {premier}", "main: "+" ".join(main), f"retournee: {turned}",

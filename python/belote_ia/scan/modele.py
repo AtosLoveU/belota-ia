@@ -2,7 +2,10 @@
 badge « 1er ». Il a été construit à partir d'une partie filmée sur belote.com (14/12/2026),
 lue à la main puis vérifiée (fichier `belote_com.npz` à côté de ce fichier). Pour le cadre
 « Dernier pli », chaque exemple y est aussi en copies réduites et compressées (comme une image de
-« Lien avec Windows »), pour bien lire une image moins nette."""
+« Lien avec Windows »), pour bien lire une image moins nette.
+
+« chip » : des images de la pastille d'atout, affichée sous le nom du preneur pendant toute la
+donne (une par couleur et par place où elle a été vue ; parties des 15 et 16/12/2026)."""
 
 from __future__ import annotations
 
@@ -15,6 +18,9 @@ MODEL_PATH = Path(__file__).with_name("belote_com.npz")
 
 def save(model: dict, path: str | Path = MODEL_PATH) -> None:
     arrays = {"badge": model["badge"]}
+    if model.get("chip"):
+        arrays["chip_names"] = np.array([n for n, _ in model["chip"]])
+        arrays["chip_imgs"] = np.stack([im for _, im in model["chip"]]).astype(np.uint8)
     for part in ("box", "corner"):
         for kind in ("rank", "suit"):
             items = model[part][kind]
@@ -32,4 +38,6 @@ def load(path: str | Path = MODEL_PATH) -> dict:
             names = [str(n) for n in z[f"{part}_{kind}_names"]]
             vecs = z[f"{part}_{kind}_vecs"].astype(np.float32)
             model[part][kind] = list(zip(names, vecs, strict=True))
+    if "chip_names" in z:
+        model["chip"] = list(zip([str(n) for n in z["chip_names"]], z["chip_imgs"], strict=True))
     return model
