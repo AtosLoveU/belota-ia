@@ -942,7 +942,7 @@
         <p class="explain">Filmez l'écran pendant que vous jouez (sans aide), puis déposez la vidéo ici : les plis, les cartes
           retournées, vos 5 premières cartes et le premier joueur sont lus automatiquement. Relisez le résultat (vous pouvez le
           corriger), puis importez : la partie apparaît ci-dessous avec l'avis du bot à chacune de vos décisions.
-          En direct (fenêtre « Lien avec Windows » en grand) : <code>python -m belote_ia.scan --direct --importer</code>.</p>
+          En direct (fenêtre « Lien avec Windows », même derrière d'autres, pas réduite) : <code>python -m belote_ia.scan --direct --importer</code>.</p>
         <input type="file" id="scan-file" accept="video/*"> <button id="scan-go">Lire la vidéo</button>
         <div id="scan-status" class="muted"></div>
         <div id="scan-result" hidden>

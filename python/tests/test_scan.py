@@ -144,3 +144,15 @@ def test_lecture_pastille():
     fr[y - h // 2 + 3:y - h // 2 + 3 + h, x - w // 2 - 5:x - w // 2 - 5 + w] = img  # un peu décalée
     assert read_chip(fr, m) == ("avant", suit)
     assert read_chip(np.full((1080, 2340, 3), (150, 140, 40), np.uint8), m) is None
+
+
+def test_fenetre_seule_hors_windows():
+    """La capture d'une seule fenêtre n'existe que sous Windows : ailleurs, message clair."""
+    import sys
+
+    from belote_ia.scan.fenetre import window_grabber
+
+    if sys.platform == "win32":
+        pytest.skip("sous Windows, la capture est possible")
+    with pytest.raises(RuntimeError, match="Windows"):
+        window_grabber()

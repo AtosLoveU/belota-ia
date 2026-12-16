@@ -89,10 +89,18 @@ def to_text(deals: list[dict], bot: str = "hybride_apprise", title: str = "") ->
 
 
 def live_frames(zone: tuple[int, int, int, int] | None = None, fps: float = 3.0, stop=None,
-                screen: int = 1, log=None) -> Iterator[np.ndarray]:
-    """Captures d'écran en direct (module `mss`), ramenées au jeu seul. Sans zone, l'écran du
-    jeu est cherché dans toute la capture (le tapis turquoise). screen : 1 = écran principal,
-    2 = le deuxième écran…"""
+                screen: int = 1, log=None, window: list[str] | None = None) -> Iterator[np.ndarray]:
+    """Captures en direct, ramenées au jeu seul. Sans zone, l'écran du jeu est cherché dans toute
+    la capture (le tapis turquoise).
+
+    window : capturer seulement la fenêtre dont le titre contient un de ces morceaux (Windows,
+    voir fenetre.py), même cachée derrière d'autres fenêtres. Sinon, capture de l'écran (module
+    `mss`) : screen 1 = écran principal, 2 = le deuxième écran…"""
+    if window is not None:
+        from .fenetre import window_grabber
+
+        yield from stabilized(window_grabber(window, stop, log), zone, fps, stop, log=log)
+        return
     import mss
 
     with mss.mss() as sct:

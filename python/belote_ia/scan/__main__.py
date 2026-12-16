@@ -15,12 +15,17 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Lire une partie de belote.com (vidéo ou écran en direct).")
     ap.add_argument("video", nargs="?", help="vidéo d'écran (mp4…)")
     ap.add_argument("--direct", action="store_true",
-                    help="lire l'écran en direct (fenêtre « Lien avec Windows » visible) ; Ctrl+C pour finir")
+                    help="lire en direct la fenêtre « Lien avec Windows » ; Ctrl+C pour finir")
     ap.add_argument("--zone", default=None, help="zone du jeu à l'écran « x,y,largeur,hauteur » (sinon cherchée seule)")
     ap.add_argument("-o", "--sortie", default=None, help="fichier texte à écrire")
     ap.add_argument("--importer", action="store_true", help="importer la partie tout de suite")
     ap.add_argument("--bot", default="hybride_apprise")
-    ap.add_argument("--ecran", type=int, default=1, help="direct : écran à lire (1 = principal, 2 = deuxième…)")
+    ap.add_argument("--fenetre", action="append", default=None,
+                    help="direct (Windows) : morceau du titre de la fenêtre à lire (par défaut « Lien avec Windows »,"
+                         " « Phone Link », « Belote ») ; seule cette fenêtre est lue et filmée, même derrière d'autres")
+    ap.add_argument("--ecran-entier", action="store_true",
+                    help="direct : lire l'écran (ce qui est affiché) au lieu de la fenêtre seule")
+    ap.add_argument("--ecran", type=int, default=1, help="avec --ecran-entier : écran à lire (1 = principal, 2 = deuxième…)")
     ap.add_argument("--ips", type=float, default=3.0, help="direct : images lues par seconde")
     ap.add_argument("--sans-video", action="store_true",
                     help="direct : ne pas garder la vidéo de ce qui a été lu (parties/lue-….mp4)")
@@ -39,7 +44,12 @@ def main(argv: list[str] | None = None) -> int:
         def log(m):
             print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
 
-        frames = live_frames(zone, args.ips, stop=lambda: stop["v"], screen=args.ecran, log=log)
+        window = None
+        if not args.ecran_entier and sys.platform == "win32":
+            from .fenetre import TITLES
+
+            window = args.fenetre or TITLES
+        frames = live_frames(zone, args.ips, stop=lambda: stop["v"], screen=args.ecran, log=log, window=window)
         video = out.with_suffix(".mp4")
         if not args.sans_video:
             frames = recorded(frames, video, args.ips)
@@ -55,8 +65,12 @@ def main(argv: list[str] | None = None) -> int:
 
         deals = read_frames(counted(frames), log=log)
         if count["t"] is None:
-            print("Le jeu n'a jamais été trouvé à l'écran : fenêtre « Lien avec Windows » visible et en grand,"
-                  " sur l'écran principal (ou --ecran 2) ?")
+            if window is not None:
+                print("Le jeu n'a jamais été trouvé dans la fenêtre : écran du téléphone ouvert dans « Lien avec"
+                      " Windows », partie lancée, fenêtre pas réduite ? (sinon essayer --ecran-entier)")
+            else:
+                print("Le jeu n'a jamais été trouvé à l'écran : fenêtre « Lien avec Windows » visible et en grand,"
+                      " sur l'écran principal (ou --ecran 2) ?")
         else:
             secs = max(1e-9, time.time() - count["t"])
             print(f"{count['n']} images en {secs:.0f} s ({count['n'] / secs:.1f} par seconde ;"

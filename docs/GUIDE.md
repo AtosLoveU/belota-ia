@@ -1785,3 +1785,23 @@ ou pas assez nette), et la donne finissait avec trop peu de plis.
 
 Une remarque « seulement N pli(s) lu(s) sur 8 » s'affiche à la fin de la lecture : si la donne
 avait été jouée jusqu'au bout, c'est le signe d'un problème de lecture à me signaler.
+
+### 6.22 Direct : lire la fenêtre « Lien avec Windows » seule (16 décembre)
+
+Jusqu'ici, le mode direct prenait une capture de l'écran, puis y découpait le jeu. La vidéo ne
+gardait que la zone du jeu, mais avec **ce qui y était affiché** : si une autre fenêtre passait
+par-dessus (VS Code, le navigateur), c'est elle qui était lue et filmée (on la voit dans la vidéo
+du 16/12), et le pli de ce moment-là était perdu.
+
+Maintenant, sous Windows, le mode direct capture **la fenêtre du jeu seule** (`scan/fenetre.py`) :
+on demande à Windows de dessiner cette fenêtre dans une image à part (fonction `PrintWindow`,
+option « contenu complet »). Elle peut donc être **derrière d'autres fenêtres** ; elle ne doit
+pas être **réduite** dans la barre des tâches (Windows ne la dessine plus du tout : la lecture
+attend qu'elle revienne, et le dit). Rien à installer.
+
+- La fenêtre est cherchée par son titre (« Lien avec Windows », « Phone Link », ou « Belote » pour
+  une appli du téléphone ouverte dans sa propre fenêtre), et gardée seulement si on y voit le tapis
+  de jeu. Autre titre : `--fenetre "morceau du titre"`.
+- Si la capture reste noire (Windows refuse de dessiner certaines fenêtres à part), un message le
+  dit : relancer avec `--ecran-entier` (l'ancienne façon, fenêtre visible à l'écran).
+- La taille de la fenêtre compte toujours : plus elle est grande, plus les cartes sont nettes.
