@@ -1799,8 +1799,9 @@ option « contenu complet »). Elle peut donc être **derrière d'autres fenêtr
 pas être **réduite** dans la barre des tâches (Windows ne la dessine plus du tout : la lecture
 attend qu'elle revienne, et le dit). Rien à installer.
 
-- La fenêtre est cherchée par son titre (« Lien avec Windows », « Phone Link », « Belote ») ou par
-  le programme qui l'affiche (`PhoneExperienceHost.exe`, celui de « Lien avec Windows ») : la
+- La fenêtre est cherchée par son titre (« Lien avec Windows », « Phone Link ») ou par le
+  programme qui l'affiche (ceux de « Lien avec Windows » : `PhoneExperienceHost.exe`, et
+  `YourPhoneAppProxyHost.exe` pour l'écran du téléphone) : la
   fenêtre de l'écran du téléphone porte en effet le nom du téléphone (« A55 de Loris »). Elle est
   gardée seulement quand on y voit le tapis de jeu (en attendant, un message le dit). Autre
   fenêtre : `--fenetre "morceau du titre"` (si rien n'est trouvé, la liste des fenêtres ouvertes
@@ -1808,3 +1809,6 @@ attend qu'elle revienne, et le dit). Rien à installer.
 - Si la capture reste noire (Windows refuse de dessiner certaines fenêtres à part), un message le
   dit : relancer avec `--ecran-entier` (l'ancienne façon, fenêtre visible à l'écran).
 - La taille de la fenêtre compte toujours : plus elle est grande, plus les cartes sont nettes.
+- Essai : `python -m belote_ia.scan.fenetre` dit quelles fenêtres conviennent, si leur image est
+  correcte (pas noire) et si la table de jeu y est vue. Premier essai (16/12) : « A55 de Loris »,
+  image correcte, table vue.

@@ -18,12 +18,12 @@ import time
 
 import numpy as np
 
-#: Morceaux de titre essayés par défaut (français, anglais, et la fenêtre d'une appli du téléphone
-#: ouverte à part, qui porte le nom de l'appli).
-TITLES = ["Lien avec Windows", "Phone Link", "Belote"]
+#: Morceaux de titre essayés par défaut (français, anglais). Pas « belote » : d'autres fenêtres
+#: (terminal, conversation…) le contiennent souvent.
+TITLES = ["Lien avec Windows", "Phone Link"]
 #: Programmes de « Lien avec Windows » : la fenêtre de l'écran du téléphone porte le nom du
 #: téléphone (« A55 de Loris »), elle est donc aussi reconnue au programme qui l'affiche.
-PROGRAMS = ["PhoneExperienceHost", "YourPhone", "PhoneLink"]
+PROGRAMS = ["PhoneExperienceHost", "YourPhone", "PhoneLink"]  # (YourPhoneAppProxyHost.exe : l'écran du téléphone)
 
 PW_CLIENTONLY, PW_RENDERFULLCONTENT = 1, 2
 
