@@ -262,10 +262,12 @@ def advise(raw: dict) -> dict:
         return out
     legal = d.legal_actions()
     if to_play == 0:
-        from .variantes import with_rules
+        from .variantes import bot_for, variant_of, with_rules
 
-        # (une vraie partie : 64 donnes imaginées ; règles de la donne, par exemple celles de belote.com)
-        agent = with_rules(for_humans(make_bot(state.bot, 12345)), _rules(state))
+        # (une vraie partie : 64 donnes imaginées ; règles de la donne, par exemple celles de belote.com,
+        # et pour celles-ci le bot dont la prise a été apprise avec elles, s'il existe)
+        rules = _rules(state)
+        agent = with_rules(for_humans(make_bot(bot_for(state.bot, variant_of(rules)), 12345)), rules)
         if state.margin and hasattr(agent, "bid_margin"):
             agent.bid_margin = state.margin  # prudence à la prise choisie dans le Conseiller
         a = agent.choose(obs)

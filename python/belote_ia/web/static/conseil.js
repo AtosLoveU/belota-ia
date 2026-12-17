@@ -14,7 +14,13 @@
   let error = "";
   let picking = [];   // cartes en cours de sélection (5 premières, cartes reçues, cartes montrées)
   let showFor = null; // joueur dont on renseigne les cartes montrées en annonce
-  let prefs = { bot: "hybride_apprise", dealer: 3, margin: 0 }; // donneur 3 : le bot parle en premier
+  let prefs = { bot: "hybride_apprise", dealer: 3, margin: 0, variant: "belote.com" }; // donneur 3 : le bot parle en premier
+  // Règles de la partie : écarts aux règles du projet (voir variantes.py).
+  const VARIANTS = {
+    "belote.com": { label: "belote.com", rules: { declarations_count_for_contract: false, tie_nobody_scores: true },
+      title: "Les annonces ne comptent pas pour réussir le contrat ; à égalité d'annonces, personne ne marque" },
+    projet: { label: "du projet", rules: {}, title: "Les annonces comptent pour réussir le contrat" },
+  };
   const TARGET = 501;
   // La partie en cours : score (équipe du bot, adversaires), points en litige, donnes jouées.
   let match = null;
@@ -32,7 +38,8 @@
   const firstOf = (dealer) => (dealer + 1) % 4;
 
   function fresh() {
-    st = { bot: prefs.bot, dealer: prefs.dealer, margin: prefs.margin, hand5: [], turned: null, rest: [], actions: [], shown: {},
+    st = { bot: prefs.bot, dealer: prefs.dealer, margin: prefs.margin, rules: { ...VARIANTS[prefs.variant].rules },
+      hand5: [], turned: null, rest: [], actions: [], shown: {},
       scores: match ? [...match.scores] : [0, 0], pot: match ? match.pot : 0 };
     view = null; error = ""; picking = []; showFor = null;
     advices = {}; saveError = "";
@@ -215,6 +222,8 @@
         <label>Bot <select id="cs-bot">${bots.map((b) => `<option value="${esc(b.key)}" ${b.key === st.bot ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
         <label>1er joueur <select id="cs-dealer" title="Le joueur qui parle en premier aux enchères (et joue la première carte)">${NAMES.map((n, i) =>
           `<option value="${i}" ${i === firstOf(st.dealer) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label title="${esc(VARIANTS[prefs.variant].title)}">Règles
+          <select id="cs-rules">${Object.entries(VARIANTS).map(([k, v]) => `<option value="${k}" ${k === prefs.variant ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select></label>
         <label title="Points d'avance exigés pour prendre plutôt que passer (bots à prise apprise). 0 : le bot prend dès que prendre vaut mieux en moyenne ; plus haut : il prend moins souvent. Réglage mesuré sur vos parties enregistrées : GUIDE 6.20.">Prudence à la prise
           <select id="cs-margin">${[0, 10, 20, 30].map((m) => `<option value="${m}" ${m === (st.margin || 0) ? "selected" : ""}>${m ? `${m} points` : "aucune"}</option>`).join("")}</select></label>
         <button class="ghost" id="cs-undo">↶ Annuler la dernière saisie</button>
@@ -243,6 +252,7 @@
 
     $("cs-bot").onchange = (e) => { prefs.bot = st.bot = e.target.value; refresh(); };
     $("cs-margin").onchange = (e) => { prefs.margin = st.margin = +e.target.value; refresh(); };
+    $("cs-rules").onchange = (e) => { prefs.variant = e.target.value; st.rules = { ...VARIANTS[prefs.variant].rules }; refresh(); };
     $("cs-dealer").onchange = (e) => { prefs.dealer = st.dealer = (+e.target.value + 3) % 4; refresh(); };
     $("cs-dealer").disabled = st.actions.length > 0;
     $("cs-new").onclick = () => { fresh(); draw(); };

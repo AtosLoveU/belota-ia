@@ -1888,3 +1888,21 @@ des donnes 1 et 2 sont ceux de belote.com (262 à 82).
 Donne incomplète avec un trou au milieu (2 plis non vus) : les plis lus après le trou ne peuvent
 pas être rejoués (on ne sait plus qui commence) ; ils sont écartés, et la donne est importée comme
 inachevée avec les plis d'avant le trou. Avant, une seule donne ainsi faisait échouer tout l'import.
+
+### 6.26 Conseiller : choix des règles (17 décembre)
+
+Le Conseiller jouait toujours avec les règles du projet (annonces comptées pour le contrat), même
+pour une partie sur belote.com. Nouveau menu « Règles » : **belote.com** (par défaut : annonces hors
+contrat, et personne ne marque à égalité d'annonces) ou **du projet**. Avec belote.com, le bot
+« Hybride (prise apprise) » utilise sa version dont la prise a été apprise avec ces règles
+(`hybride_apprise_belotecom`, GUIDE 6.20), si elle est installée. La partie est enregistrée avec
+les règles choisies (Revoir les parties, « Vérifier »).
+
+**Pourquoi le bot jette parfois un roi plutôt qu'un 7 sur un pli qui semble perdu ?** Exemple
+vérifié (partie du 13/12, 1er pli : l'adversaire entame le 10 d'atout, le bot n'a pas d'atout) :
+le bot notait R♥ +30 et 7♥ +19. Avec les vraies cartes, les deux se valent (−109 et −109, ± 8).
+L'écart venait des donnes imaginées : le partenaire joue encore après, et dans certaines il a un
+atout plus fort et gagne le pli (le roi lui donne alors 4 points) ; et un roi qui sera de toute
+façon pris plus tard par l'as ou le 10 ne perd rien à être jeté tout de suite. Sur un pli vraiment
+perdu, les deux cartes se valent : la différence affichée est surtout du hasard (64 donnes
+imaginées).
