@@ -285,6 +285,9 @@ class Reader:
             self.deals.append(self.cur); self.bid=self._new_bid()
             self.log(f"donne {len(self.deals)}")
         self.cur["tricks"].append(trick); self.last=trick
+        # Cartes dans ma main à ce moment (8 moins le nombre de plis joués, ou une de moins si j'ai
+        # déjà joué au pli suivant) : sert à placer un pli que le cadre n'a pas montré.
+        self.cur.setdefault("hands",[]).append(len(find_indices(raw,740,960)))
         self.log(f"  pli {len(self.cur['tricks'])} : "+", ".join(f"{k} {trick[k]}" for k in PLACES))
         self.cur["sure"]=min(self.cur["sure"],low)
         for k,c in trick.items():

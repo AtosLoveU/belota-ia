@@ -117,9 +117,9 @@ def deal_to_text(d, number=0):
         from ..import_partie import ImportError_, build_state, parse
 
         good=[]
-        # Le pli manquant est le plus souvent le dernier, parfois le premier (lecture lancée
-        # juste à temps) : on essaie toutes les places, en commençant par la fin.
-        for pos in (7,0,*range(1,7)):
+        # Le pli manquant (belote.com enchaîne parfois deux plis si vite que le cadre « Dernier
+        # pli » saute l'un d'eux) : on essaie toutes les places.
+        for pos in range(8):
             for perm in itertools.permutations(rest):
                 miss=dict(zip(PLACES_ORDER,perm, strict=True))
                 try:
@@ -128,13 +128,26 @@ def deal_to_text(d, number=0):
                 except (ImportError_, ValueError, StopIteration):
                     continue
                 good.append((pos,txt,notes))
-            if good:
-                break
         if not good:
             raise ValueError("7 plis lus au lieu de 8, et le pli manquant n'a pas pu être reconstitué")
+        # Quelle place ? Le nombre de cartes de ma main, compté quand chaque pli lu est apparu,
+        # dit combien de plis étaient joués (à une carte près : j'ai pu jouer au pli suivant).
+        hands=d.get("hands") or []
+        def misfit(pos):
+            err=0
+            for i,h in enumerate(hands[:len(tricks)]):
+                left=8-(i+1 if i<pos else i+2)
+                err+=min(abs(h-left),abs(h-(left-1)))
+            return err
+        fit={pos:misfit(pos) for pos in {g[0] for g in good}}
+        best=min(fit.values())
+        places=sorted(pos for pos,e in fit.items() if e==best)
+        pick=7 if 7 in places else places[-1]
+        good=[g for g in good if g[0]==pick]
         pos,txt,notes=good[0]
         notes=[*notes,f"pli {pos+1} non vu : reconstitué ({len(good)} répartition(s) possible(s)"
-               + (", la première est prise : à vérifier" if len(good)>1 else "")+")"]
+               + (", la première est prise : à vérifier" if len(good)>1 else "")
+               + (f" ; places possibles : {', '.join(str(p+1) for p in places)}" if len(places)>1 else "")+")"]
         return txt,notes
     if len(tricks)!=8:
         if d.get("chip") and b.get("full"):
@@ -206,11 +219,25 @@ def _stopped_text(d, tricks):
            "arretee: oui",
            f"premier: {premier}", "main: "+" ".join(main), f"retournee: {turned}",
            "encheres: "+" ".join(bids), "recu: "+" ".join(received)]
-    for t in tricks:
-        lines.append("pli: "+" ".join(f"{p}={t[p]}" for p in PLACES_ORDER))
+    # Un pli manquant au milieu rend la suite impossible (mauvais joueur qui commence) : on garde
+    # les plis lus jusqu'au trou.
+    from ..import_partie import ImportError_, build_state, parse
+
+    keep=len(tricks)
+    while keep>0:
+        txt="\n".join([*lines,*("pli: "+" ".join(f"{p}={t[p]}" for p in PLACES_ORDER) for t in tricks[:keep])])
+        try:
+            build_state("regles",parse("bot: regles\n"+txt)[1][0],1)
+            break
+        except (ImportError_, ValueError):
+            keep-=1
+    if keep==0:
+        raise ValueError(f"{len(tricks)} plis lus, impossibles à rejouer (pli manquant au début ?)")
     notes.append(f"seulement {len(tricks)} pli(s) lu(s) sur 8 (lecture arrêtée ? partie quittée ? plis"
-                 " illisibles ?) : donne enregistrée comme inachevée")
-    return "\n".join(lines), notes
+                 " sautés par le cadre « Dernier pli » ?) : donne enregistrée comme inachevée"
+                 + (f" ; un pli manque après le {keep}e : les {len(tricks)-keep} suivant(s) sont écartés"
+                    if keep<len(tricks) else ""))
+    return txt.replace(f"{len(tricks)} pli(s) lu(s) sur 8",f"{keep} pli(s) gardé(s) sur 8"), notes
 
 
 def _deal_text(d, tricks):

@@ -1872,3 +1872,19 @@ ne colle, un message le dit et les annonces sont ignorées.
 **Vérification** : les 7 parties filmées sont relues ; leurs points sont ceux de belote.com
 (ou des fichiers vérifiés à la main), y compris la partie de 16 h 27 sans correction à la main
 (138–24 … 0–322).
+
+### 6.25 Un pli que le cadre « Dernier pli » n'a pas montré (17 décembre)
+
+Partie du 17/12 à 14 h 44 : à la 1re donne, le pli 6 (tous à ♦) n'est jamais apparu dans le cadre
+« Dernier pli » : belote.com a enchaîné le pli suivant si vite que le cadre est passé directement
+du pli 5 au pli 7 (on voit pourtant le pli 6 joué au centre). Rien à voir avec la connexion.
+
+La lecture reconstituait bien ce pli (les 4 cartes restantes), mais le plaçait au 1er rang : faux.
+Maintenant, chaque fois qu'un pli est lu, on compte aussi les cartes de ma main (8 moins le
+nombre de plis joués, à une près si j'ai déjà joué au pli suivant) ; le pli manquant est placé là
+où ces comptes collent le mieux. Avec ce correctif, la donne 1 est placée au bon rang, et les points
+des donnes 1 et 2 sont ceux de belote.com (262 à 82).
+
+Donne incomplète avec un trou au milieu (2 plis non vus) : les plis lus après le trou ne peuvent
+pas être rejoués (on ne sait plus qui commence) ; ils sont écartés, et la donne est importée comme
+inachevée avec les plis d'avant le trou. Avant, une seule donne ainsi faisait échouer tout l'import.
