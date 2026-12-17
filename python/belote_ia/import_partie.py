@@ -21,6 +21,11 @@ moi, apres (l'adversaire qui joue après moi), partenaire, avant (l'adversaire q
                                                    n'importe quel ordre ; l'ordre de jeu est
                                                    retrouvé par le moteur)
     pli: ...                                      (8 plis)
+    annonces vues: ils 50                         (facultatif : message de belote.com après le
+                                                   1er pli — vous N, ils N, egalite, aucune)
+    possible avant: V♣ D♣ R♣ A♣                    (avec « annonces vues » : annonce que ce
+                                                   joueur pouvait faire ; l'import choisit qui
+                                                   a annoncé pour retrouver le message)
     arretee: oui                                  (facultatif : donne arrêtée avant la fin, par
                                                    exemple par belote.com quand le résultat est
                                                    joué d'avance ; moins de 8 plis, importée
@@ -87,6 +92,8 @@ class DealText:
     shown: dict[int, list[int]] = field(default_factory=dict)
     tricks: list = field(default_factory=list)  # liste de cartes (ordre de jeu) ou {place: carte}
     stopped: bool = False  # donne arrêtée avant la fin (« arretee: oui ») : moins de 8 plis
+    seen: tuple[str, int | None] | None = None  # message des annonces vu à l'écran (« annonces vues »)
+    possible: dict[int, list[int]] = field(default_factory=dict)  # annonces possibles des autres
 
 
 def _cards(text: str, where: str) -> list[int]:
@@ -152,6 +159,16 @@ def parse(text: str) -> tuple[str, list[DealText]]:
             d.stopped = val.lower() in ("oui", "o", "yes")
         elif key == "annonce":
             d.declare = val.lower() in ("oui", "o", "yes")
+        elif key in ("annonces vues", "annonces"):
+            parts = val.lower().replace("é", "e").split()
+            if not parts or parts[0] not in ("vous", "ils", "egalite", "aucune"):
+                raise ImportError_(f"{where} : « annonces vues: vous 20 / ils 50 / egalite / aucune »")
+            d.seen = (parts[0], int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None)
+        elif key.startswith("possible"):
+            who = key.split()[-1]
+            if who not in PLACES or PLACES[who] == 0:
+                raise ImportError_(f"{where} : « possible apres / partenaire / avant »")
+            d.possible[PLACES[who]] = _cards(val, where)
         elif key.startswith("montre"):
             who = key.split()[-1]
             if who not in PLACES or PLACES[who] == 0:
@@ -231,6 +248,72 @@ def build_state(bot: str, dt: DealText, number: int, rules: dict | None = None) 
     return state
 
 
+def _declaration_result(d, declarers: set[int]) -> tuple[str, int | None]:
+    """Ce que belote.com afficherait après le 1er pli, pour une donne rejouée."""
+    obs = d.observation(0)
+    if obs["revealed"]:
+        team = obs["revealed"][0][0] % 2
+        return ("vous" if team == 0 else "ils", sum(obs["revealed_points"]))
+    if {s % 2 for s in declarers} == {0, 1}:
+        return ("egalite", None)
+    return ("aucune", None)
+
+
+def resolve_declarations(bot: str, dt: DealText, number: int, rules: dict | None = None) -> str | None:
+    """Avec « annonces vues » : choisit qui a annoncé (moi, et les autres parmi leurs annonces
+    possibles) pour retrouver le message de belote.com ; met à jour dt (montre / annonce).
+    S'il y a plusieurs choix, on garde celui où le plus de joueurs annoncent (c'est l'habitude).
+    Renvoie une remarque si aucun choix ne colle."""
+    import itertools
+    import random
+
+    from .advisor import _deck, _replay
+
+    if dt.seen is None or dt.stopped:
+        return None
+    kind, n = dt.seen
+    base = DealText(**{**dt.__dict__, "shown": {}, "declare": None})
+    state = build_state(bot, base, number, rules)
+    rng = random.Random(0)
+    deck = None
+    for _ in range(400):
+        deck = _deck(state, rng)
+        if deck is not None and _replay(state, deck) is not None:
+            break
+    if deck is None:
+        return None
+    mine = [i for i, (s, a) in enumerate(state.actions) if s == 0 and a in (DECLARE_YES, DECLARE_NO)]
+    others = sorted(dt.possible)
+    best = None
+    for me in ([True, False] if mine else [None]):
+        for k in range(len(others) + 1):
+            for who in itertools.combinations(others, k):
+                actions = list(state.actions)
+                if mine:
+                    actions[mine[0]] = (0, DECLARE_YES if me else DECLARE_NO)
+                trial = AdvisorState(bot=state.bot, dealer=state.dealer, hand5=state.hand5, turned=state.turned,
+                                     rest=state.rest, actions=actions, shown={s: dt.possible[s] for s in who},
+                                     rules=state.rules)
+                d = _replay(trial, deck)
+                if d is None:
+                    continue
+                # Un joueur qui « montre » n'annonce que s'il a vraiment une annonce.
+                declarers = {s for s in who} | ({0} if me else set())
+                got = _declaration_result(d, declarers)
+                if got[0] != kind or (n is not None and got[1] != n):
+                    continue
+                score = (len(declarers), me is not False)
+                if best is None or score > best[0]:
+                    best = (score, me, who)
+    if best is None:
+        return f"donne {number} : aucune façon d'annoncer ne donne « {kind}{f' {n}' if n else ''} » (annonces ignorées)"
+    _score, me, who = best
+    dt.shown = {s: dt.possible[s] for s in who}
+    if me is not None:
+        dt.declare = me
+    return None
+
+
 def my_decisions(state: AdvisorState) -> dict[str, dict]:
     """À chacune de mes décisions (plusieurs choix possibles), ce que le bot aurait fait."""
     out: dict[str, dict] = {}
@@ -263,6 +346,10 @@ def import_file(path: str | Path, db: str | Path | None = None, log=print) -> di
     if not deals:
         raise ImportError_("aucune « donne » dans le fichier")
     try:
+        for k, dt in enumerate(deals, 1):
+            note = resolve_declarations(bot, dt, k, rules)
+            if note:
+                log(note)
         states = [build_state(bot, dt, k, rules) for k, dt in enumerate(deals, 1)]  # tout vérifier avant d'écrire
     except AdvisorError as e:
         raise ImportError_(str(e)) from e

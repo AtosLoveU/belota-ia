@@ -1841,3 +1841,34 @@ Les annonces ne se lisent pas encore à l'écran.
 **Conseiller : annonce d'un autre joueur renseignée en retard.** Dans « Annonce d'un autre
 joueur », les cartes que ce joueur a déjà jouées sont maintenant cliquables (ainsi que la carte
 retournée s'il a pris) : on peut renseigner sa tierce même après qu'il en a joué une carte.
+
+### 6.24 Les annonces lues à l'écran (17 décembre)
+
+Jusqu'ici, la lecture ne savait pas qui avait annoncé : les annonces des autres étaient écrites en
+commentaire (`# montre …`) et la mienne supposée faite. D'où des points faux (partie du 16/12 à
+16 h 27 : 2 donnes sur 5).
+
+**Ce que montre belote.com.** Après le 1er pli, un message s'écrit au centre de la table :
+« Vous marquez 20 pts », « Ils marquent 50 pts », ou « Égalité : aucune équipe ne remporte les
+annonces ». Pas de message : personne n'a annoncé.
+
+**Lecture** (`lecteur.read_message`) : le texte foncé du centre est comparé à trois modèles
+(« Égalité », « Ils marquent », « Vous marquez ») ; le nombre est lu chiffre par chiffre (seuls 0,
+2 et 5 sont connus pour l'instant : 20 et 50 sont les annonces les plus courantes ; sinon le nombre
+reste inconnu). Le fichier lu contient alors :
+
+    annonces vues: ils 50
+    possible avant: V♣ D♣ R♣ A♣
+
+**Qui a annoncé ?** Toutes les cartes sont connues à la fin de la donne, donc les annonces
+possibles de chacun aussi. L'import (`import_partie.resolve_declarations`) essaie toutes les
+façons d'annoncer (moi oui/non, chaque autre joueur oui/non) et garde celles qui donnent le message
+vu ; s'il en reste plusieurs, celle où le plus de joueurs annoncent (c'est l'habitude). Si aucune
+ne colle, un message le dit et les annonces sont ignorées.
+
+**Règle de belote.com ajoutée** : à égalité d'annonces entre les deux équipes, personne ne marque
+(variante « belote.com », écart `tie_nobody_scores`).
+
+**Vérification** : les 7 parties filmées sont relues ; leurs points sont ceux de belote.com
+(ou des fichiers vérifiés à la main), y compris la partie de 16 h 27 sans correction à la main
+(138–24 … 0–322).

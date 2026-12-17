@@ -72,6 +72,54 @@ def table_warp(fr, model, init=None):
     w[:,2]/=ALIGN_SCALE
     return w
 
+#: Zone du centre de la table où belote.com écrit le résultat des annonces, après le 1er pli.
+MSG_ZONE=(820,200,1630,690)
+MSG_MIN=0.6
+
+def _glyphs(line):
+    """Les signes d'une ligne de texte (colonnes d'encre séparées par du vide) : [(x0, x1)]."""
+    cols=(line>0).sum(0)>0; out=[]; x=0
+    while x<len(cols):
+        if cols[x]:
+            s=x
+            while x<len(cols) and cols[x]: x+=1
+            if x-s>=8: out.append((s,x))
+        else: x+=1
+    return out
+
+def _glyph(g):
+    ys=np.where(g.sum(1)>0)[0]
+    return cv2.resize(g[ys.min():ys.max()+1],(24,40),interpolation=cv2.INTER_AREA)
+
+def read_message(fr, model):
+    """Le message des annonces écrit au centre après le 1er pli : ("vous", N), ("ils", N),
+    ("egalite", None), ou None s'il n'y en a pas. N est None s'il n'a pas pu être lu (seuls les
+    chiffres 0, 2 et 5 sont connus : 20 et 50 sont les annonces les plus courantes)."""
+    x0,y0,x1,y1=MSG_ZONE
+    hsv=cv2.cvtColor(fr[y0:y1,x0:x1],cv2.COLOR_BGR2HSV)
+    ink=(hsv[...,2]<120).astype(np.uint8)*255  # le texte est gris foncé sur le tapis clair
+    best=None
+    for kind in ("egalite","ils","vous"):
+        t=model["msg"][kind]
+        _,sc,_,loc=cv2.minMaxLoc(cv2.matchTemplate(ink,t,cv2.TM_CCOEFF_NORMED))
+        if best is None or sc>best[1]: best=(kind,sc,loc,t.shape)
+    kind,sc,(x,y),(h,w)=best
+    if sc<MSG_MIN: return None
+    if kind=="egalite": return ("egalite",None)
+    # Le nombre, sur la ligne suivante : « 50 pts » ; les 3 derniers signes sont « pts ».
+    line=ink[y+h+15:y+2*h+30, max(0,x-20):x+w+20]
+    gs=_glyphs(line)
+    if len(gs)<4: return (kind,None)
+    digits=""
+    for a,b in gs[:-3]:
+        g=_glyph(line[:,a:b])
+        sc={d[-1]:float(cv2.matchTemplate(g,t,cv2.TM_CCOEFF_NORMED)[0,0])
+            for d,t in model["msg"].items() if d.startswith("chiffre")}
+        d=max(sc,key=sc.get)
+        if sc[d]<0.8: return (kind,None)
+        digits+=d
+    return (kind,int(digits))
+
 def read_chip(fr, model):
     """(place du preneur, atout) d'après la pastille d'atout, ou None si on ne la voit pas (ou à
     plusieurs places : image de transition)."""
@@ -98,6 +146,7 @@ class Reader:
         self.empty_run=0  # images de suite où le cadre est vide
         self.pending=(None,0)  # lecture moins nette, et combien de fois de suite elle a été faite
         self.chips=collections.Counter()  # (preneur, atout) lus sur la pastille, depuis la fin de la donne précédente
+        self.msgs=collections.Counter()   # messages d'annonces lus (même avant le 1er pli lu : ils s'affichent en même temps)
         self.warp=None  # recalage de l'image sur la table de référence (None : pas de recalage)
         self.warps=[]  # les dernières estimations (on garde leur médiane : moins de tremblement)
         self.said_warp=None
@@ -191,6 +240,9 @@ class Reader:
         if "chip" in self.m:
             ch=read_chip(raw,self.m)
             if ch: self.chips[ch]+=1
+        if "msg" in self.m and (self.cur is None or len(self.cur["tricks"])<=2):
+            ms=read_message(raw,self.m)
+            if ms: self.msgs[ms]+=1
         if d>4: self.changed=True; self.quiet=0; self.doubt=0; self.pending=(None,0); return
         self.quiet+=1
         if not self.changed or self.quiet<2: return
@@ -201,7 +253,7 @@ class Reader:
             self.changed=False
             if self.cur is not None:
                 self.log(f"fin de la donne {len(self.deals)} ({len(self.cur['tricks'])} plis lus)")
-                self.chips=collections.Counter()
+                self.chips=collections.Counter(); self.msgs=collections.Counter()
             self.cur=None; self.last=None; return
         trick={}; low=1.0; gold={}; dim=255
         for k,crop in aligned_crops(fr,self.m["box"]).items():
@@ -229,7 +281,7 @@ class Reader:
         if self.cur is None:
             # La pastille : lue depuis la fin de la donne précédente, et jusqu'à la fin de celle-ci.
             self.cur={"tricks":[],"gold":collections.Counter(),"bid":self._last_hand(),"sure":1.0,
-                      "chip":self.chips}
+                      "chip":self.chips,"msg":self.msgs}
             self.deals.append(self.cur); self.bid=self._new_bid()
             self.log(f"donne {len(self.deals)}")
         self.cur["tricks"].append(trick); self.last=trick

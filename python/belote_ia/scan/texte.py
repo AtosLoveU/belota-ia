@@ -153,6 +153,18 @@ def _bids(premier, taker, turned, trump):
     return ["passe"]*(4+upto)+["prend "+trump]
 
 
+def _message(d):
+    """Ce qui a été lu du message des annonces : « vous 20 », « ils 50 », « ils » (nombre pas
+    lu), « egalite », ou « aucune » (rien vu)."""
+    msg=d.get("msg")
+    if not msg: return "aucune"
+    kinds=collections.Counter()
+    for (k,_n),c in msg.items(): kinds[k]+=c
+    kind=kinds.most_common(1)[0][0]
+    nums=collections.Counter({n:c for (k,n),c in msg.items() if k==kind and n is not None})
+    return kind+(f" {nums.most_common(1)[0][0]}" if nums else "")
+
+
 def _chip(d):
     """(preneur, atout) lus sur la pastille d'atout, ou None si elle n'a pas été assez vue."""
     if not d.get("chip"): return None
@@ -230,17 +242,23 @@ def _deal_text(d, tricks):
     lines=["donne", f"# lue automatiquement ; atout {trump}, preneur : {taker}",
            f"premier: {premier}", "main: "+" ".join(main), f"retournee: {turned}",
            "encheres: "+" ".join(bids), "recu: "+" ".join(received)]
-    # Annonces des autres : on ne les voit pas encore à l'écran. Sur belote.com (partie du 15/12),
-    # les scores affichés montrent qu'elles n'avaient pas été faites : elles sont donc écrites en
-    # commentaire, à décommenter (enlever le « # ») si elles ont été annoncées.
+    # Annonces : belote.com écrit au centre, après le 1er pli, qui les remporte (« Vous marquez
+    # 20 pts », « Ils marquent 50 pts », « Égalité… »). Les annonces possibles de chacun sont
+    # connues (toutes les cartes le sont à la fin) ; l'import choisit qui a annoncé pour retrouver
+    # ce message (« annonces vues »). Message pas vu alors que les deux premiers plis l'ont été :
+    # personne n'a annoncé.
+    seen=_message(d) if "msg" in d else None  # (lectures d'avant : pas de message lu)
     possible=[]
     for p in ("apres","partenaire","avant"):
         cards=[c for c,o in owner.items() if o==p]
         dec=best_declaration(cards)
-        if dec: possible.append(f"# montre {p}: "+" ".join(dec))
-    if possible:
-        lines.append("# annonces possibles (non comptées ; enlever le « # » si elles ont été faites) :")
+        if dec: possible.append(f"possible {p}: "+" ".join(dec))
+    if seen:
+        lines.append("annonces vues: "+seen)
         lines+=possible
+    elif possible:
+        lines.append("# annonces possibles (non comptées ; enlever le « # » si elles ont été faites) :")
+        lines+=["# montre "+x[len("possible "):] for x in possible]
     for t in tricks:
         lines.append("pli: "+" ".join(f"{p}={t[p]}" for p in ("moi","apres","partenaire","avant")))
     return "\n".join(lines), notes

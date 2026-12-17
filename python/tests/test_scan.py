@@ -168,3 +168,19 @@ def test_recalage_sur_la_table():
     w = table_warp(shifted, m)
     assert w is not None and abs(w[0, 2] - 16) < 3 and abs(w[1, 2] + 8) < 3
     assert table_warp(np.zeros((1080, 2340, 3), np.uint8), m) is None  # pas de table : pas de recalage
+
+
+def test_message_des_annonces():
+    """Le message « Ils marquent… » est reconnu au centre de la table (image de synthèse)."""
+    import numpy as np
+    from belote_ia.scan.lecteur import MSG_ZONE, read_message
+    from belote_ia.scan.modele import load
+
+    m = load()
+    fr = np.full((1080, 2340, 3), (200, 210, 120), np.uint8)
+    assert read_message(fr, m) is None
+    t = m["msg"]["ils"]
+    x0, y0 = MSG_ZONE[0] + 180, MSG_ZONE[1] + 150
+    zone = fr[y0:y0 + t.shape[0], x0:x0 + t.shape[1]]
+    zone[t > 0] = (60, 70, 75)  # texte gris foncé
+    assert read_message(fr, m) == ("ils", None)

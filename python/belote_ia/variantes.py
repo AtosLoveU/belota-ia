@@ -2,10 +2,12 @@
 
 Le moteur suit les règles du projet. Sur belote.com, une différence a été vue dans les scores
 affichés (partie du 15/12, GUIDE 6.19) : les annonces ne comptent pas pour savoir si le contrat est
-rempli. Chaque variante est un petit écart aux règles du projet, nommé :
+rempli. Et quand les deux équipes ont des annonces égales, aucune ne marque (message « Égalité :
+aucune équipe ne remporte les annonces », partie du 16/12). Chaque variante est un petit écart aux
+règles du projet, nommé :
 
     projet      : les règles du projet (par défaut) ;
-    belote.com  : annonces hors contrat.
+    belote.com  : annonces hors contrat ; à égalité d'annonces, personne ne marque.
 
 Le bot doit connaître les règles de la donne : sa recherche (les donnes imaginées jouées jusqu'au
 bout) compte les points avec elles, et son réseau de prise peut avoir été appris avec elles
@@ -16,7 +18,10 @@ from __future__ import annotations
 
 from ._moteur import Rules
 
-RULESETS: dict[str, dict] = {"projet": {}, "belote.com": {"declarations_count_for_contract": False}}
+#: Le premier écart de chaque variante suffit à la reconnaître (parties enregistrées avant
+#: l'ajout des écarts suivants).
+RULESETS: dict[str, dict] = {"projet": {},
+                             "belote.com": {"declarations_count_for_contract": False, "tie_nobody_scores": True}}
 
 
 def make_rules(variant: str | dict | None) -> Rules | None:
@@ -36,7 +41,8 @@ def variant_of(rules) -> str:
         return "projet"
     get = rules.get if isinstance(rules, dict) else (lambda k, d=None: getattr(rules, k, d))
     for name, changes in RULESETS.items():
-        if changes and all(get(k) == v for k, v in changes.items()):
+        key, value = next(iter(changes.items()), (None, None))
+        if key is not None and get(key) == value:
             return name
     return "projet"
 

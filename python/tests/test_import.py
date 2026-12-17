@@ -136,7 +136,8 @@ def test_regles_belote_com(tmp_path):
 
     from belote_ia.import_partie import parse_rules
 
-    assert parse_rules("bot: regles\nregles: belote.com  # commentaire\n") == {"declarations_count_for_contract": False}
+    assert parse_rules("bot: regles\nregles: belote.com  # commentaire\n") == {
+        "declarations_count_for_contract": False, "tie_nobody_scores": True}
     assert parse_rules("bot: regles\n") == {}
     text, d = deal_text(5, 1)
     f = tmp_path / "p.txt"
@@ -151,3 +152,41 @@ def test_regles_belote_com(tmp_path):
         raise AssertionError("règles inconnues acceptées")
     except ImportError_:
         pass
+
+
+DONNE_ANNONCE = """donne
+premier: avant
+main: 10♣ 7♠ 7♣ 8♣ R♥
+retournee: A♣
+encheres: prend
+recu: D♠ A♦ 10♠
+annonces vues: {vu}
+possible avant: V♣ D♣ R♣ A♣
+pli: moi=8♣ apres=A♥ partenaire=7♦ avant=V♣
+pli: moi=7♣ apres=V♠ partenaire=8♥ avant=9♣
+pli: moi=10♣ apres=7♥ partenaire=9♦ avant=A♣
+pli: moi=R♥ apres=10♥ partenaire=D♥ avant=9♥
+pli: moi=7♠ apres=V♥ partenaire=V♦ avant=8♠
+pli: moi=D♠ apres=A♠ partenaire=9♠ avant=10♦
+pli: moi=A♦ apres=D♦ partenaire=R♦ avant=D♣
+pli: moi=10♠ apres=8♦ partenaire=R♠ avant=R♣
+"""
+
+
+def test_annonces_vues(tmp_path):
+    """« annonces vues » (message de belote.com après le 1er pli) : l'import choisit qui a annoncé.
+    Partie du 16/12, 5e donne : belote.com affiche « Ils marquent 50 pts », puis 322 points."""
+    import sqlite3
+
+    for vu, want in (("ils 50", (0, 322)), ("aucune", (0, 272))):
+        f = tmp_path / f"{vu[:3]}.txt"
+        f.write_text("bot: regles\nregles: belote.com\n\n" + DONNE_ANNONCE.format(vu=vu), encoding="utf-8")
+        db = tmp_path / f"{vu[:3]}.sqlite"
+        import_file(f, db, log=lambda m: None)
+        assert sqlite3.connect(db).execute("SELECT points_a, points_b FROM deals").fetchone() == want
+    # Message impossible avec ces cartes (personne de notre équipe n'a d'annonce) : signalé.
+    msgs = []
+    f = tmp_path / "vous.txt"
+    f.write_text("bot: regles\nregles: belote.com\n\n" + DONNE_ANNONCE.format(vu="vous 20"), encoding="utf-8")
+    import_file(f, tmp_path / "vous.sqlite", log=msgs.append)
+    assert any("aucune façon" in m for m in msgs)
