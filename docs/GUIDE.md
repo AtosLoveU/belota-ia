@@ -1899,7 +1899,7 @@ contrat, et personne ne marque à égalité d'annonces) ou **du projet**. Avec b
 les règles choisies (Revoir les parties, « Vérifier »).
 
 **Pourquoi le bot jette parfois un roi plutôt qu'un 7 sur un pli qui semble perdu ?** Exemple
-vérifié (partie du 13/12, 1er pli : l'adversaire entame le 10 d'atout, le bot n'a pas d'atout) :
+vérifié (partie du 14/12, 1er pli : l'adversaire entame le 10 d'atout, le bot n'a pas d'atout) :
 le bot notait R♥ +30 et 7♥ +19. Avec les vraies cartes, les deux se valent (−109 et −109, ± 8).
 L'écart venait des donnes imaginées : le partenaire joue encore après, et dans certaines il a un
 atout plus fort et gagne le pli (le roi lui donne alors 4 points) ; et un roi qui sera de toute
