@@ -86,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(deals)} donne(s) lue(s) → {out}")
     for n in notes:
         print(" -", n)
+    if not deals:
+        print("Aucun pli vu dans le cadre « Dernier pli » : la partie a-t-elle commencé ? (écran de"
+              " chargement de belote.com, menu… ; la vidéo montre ce qui a été vu)")
+        return 1
     if args.importer:
         from ..import_partie import ImportError_, import_file
 
